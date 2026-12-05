@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "A block editor for LaTeX papers, with tools for quantum circuits"
 authors = ["QuTeX contributors"]
 license = "MIT"
-repository = "https://github.com/rryann0/Quantum-LaTeX"
+repository = "https://github.com/rryann0/QuTeX"
 edition = "2024"
 rust-version = "1.92"
 

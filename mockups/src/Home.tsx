@@ -2,7 +2,7 @@ import { FileText, FolderOpen } from 'lucide-react';
 import { grover, homework, homeworkTemplate, paperTemplate, pdfUrl, type Doc } from './sample.ts';
 import { PdfPage } from './PdfCanvas.tsx';
 
-const folder = '~/Documents/GitHub/Quantum-LaTeX/mockups/public/sample';
+const folder = '~/Documents/GitHub/QuTeX/mockups/public/sample';
 
 // Shows the top of the template's first page at a size that can be read:
 // the page is drawn `width` wide and shifted so its text column fills the tile.

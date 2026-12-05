@@ -136,7 +136,8 @@ This is risk 1 in `docs/RESEARCH.md`. The file is split into the preamble (up to
    - `figure` in exactly the shape the app writes: a figure block (v0.3);
    - anything else: a raw LaTeX block.
 3. `\[ … \]`: an equation block (kept as `\[ \]` until edited).
-4. `\section{…}`, `\subsection{…}`, `\subsubsection{…}` or their starred forms, alone on a line (a `\label{…}` may follow on the same line): a heading block. A line starting with a sectioning command that doesn't fit (a short title in `[…]`, a comment after it, a title over two lines, `\chapter` or `\paragraph`) becomes a raw LaTeX block of its own.
+4. `\section{…}`, `\subsection{…}`, `\subsubsection{…}` or their starred forms, alone on a line (a `\label{…}` may follow on the same line): a heading block. A line starting with a sectioning command that doesn't fit (a short title in `[…]`, a comment after it, a title over two lines, `\chapter`) becomes a raw LaTeX block of its own.
+   `\paragraph{…}` starting a paragraph, its title on the same line and holding only the inline markup below, is a run-in title: the paragraph block keeps it and shows it in bold at the start of its first line, as LaTeX prints it (step 2). Any other `\paragraph` line becomes a raw LaTeX block of its own.
 5. `\maketitle` alone on a line: the title block.
 6. Any other lines are grouped into paragraphs at blank lines. A paragraph that uses only the inline markup below becomes a paragraph block; anything else, including a line on its own like `\newpage` or a comment line, becomes a raw LaTeX block.
 
@@ -185,6 +186,8 @@ The samples in `mockups/src/sample.ts` use this model, and its `toLatex()` write
 
 Shows the title and author as the PDF will. Its fields live in the preamble (see above). Writes `\maketitle`.
 
+The title, author and date are read with the paragraph's inline markup, plus what title pages often hold: `\texttt{}` in typewriter type, `\\` as a line break, `\thanks{…}` as a footnote mark, and `\vspace{…}` not shown. A field holding anything else shows its LaTeX in a code box. Built in step 2.
+
 ### Abstract (v0.1)
 
 Inline text, one or more paragraphs.
@@ -211,6 +214,12 @@ Inline content: text with bold and italic, inline math, reference and citation c
 
 ```latex
 We are given $N = 2^n$ items, one of which is marked.
+```
+
+A paragraph may start with a run-in title (`runIn`, inline), shown in bold like LaTeX's `\paragraph`. It is written on the paragraph's first line (step 2):
+
+```latex
+\paragraph{Setup.} We are given $N = 2^n$ items, one of which is marked.
 ```
 
 ### Equation (v0.1)
@@ -368,11 +377,11 @@ v0.1, the block editor:
 
 - The home screen, with the Paper and Homework templates, Open and Recent.
 - Open, edit and save `.tex`, byte for byte the same when nothing changed; autosave, with the close dialog when it's off; reload when the file changes on disk.
-- Blocks: title, abstract, heading, paragraph, equation, list, raw LaTeX.
+- Blocks: title, abstract, heading, paragraph (with an optional run-in title), equation, list, raw LaTeX.
 - The Document panel for the preamble.
 - Compile with the installed TeX, the PDF in view (pdf.js), errors on their blocks.
 - The main window in Page and Three panes, with the toggle; keyboard use with visible focus.
-- Not in v0.1: circuits (they show as raw LaTeX), notation helpers, figures, citation editing.
+- Not in v0.1: circuits (they show as raw LaTeX), notation helpers, figures, citation editing, theorems and proofs (raw LaTeX).
 
 v0.2, circuits:
 
@@ -384,6 +393,8 @@ v0.3, the rest of a paper:
 - Citations with a `.bib` file, image figures, histograms (pgfplots), Bloch spheres and pasting Qiskit code (the user's Python).
 
 Before anyone else tries it: Tectonic bundled, whatever version that falls in.
+
+After v0.1, version to be picked: a theorem block for `theorem`, `lemma`, `proposition`, `corollary` and `proof` (decision of 2026-12-05).
 
 Later, not scheduled: templates (arXiv, IEEE, APS), Git sync, importing existing `.tex` (more of other people's LaTeX read as blocks: v0.1 already opens any `.tex`, but much of it lands in raw LaTeX blocks), the QSound link, tables as blocks, clicking in the PDF to jump to the block, shipping Python inside the app, Windows and Linux.
 

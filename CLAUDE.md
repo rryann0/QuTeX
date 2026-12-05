@@ -4,7 +4,7 @@ A Mac app that's Microsoft Word for LaTeX papers, plus quantum tools. You write 
 
 Read `HANDOFF.md` before anything else. It says where the last session left off, how Ryan works, what helps and what's still open. `docs/PLAN.md` is Ryan's brief for every phase, `docs/DECISIONS.md` lists what he has decided, and `docs/ASSETS.md` tracks every graphic.
 
-The app is called QuTeX (picked 2026-12-05). Code, package names and the app id (`io.github.rryann0.qutex`) use `qutex`. The GitHub repo and its folder are still named Quantum-LaTeX.
+The app is called QuTeX (picked 2026-12-05). Code, package names and the app id (`io.github.rryann0.qutex`) use `qutex`. The GitHub repo is `rryann0/QuTeX` and the folder `~/Documents/GitHub/QuTeX`.
 
 ## Phases and STOPs
 

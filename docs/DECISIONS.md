@@ -39,3 +39,12 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-05: v0.1 step 1 is committed on the branch `v0.1-step-1`.
 - 2026-12-05: The app's window opens at 1280×820, centered on the screen.
 - 2026-12-05: The app is called QuTeX. Code, package names and the app id use `qutex` (app id `io.github.rryann0.qutex`).
+- 2026-12-05: The title block draws the title, author and date as the PDF does: bold, italic and typewriter type shown, `\vspace` hidden, `\thanks` as a footnote mark; a field holding anything else shows as a code box. Built in step 2.
+- 2026-12-05: `\paragraph{…}` starting a paragraph is read as a bold run-in title of that paragraph block. Built in step 2.
+- 2026-12-05: Theorem, lemma, proposition, corollary and proof environments stay raw LaTeX in v0.1. A theorem block is planned for after v0.1.
+- 2026-12-05: The leftover settings and caches of the old app id (`io.github.rryann0.quantum-latex`) in `~/Library` are deleted.
+- 2026-12-05: The GitHub repo is renamed QuTeX (Ryan did it), and the local folder becomes `~/Documents/GitHub/QuTeX`.
+- 2026-12-05: QuTeX gets a logo and an app icon now, before step 2, shown as options first.
+- 2026-12-05: The app icon is round 1's option 1: TeX's bold |Q⟩ in white on the app's blue (#2563EB), rendered in Blender.
+- 2026-12-05: The wordmark is round 1's option A: Qu followed by the \TeX logo, in Latin Modern Roman, typeset by TeX.
+- 2026-12-05: This session's changes (his picks, the rename, the logo and icon) are committed on `v0.1-step-1`.

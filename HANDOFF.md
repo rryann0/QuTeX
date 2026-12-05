@@ -5,11 +5,11 @@ Each Claude Code session writes this for the next one. `CLAUDE.md` says when and
 ## State right now (2026-12-05)
 
 - Phases 0 to 2 are done (decisions in `docs/DECISIONS.md`, spec in `docs/SPEC.md`, approved mockup code in `mockups/`).
-- The app is called QuTeX (`docs/DECISIONS.md`). Code, package names and the app id (`io.github.rryann0.qutex`) use `qutex`; the GitHub repo and its folder are still Quantum-LaTeX.
+- The app is called QuTeX (`docs/DECISIONS.md`). Code, package names and the app id (`io.github.rryann0.qutex`) use `qutex`. The GitHub repo is `rryann0/QuTeX` (he renamed it) and the folder `~/Documents/GitHub/QuTeX` (renamed at the end of the 2026-12-05 session; open VS Code there). The remote points at the new address.
 - v0.1 step 1 is built and committed: the Tauri app at the repo root (`src/`, `src-tauri/`), the `.tex` reader and writer (`src/latex/`), tests (`tests/`, fixtures in `tests/fixtures/`), scripts (`scripts/`). The window shows a document read into blocks, read-only, in the approved Page look; File > Open… (⌘O) opens any `.tex`. Pictures, including the real window: `screens/v0.1-step-1/index.html`.
 - The byte-for-byte test passes on the 16 fixtures, on all 12,337 UTF-8 `.tex` files in TeX Live's documentation and on his own paper, so v0.1 stays the block editor (no fallback).
-- Next: his answers to the questions in "Open threads", then step 2 (the editor in Page) when he says so, in a fresh session.
-- Git: branch `v0.1-step-1` off `phase-2-spec`, step 1 committed there. Nothing pushed; `main` untouched.
+- Logo and app icon are placed (his picks of 2026-12-05: icon option 1, wordmark A). Masters in `docs/brand/`, the icon files in `src-tauri/icons/`, all rebuilt by `node scripts/brand/build.ts`. Pictures, including the real Dock: `screens/brand-round-1/index.html`. Next: step 2 (the editor in Page) when he says so.
+- Git: branch `v0.1-step-1` off `phase-2-spec`: step 1, then his picks, the rename and the logo and icon, committed. Nothing pushed; `main` untouched.
 
 ## How Ryan works
 
@@ -63,18 +63,31 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
 - Playwright 1.64.1 is a dev dependency of the app and uses the WebKit already in `~/Library/Caches/ms-playwright`. A focus ring drawn outside an element that fills the window can't be seen; `npm run test:keyboard` checks that each ring falls inside the window.
 - pdfLaTeX's default fonts print a bare `<`, `>` and `|` in text as ¡, ¿ and — (checked 2026-12-05); the writer escapes them. braket's `\ket` works only in math (in text: "Missing $ inserted").
 - Literal no-break spaces can slip into source files when written through tools; `grep -rn $'\xc2\xa0' src tests scripts` finds them. Write `\u00a0` instead.
+- Logo and icon: `node scripts/brand/build.ts` rebuilds everything (about 1 min). Its parts: `scripts/brand/typeset.ts` typesets the pieces (latex, then dvisvgm 3.6 with `--no-fonts=1`, so glyphs are plain paths Blender's SVG import reads), and `scripts/brand/icon.py` renders an icon in Blender, 10 to 20 s on the Mac's GPU (`--full-bleed` for the macOS `.icns`, `--no-shadow`). Lighting is set so the tile shows exactly its colour (#2563EB renders as 37, 99, 235); Blender's specular reflection lightened it until turned off. WebKit doesn't draw 16-bit PNGs, so renders are 8-bit. Latin Modern is under the GUST Font License (`$(kpsewhich -var-value TEXMFDIST)/doc/fonts/lm/`).
+- macOS 27 puts an app icon that arrives already rounded, with transparent margins, on a gray plate at about two-thirds size, with or without a shadow; a full-bleed square is rounded by macOS and shown at full size (checked 2026-12-05). To see what macOS draws: `osascript -l JavaScript` with `$.NSWorkspace.sharedWorkspace.iconForFile(path).TIFFRepresentation.writeToFileAtomically(out, true)`, then `sips -s format png`. The Dock is a window of its own (owner "Dock") that `screencapture -l` can take; crop to the app's icon, as the rest is his other apps.
+- Auto mode refuses `rm -rf` on a path built from a shell variable (it could expand to `/`). Write literal absolute paths.
+- The shell is zsh: an unquoted `$var` holding several words is not split into arguments, so loops over argument strings fail silently. Write each command out.
 
 ## Open threads
 
-- Asked 2026-12-05, waiting for his answers (my picks in brackets): (1) his paper's title and author show as raw LaTeX (`\vspace`, `\textbf`, `\thanks`, `\texttt`) in the title block [step 2 draws those as the PDF does: styles shown, `\vspace` hidden, `\thanks` as a footnote mark, anything else as a code box]; (2) 6 `\paragraph{…}` run-in heads in his paper stay raw [step 2 reads them as a paragraph with a bold run-in title]; (3) 12 theorem, lemma, proposition, corollary and proof environments stay raw [keep them raw in v0.1; a theorem block goes on the roadmap after v0.1]; (4) the old name left 3 small entries in `~/Library` (Caches, WebKit, Preferences for `io.github.rryann0.quantum-latex`, about 300 KB) [delete them]; (5) the GitHub repo is still named Quantum-LaTeX [he renames it when the README is written; GitHub redirects the old address].
+- Asked 2026-12-05, waiting for his answer (my pick in brackets): macOS 15 and earlier don't round app icons, so the full-bleed `.icns` shows there as a square with sharp corners [leave it until someone on an older macOS tries the app; then try an Icon Composer `.icon` in an asset catalog with the rounded `.icns` kept for older systems, which reports say current Xcode may not honour].
+- Step 2 also does two things from his paper (decided 2026-12-05, in `docs/SPEC.md`): the title block draws its fields as the PDF does, and `\paragraph{…}` run-in titles are read into paragraphs. Theorems and proofs stay raw until a theorem block after v0.1.
 - His paper read by step 1: byte for byte the same; 34 raw, 23 paragraph, 9 heading, 2 equation, 1 title block. Raw because of: 6 `\paragraph`, 12 theorem-like environments, 5 text paragraphs (`\dots`, `\ss`, `\textsuperscript`, `\textdagger`, `\todo`), 2 tables, 2 `figure*`, 2 `\vspace`, and one each of `\twocolumn[`, `onecolabstract`, `description`, `thebibliography`, `\ifdraftmarks`. His screen recording showed ⌘O, the file dialog and the window title working in the real app.
 - In TeX Live's manuals the commands that most often keep a text paragraph raw are `\texttt`, `\verb`, `\TeX`, `\LaTeX`, `\footnote` and `\url`. Manuals use far more macros than papers or homework, so this says little about Ryan's files; `npm run roundtrip` on his own files would.
-- The app icon is a plain gray placeholder (`docs/ASSETS.md`, row app-icon) until the Blender icon.
+- The wordmark isn't on any screen yet: the home screen (step 5), the About box and the README use it when they're built.
 - Lucide and KaTeX's fonts need a credit in the README when the README is written (rows in `docs/ASSETS.md`).
 - The circuit editing grid gets its own mockup round at the start of v0.2.
 - Sample content for mockups is a generic Grover's search page and a generic linear algebra homework, unless Ryan puts his own text in `assets-inbox/`.
 
 ## Session log
+
+### 2026-12-05: logo and icon placed
+
+He picked icon 1 (asked again with the question dialog, as he'd written "A" for a numbered list) and wordmark A, and said yes to committing. Logged three decisions. Wrote `scripts/brand/build.ts` and placed the icon; removed the placeholder icon script. macOS 27 showed the icon on a gray plate at two-thirds size; tested a version without the shadow (still on the plate) and a full-bleed one (rounded by macOS, full size), so the `.icns` is now full-bleed and the rounded render stays for the README, `.ico` and PNGs. Checked with macOS's own icon drawing and a picture of the real Dock. Type check, lint, 93 tests and clippy pass; the app builds and starts; builds taken off the app list, including a stale entry under the old folder name. Committed on `v0.1-step-1`.
+
+### 2026-12-05: names, picks 1 to 4, logo and icon round 1
+
+He said to rename the repo and folder to QuTeX (he had already renamed the GitHub repo), took my picks for 1 to 4, and asked for a logo and an app icon. Deleted the old app id's leftovers in `~/Library`; logged six decision lines; wrote the title-block and `\paragraph` rules into `docs/SPEC.md`, the theorem block into its roadmap and both into step 2 of `docs/PLAN.md`. Pointed the git remote at `rryann0/QuTeX` (`git ls-remote` answers) and changed the repo URL in `Cargo.toml` and the folder path in the mockups' home screen. Made `scripts/brand/`: TeX typesets the wordmark (`Qu\TeX`) and kets, Blender renders icon tiles on Apple's grid. Rendered eight icons and kept four (dropped TeX's 5 pt designs, which ran into the tile's edges, and the upright Q, which looked less like math), fixed blank pictures (16-bit PNGs) and a hard shadow edge, looked at every picture at 128 to 16 px on light and dark. Type check, lint and 93 tests pass. Renamed the folder last; tests pass from the new path (93 Vitest, 6 cargo).
 
 ### 2026-12-05: v0.1, step 1 answers and the name
 
