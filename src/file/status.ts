@@ -29,3 +29,16 @@ export function saveLine(s: Status): SaveLine {
   if (s.autosave) return { text: 'Saved automatically', warn: false };
   return { text: s.dirty ? 'Not saved: ⌘S saves' : 'Saved', warn: false };
 }
+
+// When a document in Recent was last changed: "Edited today", "Edited
+// yesterday" or "Edited 2026-12-01".
+export function editedLine(ms: number | null, now = new Date()): string {
+  if (ms === null) return '';
+  const d = new Date(ms);
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(now) - day(d)) / 86_400_000);
+  if (days === 0) return 'Edited today';
+  if (days === 1) return 'Edited yesterday';
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `Edited ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}

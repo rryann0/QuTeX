@@ -19,6 +19,13 @@ export interface Recovery {
   text: string;
 }
 
+// A document in the home screen's Recent.
+export interface RecentFile {
+  path: string;
+  folder: string; // with ~ for the home folder
+  modified: number | null; // when the file last changed, in milliseconds since 1970
+}
+
 export interface Disk {
   read(path: string): Promise<Opened>;
   write(path: string, text: string): Promise<string>; // the saved file's stamp
@@ -26,6 +33,8 @@ export interface Disk {
   keepRecovery(copy: Omit<Recovery, 'saved'>): Promise<void>;
   discardRecovery(path: string): Promise<void>;
   recoveries(): Promise<Recovery[]>; // newest first
+  recent(): Promise<RecentFile[]>; // newest first, files that are still there
+  remember(path: string): Promise<void>; // puts a document first in Recent
 }
 
 export interface Dialogs {
@@ -94,6 +103,8 @@ export const tauriDisk: Disk = {
   keepRecovery: (copy) => invoke('keep_recovery', { ...copy }),
   discardRecovery: (path) => invoke('discard_recovery', { path }),
   recoveries: () => invoke<Recovery[]>('recoveries'),
+  recent: () => invoke<RecentFile[]>('recent_files'),
+  remember: (path) => invoke('remember_recent', { path }),
 };
 
 export const tauriDialogs: Dialogs = {

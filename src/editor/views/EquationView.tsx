@@ -57,7 +57,7 @@ export function EquationView({ node, editor, getPos, decorations }: ReactNodeVie
   const update = (text: string) => {
     const pos = getPos();
     const cur = pos === undefined ? null : pm.state.doc.nodeAt(pos);
-    if (!cur || cur.attrs.latex === text) return;
+    if (!cur || cur.type.name !== 'equation' || cur.attrs.latex === text) return;
     const nextEnv = cur.attrs.env === 'equation' && needsAlign(text) ? 'align' : cur.attrs.env;
     pm.dispatch(pm.state.tr.setNodeMarkup(pos!, undefined, { ...cur.attrs, latex: text, env: nextEnv }));
   };
@@ -66,7 +66,9 @@ export function EquationView({ node, editor, getPos, decorations }: ReactNodeVie
     setEditing(false);
     const pos = getPos();
     const cur = pos === undefined ? null : pm.state.doc.nodeAt(pos);
-    if (!cur) return;
+    // Already finished: an empty equation closed with Esc is gone, and the
+    // field's blur that follows finds another block there.
+    if (!cur || cur.type.name !== 'equation') return;
     if ((cur.attrs.latex as string).trim() === '') return removeNode(pm, pos);
     if (then === 'block') selectBlock(pm, pos);
     else if (then !== 'none') leaveNode(pm, pos!, then, storage);

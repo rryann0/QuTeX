@@ -14,12 +14,14 @@
     "test:editor": "node scripts/editor-check.ts",
     "test:save": "node scripts/save-check.ts",
     "test:compile": "node scripts/compile-check.ts",
+    "test:home": "node scripts/home-check.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "roundtrip": "node scripts/roundtrip.ts",
     "shoot": "node scripts/shoot.ts",
     "test:csp": "vite build && node scripts/csp-check.ts",
-    "test:corpus": "node scripts/corpus.ts"
+    "test:corpus": "node scripts/corpus.ts",
+    "templates": "node scripts/templates.ts"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

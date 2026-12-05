@@ -49,6 +49,9 @@ const BlockAttributes = Extension.create({
   },
 });
 
+// The preamble isn't in the editor's document: ProseMirror redraws every
+// block when the document node's own attributes change, which would close an
+// equation being typed. The window keeps it (src/view/Window.tsx).
 const Doc = Node.create({ name: 'doc', topNode: true, content: 'block+' });
 const Text = Node.create({ name: 'text', group: 'inline' });
 

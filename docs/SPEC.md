@@ -16,11 +16,11 @@ Two layouts from the mockups, switched by a toggle at the top right of the toolb
 - Page (layout A): the outline on the left, the document as one white page in the middle, like Word. The PDF opens in its own window, which can go on another screen. A selected block's tools sit on the block.
 - Three panes (layout C): the outline and an insert list on the left, blocks in the middle, and a right pane with two tabs: the PDF, and the selected block's settings (for a circuit: caption, label, placement, its OpenQASM and the quantikz it writes). In v0.1 the Selected block tab shows the block's kind and the LaTeX it writes, read-only (decision of 2026-12-05).
 
-Which one a document opens in: a document without a circuit opens as a Page, a document with a circuit in Three panes. Clicking the toggle switches at once, and that document then remembers the choice; the app keeps it in its own settings, never in the `.tex`. Adding a circuit doesn't switch the layout while you work. Settings has "Layout for documents: by document (default), always Page, always Three panes".
+Which one a document opens in: a document without a circuit opens as a Page, a document with a circuit in Three panes. Clicking the toggle switches at once, and that document then remembers the choice; the app keeps it in its own settings, never in the `.tex`. Adding a circuit doesn't switch the layout while you work. QuTeX > Settings… (⌘,) opens a small window of its own with "Layout for documents": by document (the default: the layout last switched to, or else the one above), always Page, or always Three panes. It applies to documents as they open; the toggle still switches the one in front of you, and that document still remembers it. Below it, Autosave, the same switch as File > Autosave. Built in step 5.
 
 What both share:
 
-- A toolbar in the title bar: the file name, a style menu (Paragraph, Heading 1 to 3), bold and italic, buttons to insert an equation, a list, a raw LaTeX block, a circuit and a ket, whether the PDF is up to date, Compile, and the layout toggle.
+- A toolbar in the title bar: the file name (pressing it opens the Document panel, "The preamble" below), a style menu (Paragraph, Heading 1 to 3), bold and italic, buttons to insert an equation, a list, a raw LaTeX block, a circuit and a ket, whether the PDF is up to date, Compile, and the layout toggle.
 - A status bar: saved or not, which TeX is used, how long the last compile took, the PDF's page count.
 - Typing `/` at the start of an empty line opens the insert list, as in Notion.
 - A selected block gets a thin blue outline and its type in the left margin.
@@ -28,11 +28,13 @@ What both share:
 
 ## Home screen
 
-What the app opens to when no document is open, and what ⌘N shows (`screens/phase2/round-2/home.png`):
+What the app opens to when no document is open, and what ⌘N (File > New…) shows (`screens/phase2/round-2/home.png`; as built, `screens/v0.1-step-5/`). The app starts here unless it was given a file or offers a recovery copy. ⌘N from a document closes it first, asking as closing does when there are unsaved changes. Built in step 5.
 
-- New document: one tile per template (Paper, Homework), each showing the top of the template's first page as compiled. Picking one asks for a name and a place, then opens the new document.
+- The title bar holds the QuTeX wordmark (`docs/brand/qutex-wordmark.svg`).
+- New document: one tile per template (Paper, Homework), each showing the top of the template's first page as compiled. Picking one asks for a name and a place (the Save dialog, starting at `paper.tex` or `homework.tex`), writes the template there, and opens the new document with the Document panel at Title. The tiles are PDFs compiled from the templates by `npm run templates` into `src/assets/templates/`; the Homework tile shows the day they were compiled, from `\today`.
 - Open… (⌘O), for any `.tex` file.
-- Recent: the documents opened last, with their folder and when they were edited. Clicking one opens it.
+- Recent: the documents opened last, newest first (up to 20), each with its folder (`~` for the home folder) and when the file last changed ("Edited today", "Edited yesterday", "Edited 2026-11-28"). Clicking one opens it. A file that is gone drops off the list. A document goes to the top when it is opened, and when it is first saved somewhere (a sample saved as a copy). The app keeps the list in its own settings file.
+- After Recent, the two samples (`grover-sample.tex`, `homework-sample.tex`), tagged Sample and saved nowhere.
 
 The templates (`mockups/public/sample/template-paper.tex` and `template-homework.tex`):
 
@@ -85,6 +87,7 @@ Keyboard:
 | Keys | Does |
 | --- | --- |
 | ⌘N | Home screen, to start a new document |
+| ⌘, | Settings |
 | ⌘O | Open a `.tex` file |
 | ⌘S | Save now (autosave also saves on its own) |
 | ⌘B, ⌘I | Bold, italic |
@@ -95,6 +98,8 @@ Keyboard:
 | ↑ ↓ at a block's edge | Move into the block above or below |
 | Esc | From inside an equation, raw LaTeX or circuit block, back to selecting the whole block; in inline math, close it |
 | ↩ on a selected equation or raw LaTeX block | Open it for typing |
+| ↩ on the selected title block | Open the Document panel at Title (a double click opens it at the line clicked) |
+| Esc in the Document panel | Close it, back where you were |
 | Tab, ⇧Tab in a list | Indent, outdent the item |
 | ↩ on an empty list item | Outdent it; at the outer level, end the list |
 
@@ -114,11 +119,11 @@ figures/          from v0.3, when it has histograms, Bloch spheres or images
 - Each file is named after the document, so a paper can have a folder to itself and a course's homework can share one.
 - LaTeX's build files (`.aux`, `.log`, `.synctex.gz`) go to the app's cache folder (`~/Library/Caches/<app id>/builds/`), not next to the document.
 - The app opens any UTF-8 `.tex` file. Other encodings get a message, not a guess.
-- Autosave is on: the app writes the file a moment after typing stops (one second), and when you switch to another app or close the window. Because unedited blocks are written back exactly as read (below), an autosave changes only the blocks you edited. File > Autosave turns it off (decision of 2026-12-05); then ⌘S saves, and a recovery copy of unsaved work is kept in `~/Library/Application Support/<app id>/recovery/`, two seconds after typing stops and when you switch to another app. The app offers a recovery copy back when it starts (the newest one) and when its file is opened: Restore Changes or Throw Away. Built in step 3.
+- Autosave is on: the app writes the file a moment after typing stops (one second), and when you switch to another app or close the window. Because unedited blocks are written back exactly as read (below), an autosave changes only the blocks you edited. File > Autosave turns it off (decision of 2026-12-05), as does the same tickbox in Settings (step 5); then ⌘S saves, and a recovery copy of unsaved work is kept in `~/Library/Application Support/<app id>/recovery/`, two seconds after typing stops and when you switch to another app. The app offers a recovery copy back when it starts (the newest one) and when its file is opened: Restore Changes or Throw Away. Built in step 3.
 - Closing a window with unsaved changes (autosave off, or a save that failed) asks: Save, Don't Save, or Cancel. Quitting asks the same, wherever the quit comes from: ⌘Q, the Dock's menu or logging out (decision of 2026-12-05). tao, the window layer under Tauri, doesn't answer macOS's "may the app quit?" call, so the app answers it itself (`src-tauri/src/quit.rs`): "later", then the answer to the question. Closing and quitting at once asks once. If the app is stopped without asking (a crash, a forced quit), autosave has saved all but the last second of typing, and with autosave off the recovery copy is offered at the next start.
 - When the file changes on disk (VS Code, `git pull`): with no unsaved edits the app reloads it and keeps the scroll position and the cursor; with unsaved edits it asks which version to keep (Keep QuTeX's Version, Open the Changed File). The app looks at the file's stamp (when it last changed, its size and its file number) every second, when the window gets focus, and before every save, so a save never writes over a change it hasn't seen.
 - A file moved or deleted, or one another app left unreadable (not UTF-8): the status bar says so in red and autosave waits; ⌘S writes the app's version there again. A save that fails also shows in red; the changes stay, a recovery copy is kept, and closing asks.
-- The paper sample the app opens with until the home screen (step 5) is saved nowhere: ⌘S asks where to save a copy, and from then on it is a file like any other.
+- The samples, opened from the home screen, are saved nowhere: ⌘S asks where to save a copy, and from then on it is a file like any other.
 - The status bar's first part says which of these holds: "Saved automatically", "Saved" or "Not saved: ⌘S saves" (with "Autosave off" beside it), "Reloaded: … was changed in another app" for six seconds, or the problem.
 
 ### Why plain `.tex` works, and what it costs
@@ -157,7 +162,16 @@ The test, run on every build: a folder of sample papers (the app's own output, a
 
 ### The preamble
 
-The preamble is edited in a Document panel, opened from the file name in the toolbar. `\title{}`, `\author{}` and `\date{}` show as fields when each sits on one line; the document class and the rest of the preamble are a code box (CodeMirror). The app adds a line to the preamble only when a block needs a package, puts it after the last `\usepackage`, and says so in the status bar. It never removes a line.
+The preamble is edited in a Document panel, opened from the file name in the toolbar, or with ↩ or a double click on the title block. `\title{}`, `\author{}` and `\date{}` show as fields when each sits alone on its line with its text on one line (the first of each); otherwise they stay in the code box. The document class and the rest of the preamble are a code box (CodeMirror), with the fields' lines left out of it. Built in step 5:
+
+- Every change saves and compiles like any other edit, and the title block redraws as a field changes.
+- Text that would break the command stays in the field, unsaved, with the reason under it: a `%` (write `\%`), a `\` at the end (it would turn the closing brace into a printed one), or braces that don't match yet. Every change must also read back as typed before it is saved, so a field never drops out of the panel.
+- The Date field says that `\today` prints the day it compiles, and empty prints no date.
+- The code box has its own undo (⌘Z, ⇧⌘Z while typing in it). The document's undo doesn't take back preamble changes: the preamble is kept beside the blocks, not in the editor's document, because changing that document's top node redraws every block.
+- A file with no `\begin{document}` (a part meant for `\input`) has no preamble, and the panel says so.
+- It is a column on the window's right; the page moves over, and in Three panes it takes the right pane's place while open (look B of three, his pick of 2026-12-05).
+
+The app adds a line to the preamble only when a block is added or changed so that it needs a package the preamble doesn't give yet: after the last `\usepackage` line, or after `\documentclass` when there is none. It says so in the status bar for six seconds ("Added \usepackage{amsmath} to the preamble"). Undo and redo add nothing, and neither does opening a file. A package counts as there when something else gives it: `mathtools`, `physics` or an `ams` class give amsmath; `physics`, or a `\ket` or `\bra` defined in the preamble, give braket. It never removes a line. Step 5 built the first three rows; the others come with their blocks.
 
 | Needed by | Line added |
 | --- | --- |
@@ -408,7 +422,7 @@ Before anyone else tries it: Tectonic bundled, whatever version that falls in.
 
 After v0.1, version to be picked: a theorem block for `theorem`, `lemma`, `proposition`, `corollary` and `proof` (decision of 2026-12-05).
 
-Later, not scheduled: templates (arXiv, IEEE, APS), Git sync, importing existing `.tex` (more of other people's LaTeX read as blocks: v0.1 already opens any `.tex`, but much of it lands in raw LaTeX blocks), the QSound link, tables as blocks, clicking in the PDF to jump to the block, shipping Python inside the app, Windows and Linux.
+Later, not scheduled: a window for each document (⌘N opening a new window; in v0.1 it shows the home screen in the same window, decision of 2026-12-05), templates (arXiv, IEEE, APS), Git sync, importing existing `.tex` (more of other people's LaTeX read as blocks: v0.1 already opens any `.tex`, but much of it lands in raw LaTeX blocks), the QSound link, tables as blocks, clicking in the PDF to jump to the block, shipping Python inside the app, Windows and Linux.
 
 ## Not planned
 

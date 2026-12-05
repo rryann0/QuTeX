@@ -26,6 +26,9 @@ export interface QutexStorage {
   openOnMount: Set<string>; // ids of new blocks whose editor opens at once
   openInlineAt: number | null; // position of a new inline math node
   slashKeys: ((e: KeyboardEvent) => boolean) | null; // the / menu, when open
+  // Opens the Document panel at a field (the window sets it): Enter on the
+  // selected title block, or a double click on it.
+  openDocument: ((field: 'title' | 'author' | 'date') => void) | null;
 }
 
 export const storageOf = (editorStorage: unknown): QutexStorage =>
@@ -248,7 +251,8 @@ function textInputPlugin(storage: () => QutexStorage) {
 
 // ---- Keys -------------------------------------------------------------------
 
-// Enter on a selected equation or raw LaTeX block opens it; the arrow keys
+// Enter on a selected equation or raw LaTeX block opens it, and on the title
+// block opens the Document panel; the arrow keys
 // at the edge of a block move into a raw LaTeX block next to it; the / menu
 // takes the keys it needs while open.
 function keysPlugin(storage: () => QutexStorage) {
@@ -261,6 +265,11 @@ function keysPlugin(storage: () => QutexStorage) {
         if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
         const { state } = view;
         const sel = state.selection;
+        if (event.key === 'Enter' && sel instanceof NodeSelection && sel.node.type.name === 'title' && s.openDocument) {
+          event.preventDefault();
+          s.openDocument('title');
+          return true;
+        }
         if (event.key === 'Enter' && sel instanceof NodeSelection && ['equation', 'raw', 'math'].includes(sel.node.type.name)) {
           event.preventDefault();
           return enterNode(view, sel.from, 'start', s);
@@ -289,7 +298,7 @@ function keysPlugin(storage: () => QutexStorage) {
 
 export const QutexPlugins = Extension.create<object, QutexStorage>({
   name: 'qutex',
-  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, slashKeys: null }),
+  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, slashKeys: null, openDocument: null }),
   addProseMirrorPlugins() {
     const storage = () => this.storage;
     return [uniqueIds, numbersPlugin, currentPlugin, textInputPlugin(storage), keysPlugin(storage)];

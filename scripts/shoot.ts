@@ -4,6 +4,7 @@
 //
 //   node scripts/shoot.ts <folder under screens/>      e.g. v0.1-step-2
 //   node scripts/shoot.ts v0.1-step-4 compiling        step 4's pictures only
+//   node scripts/shoot.ts v0.1-step-5 home             step 5's pictures only
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -19,7 +20,7 @@ import type { DevHooks } from '../src/App.tsx';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling': step 4's pictures alone
+const only = process.argv[3]; // 'compiling' or 'home': step 4's or step 5's pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -146,6 +147,7 @@ type CompileShot = {
   about: string;
   url?: string; // after http://localhost:1421/
   width?: number;
+  height?: number;
   // Returns the page to take, when that isn't the main window.
   run: (page: Page) => Promise<Page | void>;
 };
@@ -299,6 +301,126 @@ const compiling: CompileShot[] = [
   },
 ];
 
+// Step 5: the home screen, new documents, the Document panel and Settings.
+// Each picture starts from a fresh page (the home screen).
+const tilesDrawn = (page: Page) =>
+  page.waitForFunction(() => document.querySelectorAll('.home .tpl-canvas canvas[data-rendered="yes"]').length === 2, null, { timeout: 10000 });
+const DAY = 24 * 60 * 60 * 1000;
+const littleFile = (title: string) => `\\documentclass{article}\n\n\\title{${title}}\n\\author{A. Student}\n\\date{\\today}\n\n\\begin{document}\n\n\\maketitle\n\nThe phase is read from the eigenvalue.\n\n\\end{document}\n`;
+async function openSample(page: Page) {
+  await inPage(page, (q) => q.showSample(), null);
+  await page.waitForSelector('.b-title-view');
+  await compiledNow(page);
+}
+async function openPanel(page: Page) {
+  await page.locator('.titlebar .docname').click();
+  await page.waitForSelector('.doc-panel');
+  await page.waitForTimeout(300);
+}
+
+const home: CompileShot[] = [
+  {
+    png: 'home.png',
+    about: 'The home screen at first start (here no file opened yet): the two templates, each shown as its compiled first page; Open…; and Recent, which lists the two samples until files are opened.',
+    run: async (page) => {
+      await tilesDrawn(page);
+    },
+  },
+  {
+    png: 'home-recent.png',
+    about: 'The home screen after a few files: Recent, newest first, with each file’s folder and when it was last changed. The samples stay at the end.',
+    run: async (page) => {
+      const files: [string, string, number][] = [
+        ['~/Documents/Papers/phase-estimation.tex', 'Notes on phase estimation', 0],
+        ['~/Documents/Courses/PHYS 470/hw3.tex', 'Homework 3', DAY],
+        ['~/Documents/Papers/harmony.tex', 'Harmony from Grover’s search', 7 * DAY],
+      ];
+      // Opened oldest first, each shown before the next opens.
+      for (const [path, title] of [...files].reverse()) {
+        await inPage(page, (q, [p, t]: string[]) => {
+          q.fake.put(p, `\\documentclass{article}\n\\title{${t}}\n\\begin{document}\nx\n\\end{document}\n`);
+          return q.open(p);
+        }, [path, title]);
+        await page.waitForSelector(`.titlebar .docname:has-text("${path.slice(path.lastIndexOf('/') + 1)}")`);
+      }
+      await inPage(page, (q, f: [string, string, number][]) => {
+        for (const [path, , ago] of f) q.fake.changed.set(path, Date.now() - ago);
+        return q.home();
+      }, files);
+      await page.waitForSelector('.recent li:nth-child(5)');
+      await tilesDrawn(page);
+    },
+  },
+  {
+    png: 'new-paper.png',
+    about: 'Paper pressed, then a name and a place given in the Save dialog: the new file opens with the Document panel at Title, ready to type over [Title]. Here the title is typed; the title block redraws as it changes.',
+    run: async (page) => {
+      await tilesDrawn(page);
+      await inPage(page, (q) => void q.fake.answers.push('~/Documents/Papers/harmony.tex'), null);
+      await page.getByRole('button', { name: /^Paper/ }).click();
+      await page.waitForSelector('.doc-panel');
+      await page.waitForTimeout(300);
+      await page.keyboard.type('Harmony from Grover’s search');
+      await compiledNow(page);
+    },
+  },
+  {
+    png: 'panel-side.png',
+    about: 'The Document panel (look B, his pick): a column on the window’s right, opened from the file name (or Enter or a double click on the title block). Title, Author and Date as fields; the class and packages in a code box below. The page moves left to make room.',
+    run: async (page) => {
+      await openSample(page);
+      await openPanel(page);
+    },
+  },
+  {
+    png: 'panel-panes.png',
+    about: 'The panel in Three panes: it takes the right pane’s place while it is open; the PDF comes back when it closes.',
+    run: async (page) => {
+      await openSample(page);
+      await toPanes(page);
+      await pdfDrawn(page);
+      await openPanel(page);
+    },
+  },
+  {
+    png: 'field-problem.png',
+    about: 'A % typed in a field: it would start a comment, so the text stays in the field, unsaved, until it says \\%. The same for braces that don’t match.',
+    run: async (page) => {
+      await openSample(page);
+      await openPanel(page);
+      await page.getByRole('textbox', { name: 'Author' }).fill('A. Student, 100% sure');
+      await page.waitForTimeout(150);
+    },
+  },
+  {
+    png: 'package-added.png',
+    about: 'An equation with \\ket put into a file that had neither amsmath nor braket: QuTeX adds both \\usepackage lines after \\documentclass and says so in the status bar for 6 seconds. Undo doesn’t add them again.',
+    run: async (page) => {
+      await showFile(page, 'phase-estimation.tex', littleFile('Notes on phase estimation'));
+      await page.evaluate(() => {
+        const ed = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor;
+        ed.chain()
+          .insertContentAt(ed.state.doc.content.size, { type: 'equation', attrs: { latex: 'U\\ket{u} = e^{2\\pi i\\varphi}\\ket{u}' } })
+          .run();
+      });
+      await page.waitForSelector('.statusbar .added');
+      await openPanel(page);
+      await page.locator('.doc-panel .cm-content').click({ position: { x: 300, y: 30 } });
+      await page.waitForTimeout(150);
+    },
+  },
+  {
+    png: 'settings.png',
+    width: 460,
+    height: 350,
+    url: '?window=settings',
+    about: 'QuTeX > Settings… (⌘,): its own small window (460×350). Layout for documents: by document (the toggle’s last choice for each file), always Page, or always Three panes. Autosave, the same switch as File > Autosave.',
+    run: async (page) => {
+      await page.waitForSelector('.settings-window input:checked');
+    },
+  },
+];
+
 const shots: Shot[] = [
   ...saving,
   { file: 'grover-sample.tex', png: 'paper-top.png', about: 'The paper sample as the app opens it, nothing selected.' },
@@ -376,8 +498,8 @@ const shots: Shot[] = [
   { file: 'inline-markup.tex', png: 'all-markup.png', about: 'Every block and inline markup v0.1 reads.', scroll: 'bottom' },
 ];
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
-if (only === 'compiling') shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : [];
+if (only) shots.length = 0;
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();
@@ -410,12 +532,12 @@ try {
   }
   await page.close();
   for (const s of compileShots) {
-    const context = await browser.newContext({ viewport: { width: s.width ?? 1470, height: 956 }, deviceScaleFactor: 2 });
+    const context = await browser.newContext({ viewport: { width: s.width ?? 1470, height: s.height ?? 956 }, deviceScaleFactor: 2 });
     const p = await context.newPage();
     p.on('pageerror', (e) => console.error('page error:', e.message));
     if (s.png === 'no-tex.png') await p.route('**/__qutex/info', (r) => r.fulfill({ json: { found: false, distribution: null } }));
     await p.goto(`http://localhost:1421/${s.url ?? ''}`);
-    await p.waitForFunction(() => 'qutex' in window);
+    await p.waitForFunction(() => 'qutex' in window || document.querySelector('.settings-window'));
     await p.evaluate(() => document.fonts.ready);
     const shot = (await s.run(p)) ?? p;
     await p.waitForTimeout(200);
@@ -436,6 +558,7 @@ const real = [
   { png: 'real-page.png', about: 'The real app (Tauri, macOS), taken with screencapture: a file compiled by the installed TeX, in Page.' },
   { png: 'real-pdf-window.png', about: 'The real app: Open PDF, the PDF in its own window beside the main one.' },
   { png: 'real-panes.png', about: 'The real app in Three panes, with an error typed into a block.' },
+  { png: 'real-home.png', about: 'The real app (Tauri, macOS) as it starts with no file named: the home screen, with Recent from its settings file.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

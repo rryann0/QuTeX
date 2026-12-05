@@ -2,11 +2,13 @@
 // drawn as the PDF prints them (decisions of 2026-12-05). Bold, italic and
 // typewriter type and sizes (\small and the like) show; \vspace is left out; \thanks shows as its footnote
 // mark. A field holding anything else shows its LaTeX. The fields are edited
-// in the Document panel (v0.1, step 5).
+// in the Document panel (step 5), which a double click here opens.
 
 import { createContext, useContext } from 'react';
 import type { ReactNode } from 'react';
 import { NodeViewWrapper } from '@tiptap/react';
+import type { ReactNodeViewProps } from '@tiptap/react';
+import { storageOf } from '../plugins.ts';
 import { parseTitleField } from '../../latex/inline.ts';
 import type { TitleMark, TitleNode } from '../../latex/inline.ts';
 import { preambleArgument, todayAsLatex } from '../../latex/preamble.ts';
@@ -49,7 +51,7 @@ function Field({ nodes, first }: { nodes: TitleNode[]; first: number }) {
   );
 }
 
-export function TitleView() {
+export function TitleView({ editor }: ReactNodeViewProps) {
   const preamble = useContext(PreambleContext);
   const arg = (name: string) => (preamble === null ? null : preambleArgument(preamble, name));
   const title = arg('title');
@@ -66,7 +68,14 @@ export function TitleView() {
   const afterTitle = thanksIn(titleNodes);
   const afterAuthor = afterTitle + thanksIn(authorNodes);
   return (
-    <NodeViewWrapper className="b-title-view" contentEditable={false}>
+    <NodeViewWrapper
+      className="b-title-view"
+      contentEditable={false}
+      onDoubleClick={(e: React.MouseEvent) => {
+        const at = (e.target as HTMLElement).closest('.a, .d');
+        storageOf(editor.storage).openDocument?.(at?.classList.contains('a') ? 'author' : at ? 'date' : 'title');
+      }}
+    >
       <div className="t">{title !== null && field(title, titleNodes, 0, 'Title, as LaTeX')}</div>
       {author !== null && <div className="a">{field(author, authorNodes, afterTitle, 'Author, as LaTeX')}</div>}
       {dateShown.trim() !== '' && <div className="d">{field(dateShown, dateNodes, afterAuthor, 'Date, as LaTeX')}</div>}

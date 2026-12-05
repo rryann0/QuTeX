@@ -19,6 +19,10 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 export type ReadPdf = (path: string) => Promise<Uint8Array>;
 
+// A PDF from its bytes, for the home screen's template tiles. pdf.js takes
+// the bytes over, so each call needs its own copy.
+export const pdfFromBytes = (data: Uint8Array) => pdfjs.getDocument({ data });
+
 // ---- Loading ----------------------------------------------------------------
 
 // Documents by their serial. The two newest are kept (the one shown and the

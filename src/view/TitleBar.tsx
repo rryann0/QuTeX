@@ -1,5 +1,6 @@
 // The toolbar in the window's title bar (docs/SPEC.md, "What both share"),
-// from the approved mockups (mockups/src/Chrome.tsx): the file name, the
+// from the approved mockups (mockups/src/Chrome.tsx): the file name (it opens
+// the Document panel, step 5), the
 // style menu, bold and italic, the buttons that insert an equation, a list or
 // a raw LaTeX block, then (step 4) whether the PDF is up to date, Compile,
 // Open PDF or the right pane's button, and the layout toggle. Circuit and the
@@ -137,8 +138,18 @@ export function CompileBar(props: {
   );
 }
 
-export function TitleBar(props: { editor: Editor; name: string; sample: boolean; sidebar: boolean; onSidebar: () => void; children?: ReactNode }) {
-  const { editor } = props;
+export function TitleBar(props: {
+  editor: Editor;
+  name: string;
+  sample: boolean;
+  sidebar: boolean;
+  onSidebar: () => void;
+  documentOpen: boolean;
+  onDocument: () => void;
+  documentButton: (el: HTMLButtonElement | null) => void;
+  children?: ReactNode;
+}) {
+  const { editor, documentButton } = props;
   const { bold, italic, text } = useEditorState({
     editor,
     selector: ({ editor: e }) => ({ bold: e.isActive('bold'), italic: isItalic(e), text: inText(e.state) }),
@@ -149,11 +160,21 @@ export function TitleBar(props: { editor: Editor; name: string; sample: boolean;
       <IconButton label={props.sidebar ? 'Hide sidebar' : 'Show sidebar'} pressed={props.sidebar} onClick={props.onSidebar}>
         <PanelLeft size={17} aria-hidden />
       </IconButton>
-      <div className="docname" data-tauri-drag-region>
+      <button
+        ref={documentButton}
+        type="button"
+        tabIndex={0}
+        className="docname"
+        aria-haspopup="dialog"
+        aria-expanded={props.documentOpen}
+        title="Document: title, author and preamble"
+        onClick={props.onDocument}
+      >
         <FileText size={15} aria-hidden />
         <span>{props.name}</span>
         {props.sample && <span className="tag">Sample</span>}
-      </div>
+        <ChevronDown size={14} aria-hidden className="docname-more" />
+      </button>
       <div className="tb-group" role="toolbar" aria-label="Text">
         <StyleMenu editor={editor} />
         <IconButton label="Bold" keys="⌘B" pressed={bold} disabled={!text} onClick={() => editor.chain().focus().toggleMark('bold').run()}>

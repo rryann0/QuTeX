@@ -201,8 +201,9 @@ function canon(d: BlockData): string {
 export const sameData = (a: BlockData, b: BlockData) => a.kind === b.kind && canon(a) === canon(b);
 
 // The editor's document as blocks, with `base` (the document as opened) giving
-// each unchanged block its exact source.
-export function fromEditor(pm: PMNode, base: TexDocument): TexDocument {
+// each unchanged block its exact source. `preamble`: as the Document panel
+// left it; unchanged, it is the text as read, written back byte for byte.
+export function fromEditor(pm: PMNode, base: TexDocument, preamble = base.preamble): TexDocument {
   const originals = new Map(base.blocks.map((b) => [b.id, b]));
   const blocks: Block[] = [];
   pm.forEach((node) => {
@@ -221,5 +222,5 @@ export function fromEditor(pm: PMNode, base: TexDocument): TexDocument {
         ...(original?.sourceBefore !== undefined && { sourceBefore: original.sourceBefore }),
       } as Block);
   });
-  return { ...base, blocks };
+  return { ...base, preamble, blocks };
 }

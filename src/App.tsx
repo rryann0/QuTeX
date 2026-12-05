@@ -1,17 +1,20 @@
-// The app's window and the file shown in it. At start it opens a .tex file
-// named on the command line, or offers back unsaved changes kept from last
-// time, or shows the paper sample. File > Open… (⌘O) opens any .tex file.
+// The app's window: the home screen when no document is open, or a document.
+// At start it opens a .tex file named on the command line, or offers back
+// unsaved changes kept from last time, or shows the home screen. File > New…
+// (⌘N) closes the document shown (asking about unsaved changes, as closing
+// does) and shows the home screen; File > Open… (⌘O) opens any .tex file.
 // The saving rules are in src/file/session.ts, the compiling rules in
-// src/compile/compiler.ts. Each document opens in the layout it was last
-// switched to, or else as a Page.
+// src/compile/compiler.ts. Each document opens in the layout Settings says
+// (src/settings.ts).
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { TexDocument } from './latex/model.ts';
+import type { FieldName } from './latex/preamble.ts';
 import { readDocument } from './latex/read.ts';
-import type { Dialogs, Disk, Opened, Recovery } from './file/backend.ts';
+import type { Dialogs, Disk, Opened, RecentFile, Recovery } from './file/backend.ts';
 import { fileName, tauriDialogs, tauriDisk, textHash } from './file/backend.ts';
 import { makeFake } from './file/fake.ts';
 import { Session } from './file/session.ts';
@@ -20,10 +23,19 @@ import { devBuilder, tauriBuilder } from './compile/backend.ts';
 import type { Builder } from './compile/backend.ts';
 import { compileState } from './compile/status.ts';
 import { pdfLink } from './pdfLink.ts';
+import { autosaveSetting, layoutMode, onAutosaveChange, openingLayout } from './settings.ts';
 import { Window, currentPlace } from './view/Window.tsx';
 import type { Place, WindowActions } from './view/Window.tsx';
 import type { LayoutName } from './view/TitleBar.tsx';
-import sampleText from '../tests/fixtures/grover-sample.tex?raw';
+import { Home } from './view/Home.tsx';
+import type { TemplateKind } from './view/Home.tsx';
+import groverSample from '../tests/fixtures/grover-sample.tex?raw';
+import homeworkSample from '../tests/fixtures/homework-sample.tex?raw';
+import paperTemplate from '../tests/fixtures/template-paper.tex?raw';
+import homeworkTemplate from '../tests/fixtures/template-homework.tex?raw';
+
+const SAMPLES: Record<string, string> = { 'grover-sample.tex': groverSample, 'homework-sample.tex': homeworkSample };
+const TEMPLATES: Record<TemplateKind, string> = { paper: paperTemplate, homework: homeworkTemplate };
 
 interface Shown {
   session: Session;
@@ -32,6 +44,7 @@ interface Shown {
   serial: number; // a new editor for every file opened or reloaded
   place: Place | null; // where the new editor puts the cursor and scrolls to
   layout: LayoutName;
+  panel: FieldName | null; // the Document panel opens at this field (a new document from a template)
 }
 
 // In a plain browser (the checks in scripts/) the disk and the dialogs are
@@ -46,10 +59,11 @@ const readPdf = (path: string) => builder.readPdf(path);
 const settings = { autosave: true };
 let serial = 0;
 let started = false; // React runs effects twice in development; start-up runs once
-// The document shown, or about to be: set when it is chosen, before React
-// draws it, so an open that follows at once closes the right one.
+// The document shown, or about to be; null for the home screen. Set when it
+// is chosen, before React draws it, so an open that follows at once closes
+// the right one.
 let latest: Shown | null = null;
-let show: (next: Shown) => void = () => {};
+let show: (next: Shown | null) => void = () => {};
 
 function newSession(path: string | null, name: string, diskText: string | null, stamp: string | null): Session {
   const session: Session = new Session({
@@ -61,66 +75,94 @@ function newSession(path: string | null, name: string, diskText: string | null, 
     disk,
     dialogs,
     onReload: (text) => {
-      if (latest?.session === session) show({ ...latest, doc: readDocument(text), serial: ++serial, place: currentPlace() });
+      if (latest?.session === session) show({ ...latest, doc: readDocument(text), serial: ++serial, place: currentPlace(), panel: null });
     },
   });
   return session;
 }
 
-// The layout a document was last switched to (kept in the app's settings, by
-// path); a document never switched opens as a Page. Documents with a circuit
-// will open in Three panes once circuits are blocks (v0.2).
-const sampleLayout: { layout: LayoutName } = { layout: 'page' };
-async function layoutFor(path: string | null): Promise<LayoutName> {
-  if (path === null) return sampleLayout.layout;
-  const kept = tauri ? await invoke<string | null>('layout_for', { path }).catch(() => null) : (devLayouts.get(path) ?? null);
-  return kept === 'panes' ? 'panes' : 'page';
-}
+// The layout a document opens in: as Settings says, by default the one it
+// was last switched to (kept in the app's settings, by path; a sample's for
+// as long as the app runs). Documents with a circuit will open in Three
+// panes once circuits are blocks (v0.2).
+const sampleLayouts = new Map<string, LayoutName>();
 const devLayouts = new Map<string, LayoutName>(); // in a plain browser
+async function layoutFor(path: string | null, name: string): Promise<LayoutName> {
+  let kept: string | null;
+  if (path === null) kept = sampleLayouts.get(name) ?? null;
+  else if (tauri) kept = await invoke<string | null>('layout_for', { path }).catch(() => null);
+  else kept = devLayouts.get(path) ?? null;
+  return openingLayout(await layoutMode(), kept === 'panes' || kept === 'page' ? kept : null);
+}
 
-// Settles once the app has decided, at start, what to show: the sample
-// shown meanwhile isn't compiled if a file opens in its place.
-let startedUp: () => void = () => {};
-const startup = new Promise<void>((resolve) => (startedUp = resolve));
-
-const shownFor = (session: Session, text: string, layout: LayoutName, after?: Promise<void>): Shown => ({
+const shownFor = (session: Session, text: string, layout: LayoutName, panel: FieldName | null = null): Shown => ({
   session,
-  compiler: new Compiler(builder, session, after),
+  compiler: new Compiler(builder, session),
   doc: readDocument(text),
   serial: ++serial,
   place: null,
   layout,
+  panel,
 });
-const sample = () => shownFor(newSession(null, 'grover-sample.tex', sampleText, null), sampleText, sampleLayout.layout, startup);
-const shownNow = () => latest!.session;
+
+// The document shown, closed (which may ask about its unsaved changes);
+// false when the person chose to stay.
+const closeShown = async () => !latest || (await latest.session.close());
 
 const discard = (path: string) => disk.discardRecovery(path).catch(() => {});
 
 export function App() {
-  const [shown, setShown] = useState<Shown>(() => (latest ??= sample()));
-  const status = useSyncExternalStore(shown.session.subscribe, shown.session.getStatus);
+  const [shown, setShown] = useState<Shown | null>(() => latest);
+  const [recent, setRecent] = useState<RecentFile[] | null>(null);
 
   useEffect(() => {
     show = (next) => {
-      if (latest && latest.compiler !== next.compiler) latest.compiler.dispose();
+      if (latest && latest.compiler !== next?.compiler) latest.compiler.dispose();
       latest = next;
       setShown(next);
     };
   }, []);
 
+  // The home screen's Recent, read each time it shows.
+  useEffect(() => {
+    if (shown) return;
+    let stale = false;
+    disk.recent().then(
+      (r) => !stale && setRecent(r),
+      () => !stale && setRecent([]),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [shown]);
+
+  // Recent puts a document first when it opens, and when the sample is
+  // saved somewhere.
+  useEffect(() => {
+    if (!shown) return;
+    let remembered: string | null = null;
+    const note = () => {
+      const { path } = shown.session.getStatus();
+      if (path !== null && path !== remembered) void disk.remember((remembered = path)).catch(() => {});
+    };
+    note();
+    return shown.session.subscribe(note);
+  }, [shown]);
+
   // The toggle: switches at once, and the document remembers it.
   const onLayout = useCallback((layout: LayoutName) => {
-    const now = latest!;
-    if (now.layout === layout) return;
-    show({ ...now, layout, place: null, serial: now.serial });
-    const path = now.session.getStatus().path;
-    if (path === null) sampleLayout.layout = layout;
+    const now = latest;
+    if (!now || now.layout === layout) return;
+    show({ ...now, layout, place: null, panel: null });
+    const { path, name } = now.session.getStatus();
+    if (path === null) sampleLayouts.set(name, layout);
     else if (tauri) void invoke('remember_layout', { path, layout }).catch(() => {});
     else devLayouts.set(path, layout);
   }, []);
 
   // Page's PDF window, fed whenever what it shows changes, and when it opens.
   useEffect(() => {
+    if (!shown) return;
     const { session, compiler } = shown;
     const send = () => {
       const c = compiler.getStatus();
@@ -144,15 +186,10 @@ export function App() {
     return () => removeEventListener('keydown', keys, true);
   }, []);
 
-  useEffect(() => {
-    document.title = status.name;
-    if (tauri) void getCurrentWindow().setTitle(status.name);
-  }, [status.name]);
-
   // Opens the file at `path` once the document shown now is closed (which
   // may ask about its unsaved changes), offering back unsaved changes kept
-  // for it.
-  const openPath = useCallback(async (path: string) => {
+  // for it. `panel`: the Document panel opens at this field.
+  const openPath = useCallback(async (path: string, panel: FieldName | null = null) => {
     const read = () => disk.read(path);
     let opened: Opened;
     try {
@@ -161,9 +198,8 @@ export function App() {
       await dialogs.problem('Couldn’t open the file', String(e));
       return;
     }
-    const current = shownNow();
-    const samePath = current.getStatus().path === path;
-    if (!(await current.close())) return;
+    const samePath = latest?.session.getStatus().path === path;
+    if (!(await closeShown())) return;
     if (samePath) opened = await read().catch(() => opened); // closing may have saved it
     let text = opened.text;
     const copy = (await disk.recoveries().catch(() => [] as Recovery[])).find((r) => r.path === path);
@@ -172,8 +208,44 @@ export function App() {
       if (choice === 'restore') text = copy.text;
       else await discard(path);
     } else if (copy) await discard(path);
-    show(shownFor(newSession(path, fileName(path), opened.text, opened.stamp), text, await layoutFor(path)));
+    const name = fileName(path);
+    show(shownFor(newSession(path, name, opened.text, opened.stamp), text, await layoutFor(path, name), panel));
   }, []);
+
+  // ⌘N: the home screen, once the document shown is closed.
+  const goHome = useCallback(async () => {
+    if (!latest || !(await closeShown())) return;
+    show(null);
+    if (tauri) void invoke('close_pdf_window').catch(() => {});
+  }, []);
+
+  const openSample = useCallback(async (name: string) => {
+    const text = SAMPLES[name];
+    if (text === undefined || !(await closeShown())) return;
+    show(shownFor(newSession(null, name, text, null), text, await layoutFor(null, name)));
+  }, []);
+
+  const pickAndOpen = useCallback(async () => {
+    const path = await dialogs.pickToOpen();
+    if (path) await openPath(path);
+  }, [openPath]);
+
+  // A new document from a template: asks for a name and a place, writes the
+  // template there and opens it, with the Document panel at its title.
+  const fromTemplate = useCallback(
+    async (kind: TemplateKind) => {
+      const path = await dialogs.pickToSave(`${kind}.tex`);
+      if (!path) return;
+      try {
+        await disk.write(path, TEMPLATES[kind]);
+      } catch (e) {
+        await dialogs.problem('Couldn’t make the document', String(e));
+        return;
+      }
+      await openPath(path, 'title');
+    },
+    [openPath],
+  );
 
   // At start: the file named on the command line, or the newest unsaved
   // changes kept from last time, if the person wants them back.
@@ -181,15 +253,7 @@ export function App() {
     if (started) return;
     started = true;
     void (async () => {
-      try {
-        await start();
-      } finally {
-        startedUp();
-      }
-    })();
-    async function start() {
-      if (tauri) settings.autosave = await invoke<boolean>('autosave_setting').catch(() => true);
-      shownNow().setAutosave(settings.autosave);
+      settings.autosave = await autosaveSetting();
       const named = tauri ? await invoke<string | null>('launch_path').catch(() => null) : null;
       if (named) return openPath(named);
       const [copy] = await disk.recoveries().catch(() => [] as Recovery[]);
@@ -198,74 +262,78 @@ export function App() {
       if (opened?.text === copy.text) return discard(copy.path);
       const choice = await dialogs.restore(fileName(copy.path), copy.saved, opened !== null && copy.base !== textHash(opened.text));
       if (choice === 'discard') return discard(copy.path);
-      if (!(await shownNow().close())) return;
-      show(shownFor(newSession(copy.path, fileName(copy.path), opened?.text ?? null, opened?.stamp ?? null), copy.text, await layoutFor(copy.path)));
-    }
+      if (!(await closeShown())) return;
+      const name = fileName(copy.path);
+      show(shownFor(newSession(copy.path, name, opened?.text ?? null, opened?.stamp ?? null), copy.text, await layoutFor(copy.path, name)));
+    })();
   }, [openPath]);
+
+  // Autosave changed in the File menu or the Settings window.
+  useEffect(
+    () =>
+      onAutosaveChange((on) => {
+        settings.autosave = on;
+        latest?.session.setAutosave(on);
+      }),
+    [],
+  );
 
   // The menus (src-tauri/src/lib.rs), closing the window, and focus.
   useEffect(() => {
     if (!tauri) return;
     const win = getCurrentWindow();
     const stops = [
-      listen('menu-open', async () => {
-        const path = await dialogs.pickToOpen();
-        if (path) await openPath(path);
-      }),
-      listen('menu-save', () => void shownNow().save('user')),
+      listen('menu-new', () => void goHome()),
+      listen('menu-open', () => void pickAndOpen()),
+      listen('menu-save', () => void latest?.session.save('user')),
       listen('menu-compile', () => latest?.compiler.compileNow()),
       // macOS wants to quit (⌘Q, the Dock, logging out): ask as closing does,
       // then answer (src-tauri/src/quit.rs).
       listen('quit-requested', async () => {
         let quit = false;
         try {
-          quit = await shownNow().close();
+          quit = await closeShown();
         } finally {
           await invoke('quit_reply', { quit });
         }
       }),
-      listen<boolean>('autosave-changed', (e) => {
-        settings.autosave = e.payload;
-        shownNow().setAutosave(e.payload);
-      }),
       win.onCloseRequested(async (e) => {
-        if (!(await shownNow().close())) e.preventDefault();
+        if (!(await closeShown())) e.preventDefault();
       }),
       win.onFocusChanged(({ payload: focused }) => {
-        if (focused) void shownNow().look();
-        else shownNow().blurred();
+        if (focused) void latest?.session.look();
+        else latest?.session.blurred();
       }),
     ];
     void Promise.all(stops).then(() => invoke('quit_ready'));
     return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
-  }, [openPath]);
+  }, [goHome, pickAndOpen]);
 
   // In a plain browser, for the checks in scripts/.
   useEffect(() => {
     if (!fake) return;
-    const blurred = () => shownNow().blurred();
-    const focused = () => void shownNow().look();
+    const blurred = () => latest?.session.blurred();
+    const focused = () => void latest?.session.look();
     addEventListener('blur', blurred);
     addEventListener('focus', focused);
     const w = window as unknown as DevHooks;
     // Shows any .tex text, as a file of that name (in memory).
     w.showTex = async (name, text) => {
-      if (!(await shownNow().close())) return;
+      if (!(await closeShown())) return;
       fake.put(`/sample/${name}`, text);
       await openPath(`/sample/${name}`);
     };
     w.qutex = {
       fake,
-      session: shownNow,
+      session: () => latest!.session,
       compiler: () => latest!.compiler,
       setLayout: onLayout,
       open: openPath,
-      showSample: async () => {
-        if (await shownNow().close()) show(sample());
-      },
+      home: goHome,
+      showSample: (name = 'grover-sample.tex') => openSample(name),
       setAutosave: (on) => {
         settings.autosave = on;
-        shownNow().setAutosave(on);
+        latest?.session.setAutosave(on);
       },
     };
     return () => {
@@ -274,8 +342,26 @@ export function App() {
       delete w.showTex;
       delete w.qutex;
     };
-  }, [openPath, onLayout]);
+  }, [openPath, onLayout, goHome, openSample]);
 
+  if (!shown) return <HomeView recent={recent} onTemplate={fromTemplate} onOpen={pickAndOpen} onRecent={openPath} onSample={openSample} />;
+  return <DocumentView shown={shown} onLayout={onLayout} />;
+}
+
+function HomeView(props: Parameters<typeof Home>[0]) {
+  useEffect(() => {
+    document.title = 'QuTeX';
+    if (tauri) void getCurrentWindow().setTitle('QuTeX');
+  }, []);
+  return <Home {...props} />;
+}
+
+function DocumentView({ shown, onLayout }: { shown: Shown; onLayout: (l: LayoutName) => void }) {
+  const status = useSyncExternalStore(shown.session.subscribe, shown.session.getStatus);
+  useEffect(() => {
+    document.title = status.name;
+    if (tauri) void getCurrentWindow().setTitle(status.name);
+  }, [status.name]);
   return (
     <Window
       key={shown.serial}
@@ -284,6 +370,7 @@ export function App() {
       doc={shown.doc}
       place={shown.place}
       layout={shown.layout}
+      panel={shown.panel}
       onLayout={onLayout}
       actions={actions}
     />
@@ -313,7 +400,8 @@ export interface DevHooks {
     fake: NonNullable<typeof fake>;
     session: () => Session;
     open: (path: string) => Promise<void>;
-    showSample: () => Promise<void>;
+    home: () => Promise<void>;
+    showSample: (name?: string) => Promise<void>;
     setAutosave: (on: boolean) => void;
     compiler: () => Compiler;
     setLayout: (layout: LayoutName) => void;

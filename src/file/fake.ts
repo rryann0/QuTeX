@@ -19,6 +19,8 @@ export interface Fake {
   put(path: string, text: string): void; // another app saves the file
   remove(path: string): void; // another app moves or deletes it
   placed: { pdf: string; tex: string }[]; // PDFs put next to a document (src/compile/)
+  recent: string[]; // Recent, newest first
+  changed: Map<string, number>; // when each file last changed
 }
 
 export function makeFake(): Fake {
@@ -30,6 +32,8 @@ export function makeFake(): Fake {
   const failing = new Set<string>();
   const unreadable = new Set<string>();
   const answer = <T extends string>(fallback: T) => (answers.shift() as T | undefined) ?? fallback;
+  const recent: string[] = [];
+  const changed = new Map<string, number>();
 
   const disk: Disk = {
     async read(path) {
@@ -42,6 +46,7 @@ export function makeFake(): Fake {
       if (failing.has(path)) throw `Couldn't save ${fileName(path)}: Permission denied (os error 13).`;
       const stamp = `s${++n}`;
       files.set(path, { text, stamp });
+      changed.set(path, Date.now());
       return stamp;
     },
     async stamp(path) {
@@ -55,6 +60,16 @@ export function makeFake(): Fake {
     },
     async recoveries() {
       return [...kept.values()].sort((a, b) => b.saved - a.saved);
+    },
+    async recent() {
+      return recent
+        .filter((p) => files.has(p))
+        .map((path) => ({ path, folder: path.slice(0, path.lastIndexOf('/')) || '/', modified: changed.get(path) ?? null }));
+    },
+    async remember(path) {
+      const at = recent.indexOf(path);
+      if (at >= 0) recent.splice(at, 1);
+      recent.unshift(path);
     },
   };
 
@@ -97,8 +112,13 @@ export function makeFake(): Fake {
     asked,
     failing,
     unreadable,
-    put: (path, text) => void files.set(path, { text, stamp: `s${++n}` }),
+    put: (path, text) => {
+      files.set(path, { text, stamp: `s${++n}` });
+      changed.set(path, Date.now());
+    },
     remove: (path) => void files.delete(path),
     placed: [],
+    recent,
+    changed,
   };
 }

@@ -64,3 +64,9 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-05: Asked to try step 4 in the real app (Open PDF, `\oops` typed into raw LaTeX, the error list, ⌘↩, the toggle), he answered "it worked". Committed on `v0.1-step-4`.
 - 2026-12-05: Settings' "Layout for documents" (by document, always Page, always Three panes) is built in step 5, beside the Document panel.
 - 2026-12-05: The temporary folders left by tests are deleted, and every test deletes its own from now on.
+- 2026-12-05: The Document panel is a column on the window's right (look B of three); in Three panes it takes the right pane's place while open. The popover and the sheet are removed.
+- 2026-12-05: In v0.1, ⌘N shows the home screen in the same window. A later version opens a window for each document.
+- 2026-12-05: Autosave is also a tickbox in the Settings window; File > Autosave stays. Settings also gets an easier way in than ⌘, (to be shown before it's kept).
+- 2026-12-05: The home screen's title bar shows the QuTeX wordmark, where the mockup had the plain name.
+- 2026-12-05: The document's ⌘Z doesn't take back changes made in the Document panel; its code box has its own ⌘Z.
+- 2026-12-05: Step 5 works in the real app ("your test worked"), apart from his report that a `\` typed in Author made the field vanish (fixed). Committed on `v0.1-step-5`, made from `v0.1-step-4`.

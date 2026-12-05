@@ -1,8 +1,9 @@
 //! The app's own settings, in `settings.json` in its folder
 //! (`~/Library/Application Support/<app id>/`): whether autosave is on (File >
-//! Autosave, decision of 2026-12-05), and the layout each document was last
+//! Autosave, decision of 2026-12-05), the layout each document was last
 //! switched to with the toggle (Page or Three panes; docs/SPEC.md, "The main
-//! window"). Never in the `.tex`.
+//! window"), Settings' "Layout for documents", and the documents opened last,
+//! for the home screen's Recent (step 5). Never in the `.tex`.
 
 use crate::files;
 use serde::{Deserialize, Serialize};
@@ -19,15 +20,47 @@ pub struct Settings {
     /// "page" or "panes", by the document's path.
     #[serde(default)]
     pub layouts: BTreeMap<String, String>,
+    /// Settings' "Layout for documents": "document" (each opens as it was
+    /// last switched), "page" or "panes".
+    #[serde(default = "by_document")]
+    pub layout_mode: String,
+    /// The documents opened last, newest first.
+    #[serde(default)]
+    pub recent: Vec<Recent>,
 }
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+pub struct Recent {
+    pub path: String,
+    /// When it was last opened, in milliseconds since 1970.
+    pub opened: u64,
+}
+
+/// How many documents Recent keeps.
+pub const RECENT_KEPT: usize = 20;
+
+pub const LAYOUT_MODES: [&str; 3] = ["document", "page", "panes"];
 
 const fn on() -> bool {
     true
 }
 
+fn by_document() -> String {
+    LAYOUT_MODES[0].into()
+}
+
 impl Default for Settings {
     fn default() -> Self {
-        Self { autosave: on(), layouts: BTreeMap::new() }
+        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new() }
+    }
+}
+
+impl Settings {
+    /// Puts `path` first in Recent.
+    pub fn remember(&mut self, path: &str, now: u64) {
+        self.recent.retain(|r| r.path != path);
+        self.recent.insert(0, Recent { path: path.into(), opened: now });
+        self.recent.truncate(RECENT_KEPT);
     }
 }
 
@@ -84,6 +117,21 @@ mod tests {
         assert_eq!(s.layouts.get("/a/paper.tex").map(String::as_str), Some("panes"));
         // Settings saved by step 3, before layouts were kept, still load.
         fs::write(dir.join(FILE), "{\"autosave\": false}").unwrap();
-        assert_eq!(load(&dir), Settings { autosave: false, layouts: BTreeMap::new() });
+        assert_eq!(load(&dir), Settings { autosave: false, ..Settings::default() });
+        assert_eq!(load(&dir).layout_mode, "document");
+    }
+
+    #[test]
+    fn recent_keeps_the_newest_first_once_each() {
+        let mut s = Settings::default();
+        for i in 0..25 {
+            s.remember(&format!("/a/{i}.tex"), i);
+        }
+        assert_eq!(s.recent.len(), RECENT_KEPT);
+        assert_eq!(s.recent[0].path, "/a/24.tex");
+        s.remember("/a/10.tex", 99);
+        assert_eq!(s.recent[0], Recent { path: "/a/10.tex".into(), opened: 99 });
+        assert_eq!(s.recent.iter().filter(|r| r.path == "/a/10.tex").count(), 1);
+        assert_eq!(s.recent.len(), RECENT_KEPT);
     }
 }

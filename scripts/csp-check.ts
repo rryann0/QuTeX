@@ -4,7 +4,8 @@
 // script, style or font would leave the app's window blank.
 //
 // Then it loads the page again as the app runs it, with Tauri's calls
-// answered in the page (no Rust behind them): the sample compiles to a real
+// answered in the page (no Rust behind them): the sample, opened from the
+// home screen, compiles to a real
 // PDF, made here with the installed TeX, which pdf.js (and its worker) must
 // draw in Three panes under the same policy.
 //
@@ -32,7 +33,7 @@ function samplePdf(): Buffer | null {
 }
 
 // Runs in the page before its own scripts: Tauri's side of the calls the app
-// makes, enough to start on the sample and compile it.
+// makes, enough to start at the home screen, open the sample and compile it.
 function fakeTauri(pdfBase64: string) {
   const callbacks = new Map<number, (data: unknown) => void>();
   let next = 1;
@@ -41,6 +42,11 @@ function fakeTauri(pdfBase64: string) {
     autosave_setting: () => true,
     launch_path: () => null,
     recoveries: () => [],
+    recent_files: () => [],
+    remember_recent: () => null,
+    layout_setting: () => 'document',
+    layout_for: () => null,
+    close_pdf_window: () => null,
     tex_info: () => ({ found: true, distribution: 'TeX Live 2026' }),
     compile: () => ({ exit: 0, timed_out: false, log: '', output: '', pdf: '/cache/builds/sample/view.pdf', source: '/cache/builds/sample/grover-sample.tex', seconds: 0.5 }),
     read_pdf: () => bytes.slice().buffer,
@@ -82,6 +88,15 @@ try {
     ),
   );
   await page.goto('http://localhost:1424/');
+  // The home screen (step 5): the template tiles drawn by pdf.js from the
+  // PDFs built into the page, and the wordmark.
+  const home = await page
+    .waitForSelector('.tpl-canvas canvas[data-rendered="yes"]', { timeout: 10000 })
+    .then(() => page.evaluate(() => ({ tiles: document.querySelectorAll('.tpl-canvas canvas[data-rendered="yes"]').length, wordmark: (document.querySelector('img.wordmark') as HTMLImageElement | null)?.naturalWidth ?? 0 })))
+    .catch(() => ({ tiles: 0, wordmark: 0 }));
+  console.log(`home screen: ${JSON.stringify(home)}`);
+  if (home.tiles !== 2 || !home.wordmark) problems.push('the home screen did not draw');
+  await page.getByRole('button', { name: /grover-sample\.tex/ }).click();
   await page.waitForSelector('.blocks', { timeout: 10000 });
   await page.evaluate(() => document.fonts.ready);
   const drawn = await page.evaluate(() => ({
@@ -113,6 +128,15 @@ try {
   await field('an equation', () => page.locator('.b-eq-view').first().click());
   await field('inline math', () => page.locator('.m-inline').first().click());
 
+  // The Document panel's code box (CodeMirror) under the policy.
+  await page.locator('.titlebar .docname').click();
+  const panel = await page
+    .waitForSelector('.doc-panel .cm-editor .cm-line', { timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  console.log(`Document panel: code box drawn ${panel}`);
+  if (!panel) problems.push('the Document panel did not draw');
+
   // ---- As the app runs it: a PDF drawn by pdf.js ----------------------------
   const pdf = samplePdf();
   if (!pdf) console.log('PDF: skipped, no TeX found to make one');
@@ -129,6 +153,7 @@ try {
     );
     await app.addInitScript(fakeTauri, pdf.toString('base64'));
     await app.goto('http://localhost:1424/');
+    await app.getByRole('button', { name: /grover-sample\.tex/ }).click();
     await app.waitForSelector('.blocks', { timeout: 10000 });
     await app.getByRole('radio', { name: 'Panes' }).click();
     const drawn = await app

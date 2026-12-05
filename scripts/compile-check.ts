@@ -103,6 +103,11 @@ try {
   const page = await browser.newPage({ viewport: { width: 1470, height: 956 } });
   page.on('pageerror', (e) => check('no errors in the page', false, String(e)));
   await page.goto('http://localhost:1425/');
+  await page.waitForFunction(() => 'qutex' in window);
+  // The app starts at the home screen (step 5): nothing compiles until a
+  // document opens.
+  check('nothing compiles at the home screen', (await page.locator('.home').count()) === 1 && (await page.locator('.compile-state').count()) === 0);
+  await inPage(page, (q) => q.showSample(), null);
   await page.waitForSelector('.ProseMirror');
 
   // ---- The sample ----------------------------------------------------------

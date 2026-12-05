@@ -92,6 +92,7 @@ try {
   page.on('pageerror', (e) => check('no page errors', false, e.message));
   await page.goto('http://localhost:1424/');
   await page.waitForFunction(() => 'qutex' in window);
+  await inPage(page, (q) => q.showSample(), null); // the app starts at the home screen (step 5)
 
   check('the sample says it is not saved', (await statusText(page)) === 'Sample, not saved: ⌘S saves a copy', await statusText(page));
 

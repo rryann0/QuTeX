@@ -61,6 +61,7 @@ body,
   height: 100%;
   display: flex;
   flex-direction: column;
+  position: relative;
 }
 .main {
   flex: 1;
@@ -94,6 +95,24 @@ body,
   font-weight: 600;
   padding: 0 10px 0 4px;
   white-space: nowrap;
+}
+/* The file name opens the Document panel (step 5). */
+button.docname {
+  height: 28px;
+  margin-right: 4px;
+  padding: 0 6px 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: default;
+}
+button.docname:hover,
+button.docname[aria-expanded='true'] {
+  background: var(--hover);
+}
+.docname-more {
+  color: var(--muted);
+  margin-left: -2px;
 }
 .tag {
   font-size: 11px;
@@ -1069,4 +1088,250 @@ kbd {
 /* TeX couldn't make it either, so the PDF won't show it. */
 .has-error .not-drawn .in-pdf {
   display: none;
+}
+
+/* ---- Step 5: the Document panel ------------------------------------------ */
+.doc-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  z-index: 20;
+  /* A column on the window's right; the page moves over, and in Three panes
+     it takes the right pane's place while open. */
+  flex: 0 0 400px;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+}
+.dp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  flex: none;
+  padding: 0 10px 0 18px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.dp-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.dp-field input {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.dp-field input:focus-visible {
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+.dp-field input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.dp-hint,
+.dp-problem {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--muted);
+}
+.dp-problem {
+  color: var(--danger);
+}
+.dp-code .cm-content {
+  min-height: 120px;
+}
+/* The status bar's note about a \usepackage line added. */
+.statusbar .added {
+  color: var(--text);
+}
+
+/* ---- Step 5: the home screen (mockups/src/styles.css) --------------------- */
+.home .titlebar {
+  gap: 0;
+}
+.wordmark {
+  height: 17px;
+  /* Starts where the sidebar button's icon does in a document's window, clear
+     of the window's buttons. */
+  margin-left: 16px;
+}
+.home-main {
+  flex: 1;
+  overflow: auto;
+  background: var(--bg);
+}
+.home-col {
+  width: 1000px;
+  max-width: calc(100% - 64px);
+  margin: 44px auto 60px;
+}
+.home-row {
+  display: flex;
+  align-items: center;
+}
+.home h1 {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0;
+}
+.home h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.home .text-btn.bordered {
+  padding: 0 10px;
+}
+.text-btn kbd {
+  margin-left: 4px;
+  color: var(--muted);
+}
+.tpls {
+  display: flex;
+  gap: 20px;
+  margin: 18px 0 40px;
+}
+.tpl {
+  width: 368px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  cursor: default;
+}
+.tpl:hover {
+  background: var(--chrome);
+}
+.tpl-page {
+  display: block;
+  position: relative;
+  width: 340px;
+  height: 250px;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--line-strong);
+  margin-bottom: 8px;
+}
+.tpl-canvas {
+  position: absolute;
+}
+.tpl-canvas canvas {
+  display: block;
+}
+.tpl-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+.tpl-about {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.recent {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.recent li {
+  border-bottom: 1px solid var(--line);
+}
+.recent button {
+  width: 100%;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: default;
+}
+.recent button:hover {
+  background: var(--chrome);
+}
+.recent button:focus-visible {
+  outline-offset: -2px;
+}
+.r-name {
+  font-weight: 600;
+}
+.r-path {
+  flex: 1;
+  color: var(--muted);
+  padding-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.r-when {
+  color: var(--muted);
+}
+
+/* ---- Step 5: the Settings window ------------------------------------------ */
+.settings-window {
+  padding: 20px 24px;
+  gap: 12px;
+  background: var(--chrome);
+}
+.settings-group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.settings-group legend {
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: 10px;
+}
+.settings-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.settings-choice input {
+  margin: 2px 0 0;
+}
+/* WebKit doesn't count a radio reached with the arrow keys as
+   :focus-visible; a click doesn't focus it, so :focus is the keyboard's. */
+.settings-choice input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.settings-choice input[type='radio']:focus {
+  border-radius: 50%;
+}
+.settings-group + .settings-group {
+  margin-top: 10px;
+}
+.settings-choice > span {
+  display: flex;
+  flex-direction: column;
+}
+.settings-about,
+.settings-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+.settings-note {
+  margin: 4px 0 0;
+}
+.settings-note.warn {
+  color: var(--danger);
 }

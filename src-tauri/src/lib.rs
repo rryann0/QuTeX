@@ -63,6 +63,75 @@ fn autosave_setting<R: Runtime>(app: AppHandle<R>) -> bool {
     settings_dir(&app).map(|d| settings::load(&d).autosave).unwrap_or(true)
 }
 
+/// Settings' Autosave tickbox: saved, the File menu's tick set to match, and
+/// every window told, as the menu item does.
+#[tauri::command]
+fn set_autosave_setting<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<(), String> {
+    settings::change(&settings_dir(&app)?, |s| s.autosave = on)?;
+    if let Some(item) = app.try_state::<AutosaveItem<R>>() {
+        let _ = item.0.set_checked(on);
+    }
+    app.emit("autosave-changed", on).map_err(|e| e.to_string())
+}
+
+/// Settings' "Layout for documents": "document", "page" or "panes".
+#[tauri::command]
+fn layout_setting<R: Runtime>(app: AppHandle<R>) -> String {
+    settings_dir(&app).map(|d| settings::load(&d).layout_mode).unwrap_or_else(|_| settings::LAYOUT_MODES[0].into())
+}
+
+#[tauri::command]
+fn set_layout_setting<R: Runtime>(app: AppHandle<R>, mode: String) -> Result<(), String> {
+    if !settings::LAYOUT_MODES.contains(&mode.as_str()) {
+        return Err(format!("Not a layout setting: {mode}."));
+    }
+    settings::change(&settings_dir(&app)?, |s| s.layout_mode = mode)
+}
+
+/// A document in the home screen's Recent: its folder (with `~` for the home
+/// folder) and when it was last changed.
+#[derive(serde::Serialize)]
+struct RecentFile {
+    path: String,
+    folder: String,
+    /// Milliseconds since 1970.
+    modified: Option<u64>,
+}
+
+fn millis(t: std::time::SystemTime) -> Option<u64> {
+    t.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
+}
+
+/// The documents opened last, newest first; files moved or deleted since are
+/// left out.
+#[tauri::command]
+fn recent_files<R: Runtime>(app: AppHandle<R>) -> Vec<RecentFile> {
+    let Ok(dir) = settings_dir(&app) else { return Vec::new() };
+    let home = app.path().home_dir().ok();
+    settings::load(&dir)
+        .recent
+        .into_iter()
+        .filter_map(|r| {
+            let path = Path::new(&r.path);
+            let meta = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+            let parent = path.parent().unwrap_or(Path::new("/"));
+            let folder = match home.as_deref().and_then(|h| parent.strip_prefix(h).ok()) {
+                Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+                Some(rest) => format!("~/{}", rest.display()),
+                None => parent.display().to_string(),
+            };
+            Some(RecentFile { modified: meta.modified().ok().and_then(millis), path: r.path, folder })
+        })
+        .collect()
+}
+
+/// Puts a document first in Recent (it was just opened or saved there).
+#[tauri::command]
+fn remember_recent<R: Runtime>(app: AppHandle<R>, path: String) -> Result<(), String> {
+    let now = millis(std::time::SystemTime::now()).unwrap_or(0);
+    settings::change(&settings_dir(&app)?, |s| s.remember(&path, now))
+}
+
 /// The layout the document at `path` was last switched to, if it was.
 #[tauri::command]
 fn layout_for<R: Runtime>(app: AppHandle<R>, path: String) -> Option<String> {
@@ -139,6 +208,7 @@ fn open_mactex_page() -> Result<(), String> {
 }
 
 const PDF_WINDOW: &str = "pdf";
+const SETTINGS_WINDOW: &str = "settings";
 
 /// Page's PDF window (docs/SPEC.md: it can go on another screen). The page in
 /// it knows it is the PDF window by its label, and gets the PDF from the main
@@ -157,6 +227,32 @@ fn open_pdf_window<R: Runtime>(app: AppHandle<R>, title: String) -> Result<(), S
         .build()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+/// Closes Page's PDF window (the home screen shows no document).
+#[tauri::command]
+fn close_pdf_window<R: Runtime>(app: AppHandle<R>) {
+    if let Some(w) = app.get_webview_window(PDF_WINDOW) {
+        let _ = w.destroy();
+    }
+}
+
+/// The Settings window (QuTeX > Settings…, ⌘,). The page in it knows it is
+/// the Settings window by its label.
+fn open_settings_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    if let Some(w) = app.get_webview_window(SETTINGS_WINDOW) {
+        let _ = w.unminimize();
+        return w.set_focus();
+    }
+    WebviewWindowBuilder::new(app, SETTINGS_WINDOW, WebviewUrl::App("index.html".into()))
+        .title("Settings")
+        .inner_size(460.0, 350.0)
+        .resizable(false)
+        .minimizable(false)
+        .maximizable(false)
+        .center()
+        .build()
+        .map(|_| ())
 }
 
 /// A `.tex` file named when the app was started (`qutex paper.tex`), as an
@@ -186,6 +282,8 @@ fn quit_reply<R: Runtime>(app: AppHandle<R>, quit: bool) {
     }
 }
 
+const NEW: &str = "new";
+const SETTINGS: &str = "settings";
 const OPEN: &str = "open";
 const SAVE: &str = "save";
 const AUTOSAVE: &str = "autosave";
@@ -194,7 +292,8 @@ const COMPILE: &str = "compile";
 /// File > Autosave, kept so its tick can be read when it is clicked.
 struct AutosaveItem<R: Runtime>(CheckMenuItem<R>);
 
-/// macOS's standard menus, as Tauri makes them, with Open… (⌘O), Save (⌘S),
+/// macOS's standard menus, as Tauri makes them, with Settings… (⌘,) in the
+/// app's menu, and New… (⌘N, the home screen), Open… (⌘O), Save (⌘S),
 /// Autosave and Compile (⌘↩) in File. Quitting asks about unsaved changes
 /// (src/quit.rs). The menu takes ⌘↩ before the page sees it, so it compiles
 /// even while an equation or a raw LaTeX block has the keyboard.
@@ -217,6 +316,8 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &[
             &PredefinedMenuItem::about(app, None, Some(about))?,
             &separator()?,
+            &MenuItem::with_id(app, SETTINGS, "Settings…", true, Some("CmdOrCtrl+,"))?,
+            &separator()?,
             &PredefinedMenuItem::services(app, None)?,
             &separator()?,
             &PredefinedMenuItem::hide(app, None)?,
@@ -230,6 +331,7 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         "File",
         true,
         &[
+            &MenuItem::with_id(app, NEW, "New…", true, Some("CmdOrCtrl+N"))?,
             &MenuItem::with_id(app, OPEN, "Open…", true, Some("CmdOrCtrl+O"))?,
             &separator()?,
             &PredefinedMenuItem::close_window(app, None)?,
@@ -272,6 +374,8 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
     match id {
         // The front end shows the dialogs and does the reading and saving.
+        NEW => drop(app.emit("menu-new", ())),
+        SETTINGS => drop(open_settings_window(app)),
         OPEN => drop(app.emit("menu-open", ())),
         SAVE => drop(app.emit("menu-save", ())),
         COMPILE => drop(app.emit("menu-compile", ())),
@@ -293,20 +397,23 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .menu(menu)
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
-        // The PDF window belongs to the document in the main window.
+        // The PDF window belongs to the document in the main window, and
+        // Settings to the app, which goes when the main window does.
         .on_window_event(|window, event| {
-            if window.label() == "main"
-                && matches!(event, WindowEvent::Destroyed)
-                && let Some(pdf) = window.app_handle().get_webview_window(PDF_WINDOW)
-            {
-                let _ = pdf.destroy();
+            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
+                for label in [PDF_WINDOW, SETTINGS_WINDOW] {
+                    if let Some(w) = window.app_handle().get_webview_window(label) {
+                        let _ = w.destroy();
+                    }
+                }
             }
         })
         .setup(|app| {
             #[cfg(target_os = "macos")]
             {
                 let handle = app.handle().clone();
-                quit::install(move || !handle.webview_windows().is_empty() && handle.emit("quit-requested", ()).is_ok());
+                // Only the main window's page answers; with it gone, quit at once.
+                quit::install(move || handle.get_webview_window("main").is_some() && handle.emit("quit-requested", ()).is_ok());
             }
             #[cfg(not(target_os = "macos"))]
             let _ = app;
@@ -320,6 +427,11 @@ pub fn run() {
             discard_recovery,
             recoveries,
             autosave_setting,
+            set_autosave_setting,
+            layout_setting,
+            set_layout_setting,
+            recent_files,
+            remember_recent,
             layout_for,
             remember_layout,
             tex_info,
@@ -328,6 +440,7 @@ pub fn run() {
             place_pdf,
             open_mactex_page,
             open_pdf_window,
+            close_pdf_window,
             launch_path,
             quit_ready,
             quit_reply

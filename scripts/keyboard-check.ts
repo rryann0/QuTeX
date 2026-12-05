@@ -26,7 +26,7 @@ let failures = 0;
 try {
   const page = await browser.newPage({ viewport: { width: 1470, height: 956 } });
   await page.goto('http://localhost:1422/');
-  await page.waitForSelector('.blocks');
+  await page.waitForFunction(() => 'qutex' in window);
   // Let the toolbar settle: Bold and Italic are greyed out until the cursor
   // is in text.
   await page.evaluate(() => document.fonts.ready);
@@ -40,8 +40,11 @@ try {
         .map((el) => {
           // Named with the part of the window it is in: the toolbar and the
           // insert list both have an Equation button.
-          const part = el.closest('.titlebar') ? 'toolbar' : el.closest('aside') ? 'sidebar' : el.closest('.rightpane') ? 'right pane' : 'page';
-          return `${part}: ${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40) ?? el.tagName}`;
+          const part = el.closest('.titlebar') ? 'toolbar' : el.closest('.doc-panel') ? 'Document panel' : el.closest('aside') ? 'sidebar' : el.closest('.rightpane') ? 'right pane' : 'page';
+          // An input by its label; a group of radios is one stop for Tab.
+          const input = el instanceof HTMLInputElement ? el : null;
+          const label = input?.type === 'radio' ? `${input.name} choices` : input?.labels?.[0]?.querySelector('span span')?.textContent;
+          return `${part}: ${el.getAttribute('aria-label') ?? label ?? el.textContent?.trim().slice(0, 40) ?? el.tagName}`;
         }),
     );
     const reached: string[] = [];
@@ -50,8 +53,10 @@ try {
       const info = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
         if (!el || el === document.body) return null;
-        const part = el.closest('.titlebar') ? 'toolbar' : el.closest('aside') ? 'sidebar' : el.closest('.rightpane') ? 'right pane' : 'page';
-        const name = `${part}: ${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40) ?? el.tagName}`;
+        const part = el.closest('.titlebar') ? 'toolbar' : el.closest('.doc-panel') ? 'Document panel' : el.closest('aside') ? 'sidebar' : el.closest('.rightpane') ? 'right pane' : 'page';
+        const input = el instanceof HTMLInputElement ? el : null;
+        const label = input?.type === 'radio' ? `${input.name} choices` : input?.labels?.[0]?.querySelector('span span')?.textContent;
+        const name = `${part}: ${el.getAttribute('aria-label') ?? label ?? el.textContent?.trim().slice(0, 40) ?? el.tagName}`;
         if (el.isContentEditable) {
           // The selected block's outline, at least partly in the window.
           const block = document.querySelector('.ProseMirror > .block.selected');
@@ -90,7 +95,31 @@ try {
     await page.waitForTimeout(100);
   };
 
+  // The home screen (step 5): Open…, the template tiles, Recent and the samples.
+  await page.waitForSelector('.home .tpl-canvas canvas[data-rendered="yes"]', { timeout: 10000 });
+  await pass('the home screen');
+  await page.evaluate(() => (window as unknown as Required<DevHooks>).qutex.showSample());
+  await page.waitForSelector('.blocks');
+  await page.waitForTimeout(300);
+
   await pass('as opened');
+
+  // The Document panel: its fields and code box take the keyboard, and Esc
+  // puts the focus back on the file name.
+  {
+    await page.locator('.titlebar .docname').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.doc-panel');
+    const inTitle = await page.evaluate(() => document.activeElement?.closest('.dp-field')?.querySelector('span')?.textContent === 'Title');
+    await blur();
+    await pass('the Document panel');
+    await page.locator('.doc-panel input').first().focus();
+    await page.keyboard.press('Escape');
+    const back = await page.evaluate(() => !document.querySelector('.doc-panel') && document.activeElement?.classList.contains('docname'));
+    console.log(`Document panel: opens in Title ${inTitle}, Esc closes it and back to the file name ${back}`);
+    if (!inTitle || !back) failures++;
+  }
+
   // With the cursor in a paragraph the style menu, Bold and Italic work too.
   await page.locator('.ProseMirror > p').first().click();
   await blur();
@@ -125,6 +154,28 @@ try {
   const back = await page.evaluate(() => document.activeElement?.classList.contains('compile-state') ?? false);
   console.log(`error list: first item focused ${first}, Tab to the next ${second}, Esc back to the button ${back}`);
   if (!first || !second || !back) failures++;
+
+  // The Settings window (step 5).
+  await page.goto('http://localhost:1422/?window=settings');
+  await page.waitForSelector('.settings-window input:checked');
+  await pass('the Settings window');
+  // Its layout choices are one group: Tab reaches the chosen one, the arrow
+  // keys choose the others, each with its ring.
+  await page.locator('input[name=layout]:checked').focus();
+  const chosen: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const r = await page.evaluate(() => {
+      const el = document.activeElement as HTMLInputElement;
+      const s = getComputedStyle(el);
+      return { value: el.checked ? el.value : '', ring: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 };
+    });
+    chosen.push(r.value);
+    if (!r.ring) failures++;
+    await page.keyboard.press('ArrowDown');
+  }
+  console.log(`Settings by arrow keys: ${chosen.join(', ')}`);
+  if (new Set(chosen).size !== 3 || chosen.includes('')) failures++;
+
   console.log(`problems: ${failures}`);
 } finally {
   await browser.close();
