@@ -1,0 +1,329 @@
+/* The circuit editor (v0.2), docked along the window's foot. Interface only: wires are lines and
+   gates are labeled boxes; the figure itself is TeX's. */
+
+.ce {
+  font: 13px/1.4 var(--ui);
+  color: var(--text);
+  text-align: left;
+}
+.ce .icon-btn:disabled {
+  color: #c4c4c8;
+}
+.ce .icon-btn:disabled:hover {
+  background: transparent;
+}
+
+/* The bar along the top of the editor */
+.ce-bar {
+  height: 44px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--chrome);
+}
+.ce-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--line-strong);
+  margin: 0 6px;
+}
+.ce-count {
+  min-width: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ce-note {
+  color: var(--muted);
+  font-size: 12px;
+  margin-right: 8px;
+}
+.ce-note.bad {
+  color: #b91c1c;
+}
+
+.ce-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+/* Gate list */
+.ce-gates {
+  width: 236px;
+  flex: none;
+  overflow-y: auto;
+  padding: 2px 12px 10px 14px;
+  background: var(--chrome);
+  border-right: 1px solid var(--line);
+}
+.ce-group-h {
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 8px 0 4px;
+}
+.ce-group-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ce-chip {
+  min-width: 38px;
+  height: 30px;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ce-chip:hover {
+  border-color: #a1a1aa;
+}
+.ce-chip.static {
+  cursor: default;
+  height: 28px;
+  min-width: 34px;
+}
+.ce-chip-tex .katex {
+  font-size: 15px;
+}
+.ce-chip-txt {
+  font-size: 12px;
+  font-weight: 500;
+}
+/* The grid */
+.ce-grid-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  background: var(--bg);
+}
+.ce-grid {
+  position: relative;
+  margin: 10px 8px 10px 14px;
+  border-radius: 4px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.ce-grid:focus {
+  outline: none;
+}
+.ce-grid:focus-visible {
+  /* The cursor cell, or the selected gate, shows where the keyboard is. */
+  outline: none;
+}
+.ce-grid.dragging,
+.ce-grid.dragging * {
+  cursor: grabbing;
+}
+.ce-wire-row {
+  display: contents;
+}
+.ce-lstick {
+  position: absolute;
+  left: 0;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.ce-lstick .katex {
+  font-size: 15px;
+}
+.ce-qname {
+  font: 11px var(--mono);
+  color: var(--muted);
+}
+.ce-wire {
+  position: absolute;
+  height: 1px;
+  background: #3f3f46;
+}
+.ce-op {
+  display: contents;
+}
+.ce-vline {
+  position: absolute;
+  width: 1.5px;
+  background: var(--text);
+  transform: translateX(-50%);
+}
+.ce-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text);
+  transform: translate(-50%, -50%);
+  cursor: ns-resize;
+}
+.ce-dot::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+}
+.ce-box {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  height: 30px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  border: 1.5px solid var(--text);
+  border-radius: 3px;
+  cursor: grab;
+  white-space: nowrap;
+}
+.ce-box .katex {
+  font-size: 15px;
+}
+.ce-swap {
+  position: absolute;
+  transform: translate(-50%, -52%);
+  padding: 2px 4px;
+  font-size: 18px;
+  line-height: 1;
+  cursor: grab;
+}
+.ce-op.sel .ce-box {
+  border: 2px solid var(--accent);
+  background: var(--accent-soft);
+}
+.ce-op.sel .ce-dot,
+.ce-op.sel .ce-vline {
+  background: var(--accent);
+}
+.ce-op.sel .ce-swap {
+  color: var(--accent);
+}
+.ce-op.ghost .ce-box {
+  border: 1.5px dashed var(--accent);
+  background: var(--accent-soft);
+}
+.ce-op.ghost .ce-dot,
+.ce-op.ghost .ce-vline {
+  background: var(--accent);
+}
+.ce-op.ghost .ce-swap {
+  color: var(--accent);
+}
+.ce-barrier {
+  position: absolute;
+  width: 0;
+  border-left: 1.5px dashed #a1a1aa;
+  transform: translateX(-50%);
+  cursor: grab;
+}
+.ce-barrier::after {
+  content: '';
+  position: absolute;
+  inset: 0 -7px;
+}
+.ce-barrier.sel,
+.ce-barrier.ghost {
+  border-left-color: var(--accent);
+}
+.ce-cursor {
+  position: absolute;
+  border: 1.5px dashed var(--accent);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.ce-float {
+  position: fixed;
+  z-index: 50;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  height: 32px;
+  min-width: 40px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  border: 1.5px solid var(--accent);
+  border-radius: 6px;
+}
+.ce-float .katex {
+  font-size: 15px;
+}
+
+/* Selected gate */
+.ce-settings {
+  width: 268px;
+  flex: none;
+  overflow-y: auto;
+  padding: 12px 16px;
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--bg);
+}
+.ce-set-h {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 600;
+}
+.ce-set-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ce-set-fields .field {
+  flex: 1 1 96px;
+}
+.ce-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.ce kbd {
+  font: 11px var(--ui);
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--bg);
+}
+.ce-problem {
+  color: #b91c1c;
+  font-style: normal;
+  font-size: 12px;
+}
+.ce input[aria-invalid='true'] {
+  border-color: #b91c1c;
+}
+.text-btn.bordered {
+  border: 1px solid var(--line-strong);
+}
+/* Docked along the foot of the window */
+.ce-dock {
+  height: 364px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line-strong);
+  background: var(--bg);
+}
+
+.ce-figure {
+  display: block;
+}
+.b-fig .ce-figure {
+  margin: 4px auto 10px;
+}

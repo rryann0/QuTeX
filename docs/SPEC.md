@@ -100,6 +100,9 @@ Keyboard:
 | ↩ on a selected equation or raw LaTeX block | Open it for typing |
 | ↩ on the selected title block | Open the Document panel at Title (a double click opens it at the line clicked) |
 | Esc in the Document panel | Close it, back where you were |
+| In the circuit editor: arrow keys | Move the cursor; the gate under it is selected |
+| In the circuit editor: H X Y Z S T M, C | Put that gate (C: a CNOT) at the cursor |
+| In the circuit editor: ⌫, ↩, Esc | Remove the selected gate; go to its settings; deselect, then close the editor |
 | Tab, ⇧Tab in a list | Indent, outdent the item |
 | ↩ on an empty list item | Outdent it; at the outer level, end the list |
 
@@ -295,10 +298,12 @@ Bullets write `itemize`, numbers `enumerate`, letters `enumerate` with `[label=(
 % measure q -> c;
 \begin{figure}[ht]
   \centering
+  \begin{adjustbox}{max width=\linewidth}
   \begin{quantikz}
     \lstick{$\ket{0}$} & \gate{H} & \ctrl{1} & \gate{H} & \gate{X} & \ctrl{1} & \gate{X} & \gate{H} & \meter{} \\
     \lstick{$\ket{0}$} & \gate{H} & \control{} & \gate{H} & \gate{X} & \control{} & \gate{X} & \gate{H} & \meter{}
   \end{quantikz}
+  \end{adjustbox}
   \caption{Grover's search for $\ket{11}$ on two qubits: the oracle, then the diffusion step.}
   \label{fig:grover-2q}
 \end{figure}
@@ -315,9 +320,22 @@ How the quantikz is written (our own writer, `quantikz2`):
 - `cx` becomes `\ctrl{k}` over `\targ{}`; `cz` becomes `\ctrl{k}` over `\control{}`; `swap` becomes `\swap{k}` over `\targX{}`; `ccx` and `cswap` get two controls.
 - `measure` becomes `\meter{}`. Classical wires are not drawn in v0.2.
 - No padding with `\qw`: quantikz2 draws wires by itself.
-- OpenQASM that defines its own gates, or uses `if` or `opaque`, is refused with a message naming the line. The gate list gets checked against what QSound exports, at the start of v0.2.
+- Gates the file defines (`gate name q0,q1,… { … }`) are read, and their definitions stay in the stored OpenQASM (decision of 2026-12-05). `mcx` is read by its name and drawn as controls over a target (`\ctrl{}` on each control, `\targ{}`): Qiskit 2.2.1's `qasm2.dumps` writes a multi-controlled X with three or more controls as such a definition, and QSound's harmony walk has one. Any other defined gate is a labeled box across its wires (`\gate[wires=k]{name}`, from its top wire to its bottom one).
+- OpenQASM that uses `if` or `opaque` is refused with a message naming the line.
+- Angles are written as the file has them: QSound's `p(0.8)` shows as P(0.8), `ry(pi/4)` as Ry(π/4).
+- QSound's export, checked 2026-12-05: its harmony walk (4 qubits) uses `ry s p z x cx ccx mcx measure`; its groove, melody and glitch circuits (80, 96 and 48 qubits) use `ry rz cx measure` and are too big for a figure. Its `.qasm` download holds every circuit of a piece, each after a `// name: …` comment line.
+- Every circuit sits in `\begin{adjustbox}{max width=\linewidth}`, which shrinks a circuit wider than the text to fit it and leaves one that fits at its size (decision of 2026-12-05); the block adds `\usepackage{adjustbox}` (TeX Live has it). Tried 2026-12-05: a 22-column circuit that ran 342 pt past an 11pt article's margin fits the text, a column of a two-column page and both columns, with no overfull box. In a two-column document, Selected block has a Full width tickbox: it writes `figure*`, so the circuit spans both columns at the top of a page. Reading back, `figure*` ticks it.
 
-What the block shows: the circuit compiled by TeX on its own (a `standalone` file, about 0.5 s on this Mac), kept until the circuit changes. Edit circuit opens the editing grid: wires as lines, gates as labeled boxes, dragged from a gate list. The grid gets its own mockup round at the start of v0.2.
+What the block shows: the circuit compiled by TeX on its own (a `standalone` file, about 0.5 s on this Mac), kept until the circuit changes. Edit circuit opens the circuit editor.
+
+The circuit editor (round 1's look C, decision of 2026-12-05; mockup code in `mockups/src/circuit/`, pictures in `screens/v0.2-circuit-1/`):
+
+- It docks along the window's foot, across the whole width, 364 points high, in Page and in Three panes. The document stays above it, and the block's picture there is compiled again about 0.35 s after each change (0.48 to 0.91 s for TeX on this Mac in the mockup). In Three panes, the right pane's OpenQASM and LaTeX follow each change.
+- Its bar: Circuit and the figure's number, Qubits with − and + (− only when the last wire is empty), undo and redo, how long TeX took for the picture (or why a gate can't go where it is held), and Done.
+- On the left, the gate list in four groups: One qubit (H, X, Y, Z, S, S†, T, T†, √X), With an angle (Rx, Ry, Rz, P, U), Two or more qubits (CNOT, CZ, Swap, Toffoli, CSwap), Measure and barrier. In the app the list is one Tab stop, moved through with the arrow keys.
+- In the middle, the grid: one wire per qubit, named q0, q1, … and starting at |0⟩; gates as labeled boxes, controls as dots joined by a line, a swap's ends as ×, a barrier as a dashed line. A gate goes in the first column its wires leave free, as the figure places it, so one dropped to the right of empty space slides left; one dropped on a gate goes before it, and the gates after it move right. While a gate is dragged, the grid draws the result before the drop. A control dot can be dragged to another wire. Gates the gate list doesn't have (an `mcx` or a defined gate from a file) show and can be moved and removed the same way.
+- On the right, the selected gate: its name, its qubits by role (Control, Target; Swaps, With), its angles (numbers, `pi`, `+ - * /` and brackets, as in `3*pi/4`; a wrong one stays in the field with a reason), and Remove gate.
+- Keys in the grid: the arrow keys move a cursor (a dashed box) and select the gate under it; H X Y Z S T M put that gate at the cursor and C a CNOT, and the cursor steps past it, so typing H H X puts three gates in a row; ⌫ removes the selected gate; ↩ goes to its first setting; Esc deselects, then closes the editor; ⌘Z and ⇧⌘Z undo and redo. A click on a gate in the list also puts it at the cursor.
 
 Reading back: the app reads the OpenQASM from the comments and the caption, label and placement from their lines, writes the quantikz again, and compares it with the file. If they differ, the quantikz was edited by hand: the block says so and offers "Keep my LaTeX" (the block becomes raw LaTeX) or "Rewrite from the circuit". Until he picks, the file's text is kept as it is.
 
@@ -411,7 +429,8 @@ v0.1, the block editor:
 
 v0.2, circuits:
 
-- The circuit block: editing grid (mocked up first), OpenQASM stored in the file, the `quantikz2` writer, its own compile for the picture, hand-edit check, copy as quantikz, save as `.tex` figure, paste OpenQASM.
+- The circuit block: the circuit editor docked at the window's foot (mocked up in round 1, look C), OpenQASM stored in the file (QSound's included), the `quantikz2` writer, circuits shrunk to the text width and Full width in two columns, its own compile for the picture, hand-edit check, copy as quantikz, save as `.tex` figure, paste OpenQASM.
+- Built in four steps (decision of 2026-12-05): circuits in the `.tex`, the circuit block in the editor, the circuit editor, the notation helpers.
 - Notation helpers.
 
 v0.3, the rest of a paper:

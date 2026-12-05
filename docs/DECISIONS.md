@@ -71,3 +71,11 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-05: The document's ⌘Z doesn't take back changes made in the Document panel; its code box has its own ⌘Z.
 - 2026-12-05: Step 5 works in the real app ("your test worked"), apart from his report that a `\` typed in Author made the field vanish (fixed). Committed on `v0.1-step-5`, made from `v0.1-step-4`.
 - 2026-12-05: Settings also opens from a gear at the right of the home screen's title bar and from a Settings row at the foot of a document's sidebar. He tried both, the Autosave tickbox and the `\` fix in the real app ("the test works"). Committed on `v0.1-step-5`.
+- 2026-12-05: The circuit editor docks along the window's foot, across its whole width, with the document above it (look C of v0.2's round 1, `screens/v0.2-circuit-1/`). Looks A (in the block) and B (over the window) are removed from the mockups.
+- 2026-12-05: Gates a file defines are read, not refused: `mcx` by its name (drawn as controls over an X; Qiskit writes QSound's three-control X this way), any other defined gate as a labeled box across its wires. The definitions stay in the stored OpenQASM.
+- 2026-12-05: A circuit wider than the text is shrunk to fit it, and in a two-column document a circuit can be set to full width (a figure across both columns).
+- 2026-12-05: v0.2 is built in four steps, in this order: (1) circuits in the `.tex` (reading OpenQASM, the quantikz writer, reading a circuit figure back, the hand-edit check, byte-for-byte tests), (2) the circuit block in the editor (its own picture, its settings, the Circuit button, copy as quantikz, save as `.tex` figure, paste OpenQASM), (3) the circuit editor, (4) the notation helpers. The simulator comes in v0.3 with histograms.
+- 2026-12-05: v0.1 (`v0.1-step-5`) is merged into `main` and pushed to GitHub. v0.2 is built on branches off `main`, starting with `v0.2-step-1`.
+- 2026-12-05: v0.2's round 1 (the circuit editor's mockups, the spec, plan and decisions) is committed on `v0.2-step-1` as one commit, not pushed.
+- 2026-12-05: A circuit figure written without the `adjustbox` lines (as the v0.1 fixtures and his existing papers have it) still reads as a circuit and, untouched, saves byte for byte the same. The fixtures keep their old form.
+- 2026-12-05: v0.2 step 1 (circuits in the `.tex`) starts now.

@@ -86,7 +86,7 @@ export const grover: Doc = {
   date: '',
   dateShown: '',
   documentclass: '\\documentclass[11pt]{article}',
-  packages: ['\\usepackage{amsmath}', '\\usepackage{braket}', '\\usepackage{tikz}', '\\usetikzlibrary{quantikz2}'],
+  packages: ['\\usepackage{amsmath}', '\\usepackage{braket}', '\\usepackage{adjustbox}', '\\usepackage{tikz}', '\\usetikzlibrary{quantikz2}'],
   circuitPdf: '/sample/circuit-grover-2q.pdf',
   blocks: [
     P({ kind: 'title' }),
@@ -286,7 +286,9 @@ export function toLatex(b: Block): string {
         qasm,
         `\\begin{figure}[${b.placement}]`,
         '  \\centering',
+        '  \\begin{adjustbox}{max width=\\linewidth}',
         indent(b.quantikz),
+        '  \\end{adjustbox}',
         `  \\caption{${b.caption}}`,
         `  \\label{${b.label}}`,
         '\\end{figure}',

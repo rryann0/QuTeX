@@ -26,6 +26,7 @@ import { pdfUrl } from './sample.ts';
 import { useDoc, useNumbers } from './Blocks.tsx';
 import { PdfPage, usePageCount } from './PdfCanvas.tsx';
 import { CodeBox } from './RawLatex.tsx';
+import { useEditor } from './circuit/state.tsx';
 
 // Measured on this Mac (2026-12-05): one pdfLaTeX pass over each sample.
 const compileSeconds: Record<string, string> = { grover: '0.5 s', homework: '0.3 s' };
@@ -256,8 +257,12 @@ export function PdfPane({ width }: { width: number }) {
 export function Inspector() {
   const doc = useDoc();
   const { labels } = useNumbers();
+  const ed = useEditor();
   const c = doc.blocks.find((p) => p.block.kind === 'circuit')?.block;
   if (!c || c.kind !== 'circuit') return null;
+  // With the editor in the demo, the OpenQASM and quantikz follow its circuit.
+  const qasm = ed?.qasm ?? c.qasm;
+  const quantikz = ed?.quantikz ?? c.quantikz;
   return (
     <section className="inspector" aria-label="Selected block">
       <div className="insp-h">
@@ -266,8 +271,8 @@ export function Inspector() {
         <span className="muted">Figure {labels.get(c.label)}</span>
       </div>
       <div className="insp-actions">
-        <button type="button" className="text-btn primary">
-          <Pencil size={14} aria-hidden /> Edit circuit
+        <button type="button" className="text-btn primary" aria-pressed={!!ed?.open} onClick={() => ed?.setOpen(true)}>
+          <Pencil size={14} aria-hidden /> {ed?.open ? 'Editing below' : 'Edit circuit'}
         </button>
         <button type="button" className="text-btn">
           <Copy size={14} aria-hidden /> Copy as quantikz
@@ -297,11 +302,11 @@ export function Inspector() {
       </div>
       <div className="field">
         <span>Circuit, as OpenQASM 2</span>
-        <CodeBox source={c.qasm} label="Circuit as OpenQASM 2" numbers plain />
+        <CodeBox source={qasm} label="Circuit as OpenQASM 2" numbers plain />
       </div>
       <div className="field">
         <span>LaTeX it writes</span>
-        <CodeBox source={c.quantikz} label="quantikz the circuit writes" />
+        <CodeBox source={quantikz} label="quantikz the circuit writes" />
       </div>
       <div className="insp-foot">
         <button type="button" className="text-btn" disabled title="Arrives in v0.3">

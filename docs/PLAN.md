@@ -56,7 +56,16 @@ The spec is `docs/SPEC.md`; the approved pictures are in `screens/phase2/round-2
 2. The editor in Page: title, abstract, heading, paragraph, equation (KaTeX to show, MathLive to type), list, and raw LaTeX (CodeMirror). Also, from Ryan's paper: the title block draws its fields as the PDF does, and `\paragraph{…}` run-in titles are read into paragraphs (`docs/SPEC.md`). Built and committed 2026-12-05 on the branch `v0.1-step-2`; edits aren't saved until step 3.
 3. Saving: autosave, the Save / Don't Save / Cancel dialog when autosave is off, reloading when the file changes on disk. Built 2026-12-05 on the branch `v0.1-step-3`, with the switch in the File menu (his pick). He tried it in the real app; committed.
 4. Compiling with the installed TeX, the PDF pane (pdf.js), errors shown on their blocks, then Three panes and the toggle. Built 2026-12-05 on the branch `v0.1-step-4`: errors as a red outline round the block, and Three panes' Selected block tab showing the block's LaTeX, read-only (his picks). He tried it in the real app; committed.
-5. The home screen, the Paper and Homework templates, Open and Recent, and the Document panel for the preamble. Beside it, Settings' "Layout for documents" (by document, always Page, always Three panes; his pick of 2026-12-05). Built 2026-12-05 on the branch `v0.1-step-5`: the Document panel as a column on the window's right, the wordmark on the home screen, Autosave also in Settings (his picks). He tried it in the real app; committed, with Settings also reachable from a gear on the home screen and the sidebar's foot (his ask). All five v0.1 steps are done; what comes next waits for his word.
+5. The home screen, the Paper and Homework templates, Open and Recent, and the Document panel for the preamble. Beside it, Settings' "Layout for documents" (by document, always Page, always Three panes; his pick of 2026-12-05). Built 2026-12-05 on the branch `v0.1-step-5`: the Document panel as a column on the window's right, the wordmark on the home screen, Autosave also in Settings (his picks). He tried it in the real app; committed, with Settings also reachable from a gear on the home screen and the sidebar's foot (his ask). All five v0.1 steps are done, merged into `main` and pushed to GitHub (2026-12-05).
+
+v0.2, circuits, began with round 1 of the circuit editor's mockups (`screens/v0.2-circuit-1/`): he picked look C, docked along the window's foot. Its steps, in the order Ryan approved on 2026-12-05, each on a branch off `main`:
+
+1. Circuits in the `.tex`: reading OpenQASM (QSound's export included, with its `mcx` definition), the `quantikz2` writer with the `adjustbox` that shrinks a wide circuit, reading a circuit figure back and the hand-edit check, with byte-for-byte tests and every written figure compiled by latexmk.
+2. The circuit block in the editor: its picture compiled on its own and kept, Selected block's caption, label, placement, Full width, OpenQASM and LaTeX, the Circuit button and insert list, copy as quantikz, save as `.tex` figure, paste OpenQASM.
+3. The circuit editor from round 1's look C, with its keyboard check.
+4. The notation helpers: `|psi>` to `\ket{\psi}`, and the insert list of common states and gates.
+
+The simulator comes in v0.3, with histograms.
 
 ## Ryan's notes on running the sessions
 

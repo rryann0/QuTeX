@@ -1,4 +1,4 @@
-import { BlockList, DocContext } from './Blocks.tsx';
+import { BlockList, DocContext, useDoc, useNumbers } from './Blocks.tsx';
 import {
   FolderList,
   InsertList,
@@ -10,6 +10,15 @@ import {
   TitleBar,
 } from './Chrome.tsx';
 import type { Doc } from './sample.ts';
+import { DockedEditor } from './circuit/looks.tsx';
+import { useEditor } from './circuit/state.tsx';
+
+// The figure number of the document's circuit, for the editor's bar.
+function useFigureNumber() {
+  const doc = useDoc();
+  const { per } = useNumbers();
+  return per[doc.blocks.findIndex((p) => p.block.kind === 'circuit')] ?? '';
+}
 
 type Props = { doc: Doc; selected: number; activeHeading: string };
 
@@ -19,22 +28,31 @@ type Props = { doc: Doc; selected: number; activeHeading: string };
 export function PageLayout({ doc, selected, activeHeading }: Props) {
   return (
     <DocContext.Provider value={doc}>
-      <div className="window layout-a">
-        <TitleBar layout="page" />
-        <div className="main">
-          <aside className="sidebar" style={{ width: 240 }}>
-            <Outline activeHeading={activeHeading} />
-            <FolderList />
-          </aside>
-          <main className="editor-scroll page-bg" data-scroll="editor">
-            <article className="sheet" aria-label="Document">
-              <BlockList selected={selected} mode="toolbar" figureWidth={520} />
-            </article>
-          </main>
-        </div>
-        <StatusBar />
-      </div>
+      <PageWindow selected={selected} activeHeading={activeHeading} />
     </DocContext.Provider>
+  );
+}
+
+function PageWindow({ selected, activeHeading }: Omit<Props, 'doc'>) {
+  const ed = useEditor();
+  const fig = useFigureNumber();
+  return (
+    <div className="window layout-a">
+      <TitleBar layout="page" />
+      <div className="main">
+        <aside className="sidebar" style={{ width: 240 }}>
+          <Outline activeHeading={activeHeading} />
+          <FolderList />
+        </aside>
+        <main className="editor-scroll page-bg" data-scroll="editor">
+          <article className="sheet" aria-label="Document">
+            <BlockList selected={selected} mode="toolbar" figureWidth={520} />
+          </article>
+        </main>
+      </div>
+      {ed?.open && <DockedEditor figureNumber={fig} />}
+      <StatusBar />
+    </div>
   );
 }
 
@@ -44,25 +62,34 @@ export function PageLayout({ doc, selected, activeHeading }: Props) {
 export function PanesLayout({ doc, selected, activeHeading, tab }: Props & { tab: 'pdf' | 'block' }) {
   return (
     <DocContext.Provider value={doc}>
-      <div className="window layout-c">
-        <TitleBar layout="panes" />
-        <div className="main">
-          <aside className="sidebar" style={{ width: 220 }}>
-            <Outline activeHeading={activeHeading} />
-            <InsertList />
-          </aside>
-          <main className="editor-scroll plain-bg" data-scroll="editor" style={{ width: 690 }}>
-            <article className="column" aria-label="Document">
-              <BlockList selected={selected} mode="inspector" figureWidth={470} />
-            </article>
-          </main>
-          <div className="rightpane" style={{ width: 560 }}>
-            <PaneTabs active={tab} />
-            {tab === 'block' ? <Inspector /> : <PdfPane width={560} />}
-          </div>
-        </div>
-        <StatusBar />
-      </div>
+      <PanesWindow selected={selected} activeHeading={activeHeading} tab={tab} />
     </DocContext.Provider>
+  );
+}
+
+function PanesWindow({ selected, activeHeading, tab }: Omit<Props, 'doc'> & { tab: 'pdf' | 'block' }) {
+  const ed = useEditor();
+  const fig = useFigureNumber();
+  return (
+    <div className="window layout-c">
+      <TitleBar layout="panes" />
+      <div className="main">
+        <aside className="sidebar" style={{ width: 220 }}>
+          <Outline activeHeading={activeHeading} />
+          <InsertList />
+        </aside>
+        <main className="editor-scroll plain-bg" data-scroll="editor" style={{ width: 690 }}>
+          <article className="column" aria-label="Document">
+            <BlockList selected={selected} mode="inspector" figureWidth={470} />
+          </article>
+        </main>
+        <div className="rightpane" style={{ width: 560 }}>
+          <PaneTabs active={tab} />
+          {tab === 'block' ? <Inspector /> : <PdfPane width={560} />}
+        </div>
+      </div>
+      {ed?.open && <DockedEditor figureNumber={fig} />}
+      <StatusBar />
+    </div>
   );
 }

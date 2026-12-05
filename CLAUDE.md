@@ -99,7 +99,7 @@ Editor, app-shell and quantum libraries change fast. Check the docs for the vers
 
 For the stack in `docs/DECISIONS.md` (Tauri 2, React and TypeScript, Tiptap 3, a thin Rust back end). A step is done when all of these hold, with the numbers in the report:
 
-- Tests pass (Vitest): each block's LaTeX writer and reader, the round-trip test (sample papers open and save byte for byte the same), and from v0.2 the quantikz writer and the simulator, checked against Qiskit Aer results saved in the repo.
+- Tests pass (Vitest): each block's LaTeX writer and reader, the round-trip test (sample papers open and save byte for byte the same), from v0.2 the quantikz writer, and from v0.3 the simulator, checked against Qiskit Aer results saved in the repo.
 - Type check (`tsc --noEmit`) and lint (ESLint) pass with no errors. On the Rust side, `cargo test` and `cargo clippy -- -D warnings` pass.
 - Every `.tex` the tests write compiles with `latexmk -pdf` (TeX Live) without errors; once Tectonic is bundled, with Tectonic too.
 - The app builds and starts. Scratch builds come off macOS's app list (`lsregister -u`).

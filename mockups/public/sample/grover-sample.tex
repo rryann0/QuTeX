@@ -1,6 +1,7 @@
 \documentclass[11pt]{article}
 \usepackage{amsmath}
 \usepackage{braket}
+\usepackage{adjustbox}
 \usepackage{tikz}
 \usetikzlibrary{quantikz2}
 
@@ -58,10 +59,12 @@ The circuit in Figure~\ref{fig:grover-2q} marks $\ket{11}$ and runs one iteratio
 % measure q -> c;
 \begin{figure}[ht]
   \centering
+  \begin{adjustbox}{max width=\linewidth}
   \begin{quantikz}
     \lstick{$\ket{0}$} & \gate{H} & \ctrl{1} & \gate{H} & \gate{X} & \ctrl{1} & \gate{X} & \gate{H} & \meter{} \\
     \lstick{$\ket{0}$} & \gate{H} & \control{} & \gate{H} & \gate{X} & \control{} & \gate{X} & \gate{H} & \meter{}
   \end{quantikz}
+  \end{adjustbox}
   \caption{Grover's search for $\ket{11}$ on two qubits: the oracle, then the diffusion step.}
   \label{fig:grover-2q}
 \end{figure}

@@ -4,6 +4,8 @@ import { Copy, FileDown, GripVertical, List, ListIndentDecrease, ListIndentIncre
 import type { Block, Doc, ListItem, ListStyle } from './sample.ts';
 import { PdfPage } from './PdfCanvas.tsx';
 import { CodeBox } from './RawLatex.tsx';
+import { LiveFigure } from './circuit/parts.tsx';
+import { useEditor } from './circuit/state.tsx';
 
 export const DocContext = createContext<Doc | null>(null);
 export function useDoc() {
@@ -90,9 +92,10 @@ function kindName(b: Block) {
 export type BlockMode = 'toolbar' | 'inspector';
 
 function CircuitToolbar() {
+  const ed = useEditor();
   return (
     <div className="block-toolbar" role="toolbar" aria-label="Circuit block">
-      <button type="button">
+      <button type="button" onClick={() => ed?.setOpen(true)}>
         <Pencil size={14} aria-hidden /> Edit circuit
       </button>
       <button type="button">
@@ -154,6 +157,7 @@ function ListView({ style, items }: { style: ListStyle; items: ListItem[] }) {
 function BlockBody({ block, index, figureWidth }: { block: Block; index: number; figureWidth: number }) {
   const doc = useDoc();
   const n = useNumbers().per[index];
+  const ed = useEditor();
   switch (block.kind) {
     case 'title':
       return (
@@ -205,8 +209,10 @@ function BlockBody({ block, index, figureWidth }: { block: Block; index: number;
     case 'circuit':
       return (
         <figure className="b-fig">
-          {doc.circuitPdf && (
-            <PdfPage url={doc.circuitPdf} width={figureWidth} label="Circuit compiled by pdfLaTeX from quantikz" />
+          {ed ? (
+            <LiveFigure maxWidth={figureWidth} label="Circuit compiled by pdfLaTeX from quantikz" />
+          ) : (
+            doc.circuitPdf && <PdfPage url={doc.circuitPdf} width={figureWidth} label="Circuit compiled by pdfLaTeX from quantikz" />
           )}
           <figcaption>
             <span className="fl">Figure {n}:</span> <Inline text={block.caption} />
@@ -219,13 +225,14 @@ function BlockBody({ block, index, figureWidth }: { block: Block; index: number;
 // The document as blocks. `selected` is the index of the selected block.
 export function BlockList({ selected, mode, figureWidth }: { selected: number; mode: BlockMode; figureWidth: number }) {
   const doc = useDoc();
+  const editing = !!useEditor()?.open;
   return (
     <div className="blocks">
       {doc.blocks.map(({ block, before }, i) => {
         const isSel = i === selected;
         return (
           <div key={i} className={`block k-${block.kind} gap-${before}${isSel ? ' selected' : ''}`}>
-            {isSel && mode === 'toolbar' && block.kind === 'circuit' && <CircuitToolbar />}
+            {isSel && mode === 'toolbar' && block.kind === 'circuit' && !editing && <CircuitToolbar />}
             {isSel && block.kind === 'list' && <ListToolbar style={block.style} />}
             {isSel && (
               <div className="gutter" aria-hidden>
