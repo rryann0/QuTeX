@@ -16,7 +16,7 @@
 // docs/brand/qutex-wordmark.svg and the six icon files src-tauri/tauri.conf.json lists.
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -46,4 +46,5 @@ for (const [png, files] of [
   run('npx', ['tauri', 'icon', png, '-o', sets]);
   for (const f of files) copyFileSync(join(sets, f), join('src-tauri/icons', f));
 }
+rmSync(work, { recursive: true, force: true }); // a failure above leaves it
 console.log(`wrote ${renders.rounded}, ${renders.fullBleed}, docs/brand/qutex-wordmark.svg and src-tauri/icons/`);

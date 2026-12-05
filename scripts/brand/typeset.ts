@@ -7,7 +7,7 @@
 //   node scripts/brand/typeset.ts <out folder>
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -57,4 +57,6 @@ for (const [name, body] of Object.entries(PIECES)) {
   copyFileSync(join(work, `${name}.svg`), join(out, `${name}.svg`));
   console.log(`${name}.svg`);
 }
-console.log(`into ${out} (TeX's files in ${work})`);
+// TeX's files go once every piece is made (a failure above leaves them).
+rmSync(work, { recursive: true, force: true });
+console.log(`into ${out}`);

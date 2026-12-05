@@ -56,10 +56,9 @@ pub fn change(dir: &Path, f: impl FnOnce(&mut Settings)) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    fn dir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("qutex-settings-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        d
+    // Not made here: saving makes it. Deleted when the test ends.
+    fn dir(name: &str) -> crate::scratch::Scratch {
+        crate::scratch::scratch(&format!("settings-{name}"), false)
     }
 
     #[test]

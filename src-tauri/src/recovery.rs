@@ -81,15 +81,10 @@ pub fn list(dir: &Path) -> Vec<Recovery> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    fn scratch() -> PathBuf {
-        static N: AtomicUsize = AtomicUsize::new(0);
-        std::env::temp_dir().join(format!(
-            "qutex-recovery-test-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::SeqCst)
-        ))
+    // Not made here: keep() makes it. Deleted when the test ends.
+    fn scratch() -> crate::scratch::Scratch {
+        crate::scratch::scratch("recovery-test", false)
     }
 
     #[test]

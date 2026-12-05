@@ -104,18 +104,10 @@ fn temp_path(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    // A fresh folder under the system's temporary folder for each test.
-    fn scratch() -> PathBuf {
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "qutex-test-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::SeqCst)
-        ));
-        fs::create_dir_all(&dir).unwrap();
-        dir
+    // A fresh folder for each test, deleted when it ends.
+    fn scratch() -> crate::scratch::Scratch {
+        crate::scratch::scratch("test", true)
     }
 
     #[test]

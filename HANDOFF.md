@@ -75,6 +75,7 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
 - Literal no-break spaces can slip into source files when written through tools; `grep -rn $'\xc2\xa0' src tests scripts` finds them. Write `\u00a0` instead.
 - Logo and icon: `node scripts/brand/build.ts` rebuilds everything (about 1 min). Its parts: `scripts/brand/typeset.ts` typesets the pieces (latex, then dvisvgm 3.6 with `--no-fonts=1`, so glyphs are plain paths Blender's SVG import reads), and `scripts/brand/icon.py` renders an icon in Blender, 10 to 20 s on the Mac's GPU (`--full-bleed` for the macOS `.icns`, `--no-shadow`). Lighting is set so the tile shows exactly its colour (#2563EB renders as 37, 99, 235); Blender's specular reflection lightened it until turned off. WebKit doesn't draw 16-bit PNGs, so renders are 8-bit. Latin Modern is under the GUST Font License (`$(kpsewhich -var-value TEXMFDIST)/doc/fonts/lm/`).
 - macOS 27 puts an app icon that arrives already rounded, with transparent margins, on a gray plate at about two-thirds size, with or without a shadow; a full-bleed square is rounded by macOS and shown at full size (checked 2026-12-05). To see what macOS draws: `osascript -l JavaScript` with `$.NSWorkspace.sharedWorkspace.iconForFile(path).TIFFRepresentation.writeToFileAtomically(out, true)`, then `sips -s format png`. The Dock is a window of its own (owner "Dock") that `screencapture -l` can take; crop to the app's icon, as the rest is his other apps.
+- Tests and scripts delete the temporary folders they make (his pick, 2026-12-05): Rust tests through `src-tauri/src/scratch.rs` (a folder deleted when the test ends, pass or fail); `npm run test:tex` and the logo scripts when they finish, keeping the folder only when something failed. Caches meant to last go in `node_modules/.cache/` (dev-server builds, the security-policy check's PDF).
 - Auto mode refuses `rm -rf` on a path built from a shell variable (it could expand to `/`). Write literal absolute paths.
 - The shell is zsh: an unquoted `$var` holding several words is not split into arguments, so loops over argument strings fail silently. Write each command out.
 - Editor quirks found in step 2 (2026-12-05): in WebKit, Tiptap's `focus()` focuses at once, so anything that changes the document on focus (Tiptap's trailing paragraph did) breaks the command chain with "mismatched transaction"; the editor's content therefore always ends with an empty paragraph from the start. A clicked button doesn't take focus in WebKit, so a blur handler sees `relatedTarget` null: toolbars inside an open equation stop `mousedown`. WebKit's Tab skips buttons without `tabindex` (all the app's buttons have `tabindex="0"`). React's development double render runs render code twice, so nothing may be counted during render (the `\thanks` marks were).
@@ -84,7 +85,6 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
 
 - Step 4 in the real app: asked to try Open PDF, `\oops` typed into raw LaTeX, the error list, ⌘↩ and the toggle, he answered "it worked" (2026-12-05). Not known to be tried: no TeX installed, a compile stopped at two minutes, the PDF window on a second screen.
 - Not built in step 4: Settings' "Layout for documents" (by document, always Page, always Three panes; goes in step 5, his pick), Page's PDF window remembering its size and place, and Page's folder list from the mockup.
-- Temporary folders outside the repo, in `/var/folders/…/T/`: about 110 left by earlier `cargo test` runs (`qutex-test-*`, `qutex-recovery-test-*`, `qutex-settings-*`, 18 `qutex-compile-test-*` from step 4 before its tests cleaned up), 6 `qutex-compile-*` from `npm run test:tex`, 6 `qutex-brand-*`, and `qutex-dev-builds` (the dev server's builds before they moved into `node_modules/.cache/`). About 40 MB. Ask before deleting them. The step-1-to-3 Rust tests and `test:tex` still don't delete theirs.
 
 - The quit question: he tried Dock > Quit and ⌘Q with unsaved changes ("yes it worked", 2026-12-05). Not known to be tried: logging out with unsaved changes, and quitting with no window left.
 - Not tried by anyone: the Save dialog for the sample (⌘S on the sample).
@@ -99,6 +99,10 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
 - Sample content for mockups is a generic Grover's search page and a generic linear algebra homework, unless Ryan puts his own text in `assets-inbox/`.
 
 ## Session log
+
+### 2026-12-05: v0.1, step 4 answers
+
+Asked to try step 4 in the real app, he answered "it worked"; said yes to committing; took my picks on the temporary folders and on Settings' layout choice (step 5). Logged three decisions and committed step 4 on `v0.1-step-4`. Then made every test clean up: the Rust tests share `src-tauri/src/scratch.rs`, and `test:tex` and the logo scripts delete their folders when they finish. Deleted the 127 folders earlier runs had left in `/var/folders/…/T/` (29.8 MB). Checked: 22 cargo tests and clippy, and 34 latexmk compiles, each leaving no folder behind; the logo typesetting run alone into the scratchpad, leaving none; tsc and ESLint clean. Committed on `v0.1-step-4`.
 
 ### 2026-12-05: v0.1, step 4
 

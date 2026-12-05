@@ -5,6 +5,8 @@
 //! (src/latex/, src/file/, src/compile/).
 
 mod compile;
+#[cfg(test)]
+mod scratch;
 mod files;
 #[cfg(target_os = "macos")]
 mod quit;

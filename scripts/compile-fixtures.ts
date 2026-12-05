@@ -6,7 +6,7 @@
 //   node scripts/compile-fixtures.ts
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TexDocument } from '../src/latex/model.ts';
@@ -66,5 +66,10 @@ for (const file of readdirSync(fixtures).filter((f) => f.endsWith('.tex')).sort(
     }
   }
 }
-console.log(`\ncompiled: ${passed}, failed: ${failed.length}, skipped: ${Object.keys(SKIP).length} files (build folder ${work})`);
+// The build folder goes when everything compiled; it stays for its logs
+// when something failed.
+if (!failed.length) rmSync(work, { recursive: true, force: true });
+console.log(
+  `\ncompiled: ${passed}, failed: ${failed.length}, skipped: ${Object.keys(SKIP).length} files${failed.length ? ` (logs in ${work})` : ''}`,
+);
 process.exitCode = failed.length ? 1 : 0;
