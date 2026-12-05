@@ -75,7 +75,7 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
 ## Open threads
 
 - On macOS 15 and earlier the full-bleed app icon shows as a square (decided 2026-12-05: leave it until someone on an older macOS tries the app; then try an Icon Composer `.icon` in an asset catalog with the rounded `.icns` kept for older systems, which reports say current Xcode may not honour).
-- He was asked to try ⌘B, ⌘Z and Edit > Undo in the real app (`open src-tauri/target/release/bundle/macos/QuTeX.app`), as VS Code can't press keys there. No result yet.
+- He tried ⌘B, ⌘Z and Edit > Undo in the real app (VS Code can't press keys there) and wrote "yes the test worked" (2026-12-05).
 - His paper read by step 2: byte for byte the same; 29 raw, 23 paragraph (5 with a run-in title), 9 heading, 2 equation, 1 title block. Its title, author and date draw as the PDF does. Still raw: 1 `\paragraph` (more than a plain title), 12 theorem-like environments (a theorem block after v0.1), 5 text paragraphs (`\dots`, `\ss`, `\textsuperscript`, `\textdagger`, `\todo`), 2 tables, 2 `figure*`, 2 `\vspace`, and one each of `\twocolumn[`, `onecolabstract`, `description`, `thebibliography`, `\ifdraftmarks`.
 - Not in step 2, by plan: saving (step 3), editing the title block's fields and the preamble (step 5's Document panel), editing labels and inserting references or citations, the circuit and ket buttons, Compile and the status bar.
 - In TeX Live's manuals the commands that most often keep a text paragraph raw are `\texttt`, `\verb`, `\TeX`, `\LaTeX`, `\footnote` and `\url`. Manuals use far more macros than papers or homework, so this says little about Ryan's files; `npm run roundtrip` on his own files would.
@@ -88,7 +88,7 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
 
 ### 2026-12-05: v0.1, step 2 answers
 
-He said yes to drawing size commands in title fields, to keeping `\emph{}` for Italic, and to committing. Logged three decisions. Title fields now read `\tiny` to `\Huge` and `\normalsize` to the end of their group, and braces as a group; the title view draws them at LaTeX's 11pt sizes on the page's 17px text. Both dates (the sample's and his) now draw instead of showing LaTeX. Checked: 135 Vitest tests, 37 editor checks, 12,337 of 12,337 TeX Live files, his paper byte for byte, tsc and ESLint clean; retook the pictures and looked at both title blocks. Committed step 2 on `v0.1-step-2`.
+He said yes to drawing size commands in title fields, to keeping `\emph{}` for Italic, and to committing. Logged three decisions. Title fields now read `\tiny` to `\Huge` and `\normalsize` to the end of their group, and braces as a group; the title view draws them at LaTeX's 11pt sizes on the page's 17px text. Both dates (the sample's and his) now draw instead of showing LaTeX. Checked: 135 Vitest tests, 37 editor checks, 12,337 of 12,337 TeX Live files, his paper byte for byte, tsc and ESLint clean; retook the pictures and looked at both title blocks. Committed step 2 on `v0.1-step-2`. He then tried ⌘B, ⌘Z and Edit > Undo in the rebuilt app: "yes the test worked".
 
 ### 2026-12-05: v0.1, step 2
 
