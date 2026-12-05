@@ -93,9 +93,12 @@ Keyboard:
 | ⌘⇧L | New raw LaTeX block |
 | ⌘↩ | Compile now |
 | ↑ ↓ at a block's edge | Move into the block above or below |
-| Esc | From inside an equation, raw LaTeX or circuit block, back to selecting the whole block |
+| Esc | From inside an equation, raw LaTeX or circuit block, back to selecting the whole block; in inline math, close it |
+| ↩ on a selected equation or raw LaTeX block | Open it for typing |
+| Tab, ⇧Tab in a list | Indent, outdent the item |
+| ↩ on an empty list item | Outdent it; at the outer level, end the list |
 
-Every button is reachable with Tab and shows a visible focus ring.
+Every button is reachable with Tab and shows a visible focus ring. (WebKit's Tab skips a button unless the Mac's keyboard navigation setting is on, so every button carries `tabindex="0"`.)
 
 ## Files
 
@@ -186,7 +189,7 @@ The samples in `mockups/src/sample.ts` use this model, and its `toLatex()` write
 
 Shows the title and author as the PDF will. Its fields live in the preamble (see above). Writes `\maketitle`.
 
-The title, author and date are read with the paragraph's inline markup, plus what title pages often hold: `\texttt{}` in typewriter type, `\\` as a line break, `\thanks{…}` as a footnote mark, and `\vspace{…}` not shown. A field holding anything else shows its LaTeX in a code box. Built in step 2.
+The title, author and date are read with the paragraph's inline markup, plus what title pages often hold: `\texttt{}` in typewriter type, size commands (`\tiny` to `\Huge`, `\normalsize`) drawn at their size to the end of their group, braces `{…}` as a group, `\\` as a line break, `\thanks{…}` as a footnote mark, and `\vspace{…}` not shown. A field holding anything else shows its LaTeX in a code box. Built in step 2.
 
 ### Abstract (v0.1)
 
@@ -210,7 +213,7 @@ This sample page shows Grover's search on two qubits: …
 
 ### Paragraph (v0.1)
 
-Inline content: text with bold and italic, inline math, reference and citation chips. An edited paragraph is written as one line. Characters LaTeX treats specially are escaped when typed as text (`%` becomes `\%`, and so on for `& # _ $ { }`; `~`, `^` and `\` become `\textasciitilde{}`, `\textasciicircum{}` and `\textbackslash{}`; `<`, `>` and `|` become `\textless{}`, `\textgreater{}` and `\textbar{}`, because pdfLaTeX's default fonts print them bare as ¡, ¿ and —). Typed double quotes become LaTeX quotes (``` ``like this'' ```).
+Inline content: text with bold and italic, inline math, reference and citation chips. An edited paragraph is written as one line. Characters LaTeX treats specially are escaped when typed as text (`%` becomes `\%`, and so on for `& # _ $ { }`; `~`, `^` and `\` become `\textasciitilde{}`, `\textasciicircum{}` and `\textbackslash{}`; `<`, `>` and `|` become `\textless{}`, `\textgreater{}` and `\textbar{}`, because pdfLaTeX's default fonts print them bare as ¡, ¿ and —). Typed double quotes become LaTeX quotes (``` ``like this'' ```); single quotes and apostrophes show as ‘ ’ and are written `` ` `` and `'`. Two hyphens typed become an en dash, written `--`, and a third makes it an em dash, `---`. The Italic button and ⌘I write `\emph{}`; a `\textit{}` read from the file is kept as it is.
 
 ```latex
 We are given $N = 2^n$ items, one of which is marked.
@@ -233,6 +236,8 @@ Start from the uniform superposition
   \label{eq:uniform}
 \end{equation}
 ```
+
+Math typed in MathLive (equations and inline math) is written as MathLive gives it, less the braces around one letter or digit after `^` or `_` (`x^n`, not `x^{n}`). An equation whose LaTeX gains a `&` or `\\` outside braces becomes an align. An equation or inline math left empty is removed.
 
 Unnumbered equations use `equation*` or `align*`. A new equation block joins the paragraph above it (`before: 'join'`), as above, because that is what a sentence that runs into an equation needs.
 

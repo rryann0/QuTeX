@@ -1,0 +1,171 @@
+// What the toolbar, the / menu and the keyboard do to the document.
+
+import type { Editor } from '@tiptap/core';
+import type { Node as PMNode, NodeType } from '@tiptap/pm/model';
+import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
+import type { EditorState } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
+import { liftListItem, sinkListItem, splitListItem } from '@tiptap/pm/schema-list';
+import { newId } from '../latex/model.ts';
+import type { ListStyle } from '../latex/model.ts';
+import { currentKey, currentTopPos, storageOf } from './plugins.ts';
+
+export type Style = 'paragraph' | 1 | 2 | 3;
+
+// The style of the text block holding the cursor, when it is a paragraph or
+// heading at the top level (the only ones the style menu can change).
+export function currentStyle(state: EditorState): Style | null {
+  const { $from, $to } = state.selection;
+  if ($from.depth !== 1 || !$from.sameParent($to)) return null;
+  // Not while typing in an equation or raw LaTeX block.
+  if (currentTopPos(state) !== $from.before(1)) return null;
+  const node = $from.parent;
+  if (node.type.name === 'paragraph') return 'paragraph';
+  if (node.type.name === 'heading') return node.attrs.level as 1 | 2 | 3;
+  return null;
+}
+
+// Is the cursor in text that can be made bold or italic (and not in an
+// equation or raw LaTeX block that has the keyboard)?
+export function inText(state: EditorState): boolean {
+  return state.selection.$from.parent.isTextblock && !currentKey.getState(state)?.focusId;
+}
+
+// New headings and equations are numbered like the nearest one above (or,
+// if none, below), so a homework's \section* stays unnumbered.
+function numberedLike(doc: PMNode, pos: number, type: string): boolean {
+  let above: boolean | null = null;
+  let below: boolean | null = null;
+  doc.forEach((node, p) => {
+    if (node.type.name !== type) return;
+    if (p < pos) above = node.attrs.numbered;
+    else if (below === null && p > pos) below = node.attrs.numbered;
+  });
+  return above ?? below ?? true;
+}
+
+export function setStyle(editor: Editor, style: Style) {
+  const { state, view } = editor;
+  if (currentStyle(state) === null) return;
+  const { $from } = state.selection;
+  const pos = $from.before(1);
+  const node = $from.parent;
+  const keep = { id: node.attrs.id, before: node.attrs.before };
+  const { schema } = state;
+  const tr = state.tr;
+  if (style === 'paragraph') tr.setNodeMarkup(pos, schema.nodes.paragraph, keep);
+  else {
+    const numbered = node.type.name === 'heading' ? node.attrs.numbered : numberedLike(state.doc, pos, 'heading');
+    tr.setNodeMarkup(pos, schema.nodes.heading, { ...keep, level: style, numbered, label: node.attrs.label ?? null });
+    tr.removeMark(pos, pos + node.nodeSize, schema.marks.runIn);
+  }
+  view.dispatch(tr);
+  view.focus();
+}
+
+export type InsertKind = 'equation' | 'list' | 'raw' | 1 | 2 | 3;
+
+// Inserts a new block after the block holding the cursor, or in place of an
+// empty paragraph, and puts the cursor in it. An equation opens for typing.
+export function insertBlock(editor: Editor, kind: InsertKind) {
+  const { state, view } = editor;
+  const { schema } = state;
+  const sel = state.selection;
+  let from: number;
+  let to: number;
+  if (sel.$from.depth === 0) from = to = sel instanceof NodeSelection ? sel.to : sel.from;
+  else {
+    const top = sel.$from.node(1);
+    const start = sel.$from.before(1);
+    if (top.type.name === 'paragraph' && top.content.size === 0) [from, to] = [start, start + top.nodeSize];
+    else from = to = sel.$from.after(1);
+  }
+  const id = newId();
+  const above = state.doc.resolve(from).nodeBefore;
+  let node: PMNode;
+  if (kind === 'equation') {
+    // An equation joins the paragraph above it (docs/SPEC.md).
+    node = schema.nodes.equation.create({
+      id,
+      before: above?.type.name === 'paragraph' ? 'join' : 'paragraph',
+      numbered: numberedLike(state.doc, from, 'equation'),
+    });
+  } else if (kind === 'raw') node = schema.nodes.raw.create({ id });
+  else if (kind === 'list')
+    node = schema.nodes.list.create({ id }, schema.nodes.listItem.create(null, schema.nodes.paragraph.create()));
+  else node = schema.nodes.heading.create({ id, level: kind, numbered: numberedLike(state.doc, from, 'heading') });
+
+  const tr = from === to ? state.tr.insert(from, node) : state.tr.replaceWith(from, to, node);
+  if (node.isAtom) tr.setSelection(NodeSelection.create(tr.doc, from));
+  else tr.setSelection(Selection.findFrom(tr.doc.resolve(from), 1, true) ?? Selection.near(tr.doc.resolve(from)));
+  if (node.isAtom) storageOf(editor.storage).openOnMount.add(id);
+  view.dispatch(tr.scrollIntoView());
+  if (!node.isAtom) view.focus();
+}
+
+// ---- Lists ------------------------------------------------------------------
+
+// The list holding the cursor, innermost first.
+function listAt(state: EditorState): { node: PMNode; pos: number; depth: number } | null {
+  const { $from } = state.selection;
+  for (let d = $from.depth; d > 0; d--) {
+    const node = $from.node(d);
+    if (node.type.name === 'list') return { node, pos: $from.before(d), depth: d };
+  }
+  return null;
+}
+
+export function currentListStyle(state: EditorState): ListStyle | null {
+  return (listAt(state)?.node.attrs.style as ListStyle | undefined) ?? null;
+}
+
+export function setListStyle(editor: Editor, style: ListStyle) {
+  const list = listAt(editor.state);
+  if (!list) return;
+  editor.view.dispatch(editor.state.tr.setNodeMarkup(list.pos, undefined, { ...list.node.attrs, style }));
+  editor.view.focus();
+}
+
+const itemType = (state: EditorState): NodeType => state.schema.nodes.listItem;
+
+// Indents the item holding the cursor. A list made this way takes the style
+// of the list it sits in (numbers stay numbers; LaTeX letters them itself).
+export function indentItem(view: EditorView): boolean {
+  const outer = listAt(view.state);
+  if (!outer) return false;
+  let done = false;
+  sinkListItem(itemType(view.state))(view.state, (tr) => {
+    const inner = listAt(view.state.apply(tr));
+    if (inner && inner.depth > outer.depth && inner.node.childCount === 1) {
+      const style = outer.node.attrs.style === 'bullet' ? 'bullet' : 'numbered';
+      tr.setNodeMarkup(tr.mapping.map(inner.pos), undefined, { ...inner.node.attrs, style });
+    }
+    view.dispatch(tr);
+    done = true;
+  });
+  return done;
+}
+
+export const outdentItem = (view: EditorView): boolean => liftListItem(itemType(view.state))(view.state, view.dispatch);
+export const splitItem = (view: EditorView): boolean => splitListItem(itemType(view.state))(view.state, view.dispatch);
+export const inList = (state: EditorState) => listAt(state) !== null;
+
+// Backspace at the start of an item's text outdents it.
+export function backspaceInItem(view: EditorView): boolean {
+  const { $from, empty } = view.state.selection;
+  if (!empty || $from.parentOffset !== 0 || $from.depth < 2) return false;
+  if ($from.node(-1).type.name !== 'listItem' || $from.index(-1) !== 0) return false;
+  return outdentItem(view);
+}
+
+// ---- Text styles ------------------------------------------------------------
+
+// Italic writes \emph, as papers do; text read as \textit counts as italic too.
+export function toggleItalic(editor: Editor) {
+  if (editor.isActive('emph') || editor.isActive('italic')) editor.chain().focus().unsetMark('emph').unsetMark('italic').run();
+  else editor.chain().focus().setMark('emph').run();
+}
+
+export const isItalic = (editor: Editor) => editor.isActive('emph') || editor.isActive('italic');
+
+export { TextSelection };

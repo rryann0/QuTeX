@@ -2,25 +2,128 @@
 // (1470x956 points, @2x) in Playwright's WebKit, the engine Tauri uses on
 // macOS, and writes a page that shows them all. Starts its own Vite server.
 //
-//   node scripts/shoot.ts <folder under screens/>      e.g. v0.1-step-1
+//   node scripts/shoot.ts <folder under screens/>      e.g. v0.1-step-2
+//
+// With his paper in assets-inbox/ (never in git), it also takes its title
+// block, into screens/ only.
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { webkit } from 'playwright';
+import type { Page } from 'playwright';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const out = fileURLToPath(new URL(`../screens/${process.argv[2] ?? 'latest'}/`, import.meta.url));
+const folder = process.argv[2] ?? 'latest';
+const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
+const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
 
-// Each picture: a sample file, and where the page is scrolled to.
-const shots = [
-  { file: 'grover-sample.tex', scroll: 'top', png: 'paper-top.png', about: 'The paper sample as the app opens it: title, abstract, headings, paragraphs, equations.' },
-  { file: 'grover-sample.tex', scroll: 'bottom', png: 'paper-end.png', about: 'Its end: the numbered list, and the circuit as a raw LaTeX block (circuits are read in v0.2).' },
-  { file: 'homework-sample.tex', scroll: 'top', png: 'homework.png', about: 'The homework sample: unnumbered headings, a lettered list, a table kept as raw LaTeX.' },
-  { file: 'hand-written.tex', scroll: 'top', png: 'hand-written.png', about: 'A hand-written file: comments, \\label lines, \\noindent and theorems stay raw LaTeX; the rest is read into blocks.' },
-  { file: 'inline-markup.tex', scroll: 'middle', png: 'all-markup.png', about: 'Every block and inline markup v0.1 reads: styles, inline math, references, dashes, escapes, numbered equations and align.' },
+// Puts the cursor in the document just after `text`.
+async function cursorAt(page: Page, text: string) {
+  await page.evaluate((t) => {
+    const ed = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor;
+    let pos = -1;
+    ed.state.doc.descendants((node, p) => {
+      if (pos >= 0 || !node.isText) return;
+      const i = node.text!.indexOf(t);
+      if (i >= 0) pos = p + i + t.length;
+    });
+    ed.chain().focus().setTextSelection(pos).scrollIntoView().run();
+  }, text);
+  await page.waitForTimeout(150);
+}
+
+// Scrolls the page so `selector` sits a third of the way down the window.
+async function bringUp(page: Page, selector: string, nth = 0) {
+  await page.evaluate(
+    ([s, n]) => {
+      const el = document.querySelectorAll(s)[n as number] as HTMLElement;
+      const scroller = document.querySelector('.editor-scroll')!;
+      scroller.scrollTop += el.getBoundingClientRect().top - innerHeight / 3;
+    },
+    [selector, nth] as const,
+  );
+}
+
+type Shot = { file: string; png: string; about: string; path?: string; scroll?: 'top' | 'bottom'; act?: (page: Page) => Promise<void> };
+
+const shots: Shot[] = [
+  { file: 'grover-sample.tex', png: 'paper-top.png', about: 'The paper sample as the app opens it, nothing selected.' },
+  {
+    file: 'grover-sample.tex',
+    png: 'paragraph.png',
+    about: 'The cursor in a paragraph: the block’s outline and its kind in the margin; the style menu says Paragraph; the outline on the left follows.',
+    act: (page) => cursorAt(page, 'one of which is marked'),
+  },
+  {
+    file: 'grover-sample.tex',
+    png: 'slash-menu.png',
+    about: 'A new line after a paragraph, with / typed: the insert menu (h narrows it to the headings).',
+    act: async (page) => {
+      await cursorAt(page, 'queries.');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('/');
+      await page.waitForTimeout(150);
+    },
+  },
+  {
+    file: 'grover-sample.tex',
+    png: 'equation-mathlive.png',
+    about: 'An equation clicked: typed in MathLive, with its toolbar (LaTeX, Numbered). Esc goes back to the page.',
+    act: async (page) => {
+      await bringUp(page, '.b-eq-view');
+      await page.locator('.b-eq-view').first().click();
+      await page.waitForTimeout(400);
+    },
+  },
+  {
+    file: 'grover-sample.tex',
+    png: 'equation-latex.png',
+    about: 'The same with LaTeX pressed: the source in CodeMirror, and below it the equation as it will look.',
+    act: async (page) => {
+      await bringUp(page, '.b-eq-view', 1);
+      await page.locator('.b-eq-view').nth(1).click();
+      await page.waitForTimeout(300);
+      await page.getByRole('button', { name: 'LaTeX', exact: true }).click();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    file: 'grover-sample.tex',
+    png: 'inline-math.png',
+    about: 'Inline math clicked (or started with $): typed in MathLive in the line; $ or Esc closes it.',
+    act: async (page) => {
+      await page.locator('.m-inline').nth(1).click();
+      await page.waitForTimeout(400);
+    },
+  },
+  {
+    file: 'grover-sample.tex',
+    png: 'list.png',
+    about: 'The cursor in a list: the list toolbar (bullets, numbers, letters, indent, outdent).',
+    act: async (page) => {
+      await cursorAt(page, 'prepare ');
+      await bringUp(page, '.b-list');
+      await page.waitForTimeout(150);
+    },
+  },
+  {
+    file: 'grover-sample.tex',
+    png: 'raw-block.png',
+    about: 'A raw LaTeX block clicked: typed in CodeMirror, written exactly as typed (circuits are read in v0.2).',
+    act: async (page) => {
+      await bringUp(page, '.b-raw');
+      await page.locator('.b-raw .cm-content').click({ position: { x: 300, y: 10 } });
+      await page.waitForTimeout(200);
+    },
+  },
+  { file: 'title-block.tex', png: 'title-block.png', about: 'A title block with \\thanks (footnote marks), \\\\, \\texttt and a date in \\small.' },
+  { file: 'run-in.tex', png: 'run-in.png', about: '\\paragraph{…} titles read into paragraphs, bold at the start; the others stay raw LaTeX.' },
+  { file: 'homework-sample.tex', png: 'homework.png', about: 'The homework sample: unnumbered headings, a lettered list, a table kept as raw LaTeX.' },
+  { file: 'inline-markup.tex', png: 'all-markup.png', about: 'Every block and inline markup v0.1 reads.', scroll: 'bottom' },
 ];
+if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();
@@ -31,14 +134,15 @@ try {
   await page.goto('http://localhost:1421/');
   await page.waitForFunction(() => 'showTex' in window);
   for (const s of shots) {
-    const text = readFileSync(new URL(`../tests/fixtures/${s.file}`, import.meta.url), 'utf8');
+    const text = readFileSync(s.path ?? new URL(`../tests/fixtures/${s.file}`, import.meta.url), 'utf8');
     await page.evaluate(([name, t]) => (window as unknown as { showTex: (n: string, t: string) => void }).showTex(name, t), [s.file, text]);
     await page.waitForTimeout(400);
     await page.evaluate((where) => {
       const el = document.querySelector('.editor-scroll')!;
-      el.scrollTop = where === 'top' ? 0 : where === 'bottom' ? el.scrollHeight : el.scrollHeight * 0.35;
-    }, s.scroll);
+      el.scrollTop = where === 'bottom' ? el.scrollHeight : 0;
+    }, s.scroll ?? 'top');
     await page.evaluate(() => document.fonts.ready);
+    if (s.act) await s.act(page);
     await page.waitForTimeout(200);
     await page.screenshot({ path: out + s.png });
     console.log('wrote', out + s.png);
@@ -48,15 +152,19 @@ try {
   await server.close();
 }
 
-const figures = shots
+// A picture of the real window, taken by hand with screencapture (HANDOFF.md).
+const real = existsSync(out + 'real-window.png')
+  ? [{ png: 'real-window.png', about: 'The real app window (Tauri, macOS), taken with screencapture.' }]
+  : [];
+const figures = [...real, ...shots]
   .map((s) => `<figure><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)
   .join('\n');
 writeFileSync(
   out + 'index.html',
-  `<!doctype html><meta charset="utf-8"><title>v0.1 step 1</title>
+  `<!doctype html><meta charset="utf-8"><title>${folder}</title>
 <style>body{font:14px/1.5 -apple-system,sans-serif;margin:24px;color:#18181b}img{width:1470px;max-width:100%;border:1px solid #d4d4d8}figure{margin:0 0 32px}</style>
-<h1>v0.1, step 1: documents read into blocks (read-only)</h1>
-<p>Playwright's WebKit at 1470&times;956. Sample content.</p>
+<h1>${folder}</h1>
+<p>Playwright's WebKit at 1470&times;956. Sample content, except his-paper.png.</p>
 ${figures}
 `,
 );

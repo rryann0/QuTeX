@@ -1,0 +1,318 @@
+// Types into the editor in Playwright's WebKit (the engine Tauri uses on a
+// Mac) and checks the LaTeX the document would be saved as: every sample file
+// comes back byte for byte when nothing is edited, and each edit below changes
+// the file the way it should and nothing else. Starts its own Vite server.
+//
+//   node scripts/editor-check.ts
+
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import { webkit } from 'playwright';
+import type { Page } from 'playwright';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const fixtures = new URL('../tests/fixtures/', import.meta.url);
+const load = (f: string) => readFileSync(new URL(f, fixtures), 'utf8');
+
+const server = await createServer({ root, logLevel: 'error', server: { port: 1423, strictPort: true } });
+await server.listen();
+const browser = await webkit.launch();
+let failed = 0;
+let passed = 0;
+
+function check(name: string, ok: boolean, detail = '') {
+  if (ok) passed++;
+  else {
+    failed++;
+    console.log(`FAILED: ${name}${detail ? `\n${detail}` : ''}`);
+  }
+}
+
+// The first place the texts differ, for a failure message.
+function firstDiff(a: string, b: string): string {
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  return `  at ${i}:\n  got:      ${JSON.stringify(a.slice(Math.max(0, i - 40), i + 60))}\n  expected: ${JSON.stringify(b.slice(Math.max(0, i - 40), i + 60))}`;
+}
+
+async function open(page: Page, file: string, text = load(file)) {
+  await page.evaluate(([n, t]) => (window as unknown as { showTex: (n: string, t: string) => void }).showTex(n, t), [file, text]);
+  await page.waitForFunction((t) => (window as unknown as { currentTex?: () => string }).currentTex?.() === t, text, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(100);
+}
+
+const tex = (page: Page) => page.evaluate(() => (window as unknown as { currentTex: () => string }).currentTex());
+
+// Puts the cursor in the document just after `text` (or before it).
+async function cursorAt(page: Page, text: string, where: 'after' | 'before' = 'after') {
+  const found = await page.evaluate(
+    ([t, w]) => {
+      const ed = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor;
+      let pos = -1;
+      ed.state.doc.descendants((node, p) => {
+        if (pos >= 0 || !node.isText) return;
+        const i = node.text!.indexOf(t);
+        if (i >= 0) pos = p + i + (w === 'after' ? t.length : 0);
+      });
+      if (pos < 0) return false;
+      ed.chain().focus().setTextSelection(pos).run();
+      return true;
+    },
+    [text, where] as const,
+  );
+  if (!found) throw new Error(`text not found: ${text}`);
+  await page.waitForTimeout(50);
+}
+
+const active = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    return el?.className?.toString() ?? el?.tagName ?? '';
+  });
+
+type Case = { name: string; file: string; run: (page: Page) => Promise<void>; expect: (original: string) => string };
+
+const cases: Case[] = [
+  {
+    name: 'typing at the end of a hard-wrapped paragraph writes it as one line',
+    file: 'hand-written.tex',
+    run: async (page) => {
+      await cursorAt(page, 'basis:');
+      await page.keyboard.type(' too');
+    },
+    expect: (t) =>
+      t.replace(
+        'The Hadamard gate is $H = (X + Z)/\\sqrt{2}$.\nIt maps the computational basis to the\n\\emph{diagonal} basis:',
+        'The Hadamard gate is $H = (X + Z)/\\sqrt{2}$. It maps the computational basis to the \\emph{diagonal} basis: too',
+      ),
+  },
+  {
+    name: '⌘B makes the selected word bold',
+    file: 'grover-sample.tex',
+    run: async (page) => {
+      await cursorAt(page, 'marked state is measured', 'before');
+      await page.keyboard.down('Shift');
+      for (let i = 0; i < 'marked'.length; i++) await page.keyboard.press('ArrowRight');
+      await page.keyboard.up('Shift');
+      await page.keyboard.press('Meta+b');
+    },
+    expect: (t) => t.replace('the marked state is measured', 'the \\textbf{marked} state is measured'),
+  },
+  {
+    name: '$ starts inline math and the closing $ ends it',
+    file: 'template-paper.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Introduction');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Let $');
+      await page.waitForTimeout(150);
+      // A letter keeps the cursor in the superscript (a digit would leave
+      // it, as x^2 does in LaTeX); → leaves it.
+      await page.keyboard.type('x^n');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.type('$');
+      await page.waitForTimeout(100);
+      await page.keyboard.type(' be it.');
+    },
+    expect: (t) => t.replace('\\section{Introduction}\n', '\\section{Introduction}\n\nLet $x^n$ be it.\n'),
+  },
+  {
+    name: 'quotes and dashes typed become LaTeX’s',
+    file: 'template-paper.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Introduction');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Pages 3--5 say "it\'s fine".');
+    },
+    expect: (t) => t.replace('\\section{Introduction}\n', "\\section{Introduction}\n\nPages 3--5 say ``it's fine''.\n"),
+  },
+  {
+    name: '→ at the end of inline math leaves it',
+    file: 'template-paper.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Introduction');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Let $');
+      await page.waitForTimeout(150);
+      await page.keyboard.type('x^2');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.type(' be it.');
+    },
+    expect: (t) => t.replace('\\section{Introduction}\n', '\\section{Introduction}\n\nLet $x^2$ be it.\n'),
+  },
+  {
+    name: 'the Equation button adds an equation that joins the paragraph above',
+    file: 'grover-sample.tex',
+    run: async (page) => {
+      await cursorAt(page, 'queries on average');
+      await page.getByRole('button', { name: 'Equation', exact: true }).click();
+      await page.waitForTimeout(200);
+      await page.keyboard.type('a+b');
+      await page.keyboard.press('Escape');
+    },
+    expect: (t) => t.replace('\\sqrt{N}$ queries.\n', '\\sqrt{N}$ queries.\n\\begin{equation}\n  a+b\n\\end{equation}\n'),
+  },
+  {
+    name: 'opening an equation and pressing Esc changes nothing',
+    file: 'grover-sample.tex',
+    run: async (page) => {
+      await page.locator('.b-eq-view').first().click();
+      await page.waitForTimeout(300);
+      await page.keyboard.press('Escape');
+    },
+    expect: (t) => t,
+  },
+  {
+    name: 'an equation typed as LaTeX',
+    file: 'grover-sample.tex',
+    run: async (page) => {
+      await page.locator('.b-eq-view').nth(1).click();
+      await page.waitForTimeout(300);
+      const latex = page.getByRole('button', { name: 'LaTeX', exact: true });
+      if (!(await latex.isDisabled()) && (await latex.getAttribute('aria-pressed')) !== 'true') await latex.click();
+      await page.getByLabel('Equation as LaTeX').click();
+      await page.keyboard.press('Meta+ArrowDown');
+      await page.keyboard.type(' + 0');
+      await page.keyboard.press('Escape');
+    },
+    expect: (t) => t.replace('D = 2\\ket{s}\\bra{s} - I.', 'D = 2\\ket{s}\\bra{s} - I. + 0'),
+  },
+  {
+    name: 'opening inline math and pressing Esc changes nothing',
+    file: 'grover-sample.tex',
+    run: async (page) => {
+      await page.locator('.m-inline').first().click();
+      await page.waitForTimeout(300);
+      await page.keyboard.press('Escape');
+    },
+    expect: (t) => t,
+  },
+  {
+    name: '⌘⇧L adds a raw LaTeX block, written as typed',
+    file: 'template-homework.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Problem 1');
+      await page.keyboard.press('Meta+Shift+l');
+      await page.waitForTimeout(200);
+      await page.keyboard.type('\\newpage % here');
+      await page.keyboard.press('Escape');
+    },
+    expect: (t) => t.replace('\\section*{Problem 1}\n', '\\section*{Problem 1}\n\n\\newpage % here\n'),
+  },
+  {
+    name: '/ then h and Enter makes a heading, numbered like its neighbours',
+    file: 'template-homework.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Problem 2');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('/h');
+      await page.waitForTimeout(100);
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Problem 3');
+    },
+    expect: (t) => t.replace('\\section*{Problem 2}\n', '\\section*{Problem 2}\n\n\\section*{Problem 3}\n'),
+  },
+  {
+    name: 'a list: Enter adds an item, Tab indents it, numbers nest as numbers',
+    file: 'template-paper.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Introduction');
+      await page.getByRole('button', { name: 'List', exact: true }).click();
+      await page.keyboard.type('One');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Two');
+      await page.keyboard.press('Tab');
+      await page.getByRole('button', { name: '1, 2, 3' }).click();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Three');
+    },
+    expect: (t) =>
+      t.replace(
+        '\\section{Introduction}\n',
+        '\\section{Introduction}\n\n\\begin{itemize}\n  \\item One\n  \\begin{enumerate}\n    \\item Two\n  \\end{enumerate}\n  \\item Three\n\\end{itemize}\n',
+      ),
+  },
+  {
+    name: 'undo takes an edit back to the file as it was',
+    file: 'grover-sample.tex',
+    run: async (page) => {
+      await cursorAt(page, 'One iteration');
+      await page.keyboard.type(' of it');
+      await page.waitForTimeout(600);
+      await page.keyboard.press('Meta+z');
+    },
+    expect: (t) => t,
+  },
+  {
+    name: 'editing a run-in paragraph keeps its \\paragraph title',
+    file: 'run-in.tex',
+    run: async (page) => {
+      await cursorAt(page, 'one of which is marked');
+      await page.keyboard.type(' twice');
+    },
+    expect: (t) =>
+      t.replace('\\paragraph{Setup.} We are given $N$ items,\none of which is marked.', '\\paragraph{Setup.} We are given $N$ items, one of which is marked twice.'),
+  },
+  {
+    name: 'the style menu turns a heading into a paragraph',
+    file: 'template-homework.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Problem 2');
+      await page.getByLabel('Text style').selectOption('paragraph');
+    },
+    expect: (t) => t.replace('\\section*{Problem 2}', 'Problem 2'),
+  },
+  {
+    name: 'Esc in a raw LaTeX block selects it; Backspace removes it',
+    file: 'homework-sample.tex',
+    run: async (page) => {
+      await page.locator('.b-raw .cm-content').first().click();
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Backspace');
+    },
+    expect: (t) => t.replace(/\n\\begin\{center\}[\s\S]*?\\end\{center\}/, ''),
+  },
+];
+
+try {
+  const page = await browser.newPage({ viewport: { width: 1470, height: 956 } });
+  page.on('pageerror', (e) => check('no page errors', false, `  ${e.message}`));
+  await page.goto('http://localhost:1423/');
+  await page.waitForFunction(() => 'showTex' in window);
+
+  // Every sample file, untouched, comes back byte for byte.
+  const files = readdirSync(fixtures).filter((f) => f.endsWith('.tex'));
+  for (const f of files) {
+    await open(page, f);
+    const got = await tex(page);
+    check(`${f} comes back byte for byte`, got === load(f), got === load(f) ? '' : firstDiff(got, load(f)));
+  }
+
+  for (const c of cases) {
+    await open(page, c.file);
+    try {
+      await c.run(page);
+      await page.waitForTimeout(150);
+      const got = await tex(page);
+      const want = c.expect(load(c.file));
+      check(c.name, got === want, got === want ? '' : firstDiff(got, want));
+    } catch (e) {
+      check(c.name, false, `  ${(e as Error).message}`);
+    }
+  }
+
+  // The arrow keys move into a raw LaTeX block and out again.
+  await open(page, 'homework-sample.tex');
+  await cursorAt(page, 'for each eigenvalue gives:');
+  await page.keyboard.press('ArrowDown');
+  check('↓ at the end of a paragraph moves into the raw LaTeX block below', (await active(page)).includes('cm-content'));
+  await page.keyboard.press('ArrowUp');
+  check('↑ on its first line moves back to the paragraph', (await active(page)).includes('ProseMirror'));
+} finally {
+  await browser.close();
+  await server.close();
+}
+console.log(`editor checks: ${passed} passed, ${failed} failed`);
+process.exitCode = failed ? 1 : 0;

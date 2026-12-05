@@ -10,7 +10,9 @@
 //   2. \begin{name} through its matching \end{name}: an equation, abstract or
 //      list block when its contents fit, else a raw block.
 //   3. \[ … \]: an equation block.
-//   4. \section{…} and the like, alone on a line: a heading block.
+//   4. \section{…} and the like, alone on a line: a heading block. A
+//      \paragraph{…} title starting a paragraph: that paragraph, with the
+//      title kept as its run-in title.
 //   5. \maketitle alone on a line: the title block.
 //   6. Other lines are grouped into paragraphs, ending at a blank line or at
 //      a line where one of the above starts. A paragraph of inline markup only
@@ -199,6 +201,7 @@ interface Found {
 }
 
 const HEADING = /^\\(section|subsection|subsubsection)(\*?)\s*\{/;
+const RUN_IN = /^\\paragraph\s*\{/;
 const SECTIONING = /^\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\b/;
 // The same command up to the "{" of its argument, on its own line.
 const SECTIONING_ARGS = /^\\(?:part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?\s*(?:\[[^\]\n]*\]\s*)?\{/;
@@ -301,6 +304,10 @@ class BodyReader {
       const open = at + withBrace[0].length - 1;
       const close = matchBrace(this.s, open);
       const last = close === null ? i : this.lineAt(close, i);
+      if (RUN_IN.test(t) && close !== null && last === i) {
+        const found = this.runInParagraph(i, open, close);
+        if (found) return found;
+      }
       const m = HEADING.exec(t);
       if (!m || close === null || last !== i) return this.raw(i, last);
       const content = parseInline(this.s.slice(open + 1, close));
@@ -319,10 +326,29 @@ class BodyReader {
     return null;
   }
 
-  // 6. A paragraph: lines up to a blank line or the start of another block.
-  paragraph(i: number): Found {
+  // The last line of the paragraph starting at line `i`: the line before a
+  // blank line or the start of another block.
+  private paragraphEnd(i: number): number {
     let j = i;
     while (j + 1 < this.lines.length && !isBlank(this.text(j + 1)) && !this.recognize(j + 1)) j++;
+    return j;
+  }
+
+  // A paragraph starting with \paragraph{title} (title between `open` and
+  // `close`, on line `i`), or null when the title or the text after it holds
+  // more than inline markup.
+  private runInParagraph(i: number, open: number, close: number): Found | null {
+    const runIn = parseInline(this.s.slice(open + 1, close));
+    if (!runIn || runIn.length === 0) return null;
+    const j = this.paragraphEnd(i);
+    const content = parseInline(this.s.slice(close + 1, this.lines[j].contentEnd));
+    if (!content) return null;
+    return { last: j, data: { kind: 'paragraph', content, runIn } };
+  }
+
+  // 6. A paragraph: lines up to a blank line or the start of another block.
+  paragraph(i: number): Found {
+    const j = this.paragraphEnd(i);
     const src = this.s.slice(this.lines[i].start, this.lines[j].contentEnd);
     const content = parseInline(src);
     return content && content.length ? { last: j, data: { kind: 'paragraph', content } } : this.raw(i, j);

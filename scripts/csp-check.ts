@@ -40,6 +40,25 @@ try {
   console.log(`policy: ${csp}`);
   console.log(`drawn: ${JSON.stringify(drawn)}`);
   if (!drawn.blocks || !drawn.formulas || !drawn.katexFontsLoaded) problems.push('the page did not draw');
+
+  // MathLive's field, opened on an equation and on inline math: it must draw
+  // the math (its styles are its own) and take the keyboard.
+  const field = async (what: string, open: () => Promise<void>) => {
+    await open();
+    await page.waitForSelector('math-field', { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    const f = await page.evaluate(() => {
+      const mf = document.querySelector('math-field');
+      const box = mf?.shadowRoot?.querySelector('.ML__latex')?.getBoundingClientRect();
+      return { there: !!mf, focused: document.activeElement === mf, width: box?.width ?? 0, height: box?.height ?? 0 };
+    });
+    console.log(`MathLive on ${what}: ${JSON.stringify(f)}`);
+    if (!f.there || !f.focused || f.width < 10 || f.height < 10) problems.push(`MathLive did not draw on ${what}`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+  };
+  await field('an equation', () => page.locator('.b-eq-view').first().click());
+  await field('inline math', () => page.locator('.m-inline').first().click());
   console.log(problems.length ? `problems:\n  ${problems.join('\n  ')}` : 'problems: none');
 } finally {
   await browser.close();

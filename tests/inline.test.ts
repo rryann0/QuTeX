@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Inline } from '../src/latex/model.ts';
-import { parseInline, writeInline } from '../src/latex/inline.ts';
+import { parseInline, parseTitleField, writeInline } from '../src/latex/inline.ts';
 import { readDocument } from '../src/latex/read.ts';
 import { blockLatex, writeDocument } from '../src/latex/write.ts';
 
@@ -32,7 +32,7 @@ describe('reading inline markup', () => {
     expect(parseInline('50\\% \\& \\_ \\# \\$ \\{\\}')).toEqual([text('50% & _ # $ {}')]);
     expect(parseInline('\\textasciitilde{} \\textasciicircum{} \\textbackslash{}')).toEqual([text('~ ^ \\')]);
     expect(parseInline('\\textless{} \\textgreater{} \\textbar{}')).toEqual([text('< > |')]);
-    expect(parseInline("3--5, a---b, ``q'' it's")).toEqual([text("3–5, a—b, “q” it's")]);
+    expect(parseInline("3--5, a---b, ``q'' it's `x'")).toEqual([text('3–5, a—b, “q” it’s ‘x’')]);
     expect(parseInline('-{}-')).toEqual([text('--')]);
   });
 
@@ -59,8 +59,42 @@ describe('reading inline markup', () => {
     ['a bare special character', 'a & b'],
     ['a blank line', 'a\n\nb'],
     ['a comment inside math', '$x % y\n$'],
+    ['a style inside the same style', '\\emph{a \\emph{b}}'],
+    ['typewriter type outside a title', '\\texttt{x}'],
   ])('refuses %s', (_name, src) => {
     expect(parseInline(src)).toBeNull();
+  });
+});
+
+describe('reading a title field', () => {
+  it('reads typewriter type, line breaks and \\thanks, and leaves out \\vspace', () => {
+    expect(parseTitleField('\\vspace{-1em}\\textbf{A title}')).toEqual([text('A title', 'bold')]);
+    expect(parseTitleField('A. Author\\thanks{School; \\texttt{a@b.c}}')).toEqual([text('A. Author'), { type: 'thanks' }]);
+    expect(parseTitleField('One \\\\[2pt] \\texttt{two}')).toEqual([
+      text('One '),
+      { type: 'break' },
+      { type: 'text', text: 'two', marks: ['typewriter'] },
+    ]);
+  });
+
+  it('reads sizes, to the end of their group', () => {
+    const sized = (t: string, ...marks: string[]) => ({ type: 'text', text: t, marks });
+    expect(parseTitleField('\\vspace{-1ex}\\small Spring 2026')).toEqual([sized('Spring 2026', 'small')]);
+    expect(parseTitleField('A {\\large B} C')).toEqual([sized('A '), sized('B', 'large'), sized(' C')]);
+    expect(parseTitleField('\\Large A \\normalsize B')).toEqual([sized('A ', 'Large'), sized('B')]);
+    expect(parseTitleField('\\small\\textbf{x} y')).toEqual([sized('x', 'small', 'bold'), sized(' y', 'small')]);
+    expect(parseTitleField('\\small $x$')).toEqual([{ type: 'math', latex: 'x', delim: 'dollar', marks: ['small'] }]);
+  });
+
+  it('refuses anything else', () => {
+    expect(parseTitleField('A \\and B')).toBeNull();
+    expect(parseTitleField('{\\bfseries A}')).toBeNull();
+    expect(parseTitleField('{A')).toBeNull();
+  });
+
+  it('reads sizes and braces only in title fields', () => {
+    expect(parseInline('\\small A')).toBeNull();
+    expect(parseInline('{A}')).toBeNull();
   });
 });
 
@@ -76,13 +110,14 @@ describe('writing inline markup', () => {
   });
 
   it('writes dashes, quotes and no-break spaces as LaTeX', () => {
-    expect(writeInline([text('3–5 a—b “q” Figure\u00a0')])).toBe("3--5 a---b ``q'' Figure~");
+    expect(writeInline([text('3–5 a—b “q” ‘s’ it’s Figure\u00a0')])).toBe("3--5 a---b ``q'' `s' it's Figure~");
   });
 
   it('keeps characters apart that TeX would join', () => {
     expect(writeInline([text('--')])).toBe('-{}-');
     expect(writeInline([text('-–')])).toBe('-{}--');
-    expect(writeInline([text("'”")])).toBe("'{}''");
+    expect(writeInline([text('’”')])).toBe("'{}''");
+    expect(writeInline([text('’’')])).toBe("'{}'");
   });
 
   it('nests styles the way they were read', () => {
@@ -92,7 +127,7 @@ describe('writing inline markup', () => {
 
   it('reads back what it writes', () => {
     const nodes: Inline[] = [
-      text('All of \\ { } % & # _ $ ~ ^ < > | and – — “ ” and\u00a0'),
+      text('All of \\ { } % & # _ $ ~ ^ < > | and – — “ ” ‘ ’ and\u00a0'),
       { type: 'math', latex: '\\frac{1}{2}', delim: 'dollar', marks: ['italic'] },
       text(' -- '),
       { type: 'ref', command: 'eqref', key: 'eq:x', marks: [] },

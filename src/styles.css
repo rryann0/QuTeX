@@ -1,6 +1,6 @@
 /* From the approved Phase 2 mockups (mockups/src/styles.css): the interface
-   tokens, the page and the blocks. The paper text uses KaTeX's Computer
-   Modern-style font, so text and math match each other and the PDF. */
+   tokens, the window, the page and the blocks. The paper text uses KaTeX's
+   Computer Modern-style font, so text and math match each other and the PDF. */
 :root {
   --ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, monospace;
@@ -12,6 +12,7 @@
   --line-strong: #d4d4d8;
   --text: #18181b;
   --muted: #71717a;
+  --faint: #a1a1aa;
   --accent: #2563eb;
   --accent-soft: #eaf0fe;
   --ok: #15803d;
@@ -46,9 +47,10 @@ select {
 }
 .spacer {
   flex: 1;
+  align-self: stretch;
 }
 
-/* The window: the page on a gray background, scrolling (layout A, Page). */
+/* ---- Window ------------------------------------------------------------ */
 html,
 body,
 #root {
@@ -59,8 +61,168 @@ body,
   display: flex;
   flex-direction: column;
 }
+.main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
 
-/* Editor area */
+/* Title bar with the toolbar in it (macOS "unified" style). macOS draws the
+   window's three buttons in the space on the left. */
+.titlebar {
+  height: 52px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 0 0;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.lights-space {
+  width: 82px;
+  align-self: stretch;
+  flex: none;
+}
+.docname {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  padding: 0 10px 0 4px;
+  white-space: nowrap;
+}
+.tag {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 0 6px;
+  line-height: 17px;
+}
+.tb-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px;
+  border-left: 1px solid var(--line-strong);
+}
+.icon-btn,
+.text-btn {
+  height: 28px;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: default;
+  white-space: nowrap;
+}
+.icon-btn {
+  width: 28px;
+  justify-content: center;
+}
+.text-btn {
+  padding: 0 9px;
+}
+.icon-btn:hover,
+.text-btn:hover,
+.icon-btn[aria-pressed='true'] {
+  background: var(--hover);
+}
+.text-btn:disabled,
+.icon-btn:disabled {
+  color: var(--faint);
+  background: transparent;
+}
+
+/* The style menu: the system's own menu, drawn like the mockup's button. */
+.style-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-right: 4px;
+}
+.style-menu select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 28px;
+  min-width: 124px;
+  padding: 0 30px 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  cursor: default;
+}
+.style-menu select:disabled {
+  color: var(--muted);
+}
+.style-menu svg {
+  position: absolute;
+  right: 9px;
+  pointer-events: none;
+}
+
+/* Sidebar */
+.sidebar {
+  width: 240px;
+  flex: none;
+  background: var(--chrome);
+  border-right: 1px solid var(--line);
+  padding: 12px 8px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.side-h {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 0 12px 6px;
+}
+.sidebar ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.outline button {
+  width: 100%;
+  display: flex;
+  gap: 8px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: default;
+}
+.outline button:hover {
+  background: var(--hover);
+}
+.outline button.active {
+  background: var(--hover);
+  font-weight: 600;
+}
+.outline .num {
+  min-width: 10px;
+}
+.outline .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The outline fills the sidebar's width, so its focus ring is drawn inside. */
+.outline button:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ---- The page ------------------------------------------------------------ */
 .editor-scroll {
   flex: none;
   overflow: auto;
@@ -69,15 +231,11 @@ body,
 .editor-scroll.fill {
   flex: 1;
 }
-/* The document area fills the window, so its focus ring is drawn inside it. */
-.editor-scroll:focus-visible {
-  outline-offset: -2px;
-  border-radius: 0;
-}
 .page-bg {
   background: var(--pdf-bg);
 }
 .sheet {
+  position: relative;
   width: 816px;
   margin: 28px auto 40px;
   background: var(--bg);
@@ -85,25 +243,67 @@ body,
   padding: 88px 104px 120px;
 }
 
-/* Blocks: paper look */
+/* ---- Blocks: paper look ------------------------------------------------------ */
 .blocks {
   font-family: var(--paper);
   font-size: 17px;
   line-height: 1.5;
 }
+.ProseMirror {
+  outline: none;
+  caret-color: var(--text);
+}
+/* The selected block's outline shows where the keyboard is. */
+.ProseMirror:focus-visible {
+  outline: none;
+}
 .block {
   position: relative;
   border-radius: 4px;
 }
-.block.gap-paragraph {
+.ProseMirror > .block[data-before='paragraph'] {
   margin-top: 16px;
 }
-.block.gap-join {
+.ProseMirror > .block[data-before='join'] {
   margin-top: 2px;
 }
-.block:first-child {
+.ProseMirror > .block:first-child {
   margin-top: 0;
 }
+.ProseMirror .ProseMirror-selectednode {
+  outline: none;
+}
+/* The selected block: a thin blue outline and its kind in the left margin. */
+.ProseMirror > .block.selected {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 8px;
+}
+/* A block that joins its neighbour (an equation inside a paragraph) moves
+   apart from it while selected, so the outline doesn't cross the text. */
+.ProseMirror > .block.selected[data-before='join'],
+.ProseMirror > .block.selected + .block[data-before='join'] {
+  margin-top: 14px;
+}
+.ProseMirror > .block.selected::after {
+  content: attr(data-kind);
+  position: absolute;
+  right: calc(100% + 18px);
+  top: 2px;
+  font: 500 11px/1.4 var(--ui);
+  font-style: normal;
+  font-weight: 500;
+  color: var(--accent);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ProseMirror p.is-empty[data-placeholder]::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--faint);
+  pointer-events: none;
+}
+
 .b-title {
   text-align: center;
   padding: 8px 0 6px;
@@ -116,6 +316,50 @@ body,
   margin-top: 12px;
   font-size: 18px;
 }
+.b-title .d {
+  margin-top: 8px;
+  font-size: 17px;
+}
+.b-title sup {
+  font-size: 0.6em;
+  line-height: 0;
+}
+.b-title .codebox {
+  text-align: left;
+  font-size: 13px;
+}
+.tt {
+  font-family: 'KaTeX_Typewriter', var(--mono);
+}
+/* LaTeX's sizes in an 11pt document (\small is 10pt of 10.95pt), on the
+   page's 17px text. */
+.b-title .size-tiny {
+  font-size: 9.3px;
+}
+.b-title .size-scriptsize {
+  font-size: 12.4px;
+}
+.b-title .size-footnotesize {
+  font-size: 14px;
+}
+.b-title .size-small {
+  font-size: 15.5px;
+}
+.b-title .size-large {
+  font-size: 18.6px;
+}
+.b-title .size-Large {
+  font-size: 22.4px;
+}
+.b-title .size-LARGE {
+  font-size: 26.8px;
+}
+.b-title .size-huge {
+  font-size: 32.2px;
+}
+.b-title .size-Huge {
+  font-size: 38.6px;
+}
 .b-abstract {
   margin: 0 40px;
   font-size: 15.5px;
@@ -124,6 +368,8 @@ body,
   text-align: center;
   font-weight: 700;
   margin-bottom: 4px;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .b-abstract p {
   margin: 0;
@@ -134,13 +380,16 @@ body,
   margin: 18px 0 0;
   line-height: 1.3;
 }
-.b-h1 .num {
+/* Section numbers, from the numbering decoration. */
+.b-h1[data-num]::before {
+  content: attr(data-num);
   display: inline-block;
   min-width: 30px;
 }
 /* LaTeX puts 1em between a subsection's number and its title. */
-.b-h2 .num,
-.b-h3 .num {
+.b-h2[data-num]::before,
+.b-h3[data-num]::before {
+  content: attr(data-num);
   margin-right: 1em;
 }
 /* \subsection and \subsubsection: LaTeX's \large and \normalsize, bold. */
@@ -159,6 +408,17 @@ body,
 .b-p {
   margin: 0;
 }
+/* \paragraph's run-in title: bold, then 1em before the text. */
+.runin {
+  font-weight: 700;
+  margin-right: 1em;
+}
+/* \ref, \eqref, \cite: what LaTeX prints, from the numbering decoration. */
+.ref::after {
+  content: attr(data-num);
+}
+
+/* Equations */
 .b-eq {
   display: flex;
   align-items: center;
@@ -172,6 +432,108 @@ body,
 .b-eq .eqn {
   padding-left: 12px;
 }
+.b-eq-view:not(.editing) {
+  cursor: default;
+}
+.b-eq.typing {
+  min-height: 52px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 4px 4px 4px 0;
+}
+.b-eq.typing .field {
+  flex: 1;
+  min-width: 0;
+}
+.b-eq.typing.as-latex {
+  border: 0;
+  padding: 0;
+}
+.b-eq.typing.as-latex .field {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--code-bg);
+  overflow: hidden;
+}
+.eq-preview {
+  margin-top: 4px;
+}
+.b-eq .not-drawn {
+  flex: 1;
+  margin: 0.35em 0;
+  font: 12px/1.4 var(--ui);
+  color: var(--muted);
+}
+.b-eq .not-drawn .tex-source {
+  display: block;
+  margin-bottom: 4px;
+  padding: 6px 10px;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+
+/* MathLive's field, drawn with the KaTeX fonts at KaTeX's size. */
+math-field.mf {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  --caret-color: var(--accent);
+  --selection-background-color: var(--accent-soft);
+  --contains-highlight-background-color: transparent;
+  --primary: var(--accent);
+}
+math-field.mf:focus-within,
+math-field.mf:focus-visible {
+  outline: none;
+}
+math-field.mf::part(virtual-keyboard-toggle),
+math-field.mf::part(menu-toggle) {
+  display: none;
+}
+math-field.mf-display {
+  display: block;
+  width: 100%;
+  font-size: 20.5px;
+  padding: 8px 0;
+  text-align: center;
+}
+math-field.mf-display::part(content) {
+  justify-content: center;
+}
+/* No room of its own around inline math (MathLive keeps 39px for its
+   keyboard button), so the line keeps its height. */
+math-field.mf-inline::part(container) {
+  min-height: 0;
+  padding: 0;
+}
+math-field.mf-inline::part(content) {
+  padding: 0;
+}
+math-field.mf-inline {
+  display: inline-block;
+  vertical-align: baseline;
+  line-height: 1;
+  font-size: 1.21em;
+  min-width: 1.2em;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  vertical-align: -0.2em;
+}
+.m-inline.picked {
+  background: var(--accent-soft);
+  border-radius: 3px;
+}
+.tex-input {
+  font-family: var(--mono);
+  font-size: 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 0 4px;
+  background: var(--code-bg);
+}
+
+/* Raw LaTeX and the other code boxes */
 .b-raw .codebox {
   font-size: 13px;
 }
@@ -194,6 +556,7 @@ body,
 }
 .codebox .cm-content {
   padding: 8px 0;
+  caret-color: var(--text);
 }
 .codebox .cm-line {
   padding: 0 12px;
@@ -201,48 +564,156 @@ body,
 .codebox .cm-gutters {
   background: var(--code-bg);
   border-right: 1px solid var(--line);
-  color: #a1a1aa;
+  color: var(--faint);
 }
-/* List block */
+
+/* Lists: the markers LaTeX prints, by depth, as in itemize and enumerate. */
 .b-list {
   list-style: none;
   margin: 0;
   padding: 0 0 0 28px;
 }
 .b-list li {
-  display: flex;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  column-gap: 10px;
   margin: 2px 0;
 }
-.b-list .mk {
-  flex: none;
-  min-width: 26px;
+.b-list li::before {
+  grid-column: 1;
+  grid-row: 1;
   text-align: right;
+  user-select: none;
+  -webkit-user-select: none;
 }
-.b-title .d {
-  margin-top: 8px;
-  font-size: 17px;
+.b-list li > * {
+  grid-column: 2;
+}
+ul.b-list > li::before {
+  content: '•';
+}
+ul.b-list ul.b-list > li::before {
+  content: '–';
+  font-weight: 700;
+}
+ul.b-list ul.b-list ul.b-list > li::before {
+  content: '∗';
+  font-weight: 400;
+}
+ul.b-list ul.b-list ul.b-list ul.b-list > li::before {
+  content: '·';
+}
+ol.b-list {
+  counter-reset: item;
+}
+ol.b-list > li {
+  counter-increment: item;
+}
+ol.b-list > li::before {
+  content: counter(item) '.';
+}
+ol.b-list ol.b-list > li::before {
+  content: '(' counter(item, lower-alpha) ')';
+}
+ol.b-list ol.b-list ol.b-list > li::before {
+  content: counter(item, lower-roman) '.';
+}
+ol.b-list ol.b-list ol.b-list ol.b-list > li::before {
+  content: counter(item, upper-alpha) '.';
+}
+ol.b-list[data-style='lettered'] > li::before {
+  content: '(' counter(item, lower-alpha) ')' !important;
+}
+/* Room at the top of the selected list for its toolbar. */
+.ProseMirror > .b-list.selected {
+  padding-top: 48px;
 }
 
+/* The toolbar on a selected block (list, equation). */
+.block-toolbar {
+  width: fit-content;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  font: 13px/1.4 var(--ui);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.block-toolbar.floating {
+  position: absolute;
+  z-index: 5;
+  margin: 0;
+}
+.block-toolbar button {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: default;
+}
+.block-toolbar button:hover {
+  background: var(--hover);
+}
+.block-toolbar button.on {
+  background: var(--hover);
+  font-weight: 600;
+}
+.block-toolbar button:disabled {
+  color: var(--faint);
+}
+.block-toolbar .sep {
+  width: 1px;
+  height: 18px;
+  background: var(--line-strong);
+  margin: 0 3px;
+}
 
-/* Math KaTeX can't draw, and references: shown as their LaTeX. */
+/* The / menu */
+.popover {
+  position: absolute;
+  z-index: 10;
+  min-width: 210px;
+  padding: 4px;
+  font: 13px/1.4 var(--ui);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.1);
+}
+.pop-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: default;
+}
+.pop-item.on {
+  background: var(--hover);
+}
+.pop-icon {
+  display: inline-flex;
+  color: var(--muted);
+}
+.pop-empty {
+  padding: 5px 10px;
+  color: var(--muted);
+}
+
+/* Math KaTeX can't draw: shown as its LaTeX. */
 .tex-source {
   font-family: var(--mono);
   font-size: 13px;
   background: var(--code-bg);
   border-radius: 3px;
   padding: 0 3px;
-}
-.b-eq .not-drawn {
-  flex: 1;
-  margin: 0.35em 0;
-  font: 12px/1.4 var(--ui);
-  color: var(--muted);
-}
-.b-eq .not-drawn .tex-source {
-  display: block;
-  margin-bottom: 4px;
-  padding: 6px 10px;
-  white-space: pre-wrap;
-  color: var(--text);
 }

@@ -1,0 +1,299 @@
+// The editor's behaviour beyond the schema: block ids, numbers, the selected
+// block, what typing a few characters does, and moving into blocks with the
+// arrow keys.
+
+import { Extension } from '@tiptap/core';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from '@tiptap/pm/state';
+import type { EditorState, Transaction } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import type { EditorView } from '@tiptap/pm/view';
+import { newId } from '../latex/model.ts';
+import type { Block } from '../latex/model.ts';
+import { numbering } from '../latex/numbering.ts';
+import type { Numbers } from '../latex/numbering.ts';
+
+// ---- Shared between the plugins and the block views ---------------------------
+
+// What a block view (equation, raw LaTeX, inline math) does when the
+// keyboard moves into it.
+export interface ViewHandle {
+  enter(from: 'start' | 'end'): void;
+}
+
+export interface QutexStorage {
+  handles: WeakMap<Element, ViewHandle>; // by the view's DOM element
+  openOnMount: Set<string>; // ids of new blocks whose editor opens at once
+  openInlineAt: number | null; // position of a new inline math node
+  slashKeys: ((e: KeyboardEvent) => boolean) | null; // the / menu, when open
+}
+
+export const storageOf = (editorStorage: unknown): QutexStorage =>
+  (editorStorage as { qutex: QutexStorage }).qutex;
+
+// Inline math at `pos` has opened: the next one typed with `$` is another.
+export function opened(storage: QutexStorage, pos: number | undefined) {
+  if (storage.openInlineAt === pos) storage.openInlineAt = null;
+}
+
+// Moves the keyboard into the block view at `pos`, if it has one.
+export function enterNode(view: EditorView, pos: number, from: 'start' | 'end', storage: QutexStorage): boolean {
+  const dom = view.nodeDOM(pos);
+  const handle = dom instanceof Element ? storage.handles.get(dom) : undefined;
+  if (!handle) return false;
+  handle.enter(from);
+  return true;
+}
+
+// Puts the cursor next to the block at `pos` (`dir` 1: the block below, -1:
+// the block above), moving into a raw LaTeX block if that is what is there.
+export function leaveNode(view: EditorView, pos: number, dir: 1 | -1, storage: QutexStorage) {
+  const { state } = view;
+  const node = state.doc.nodeAt(pos);
+  if (!node) return;
+  const edge = dir > 0 ? pos + node.nodeSize : pos;
+  const $edge = state.doc.resolve(edge);
+  const next = dir > 0 ? $edge.nodeAfter : $edge.nodeBefore;
+  if (next?.type.name === 'raw' && $edge.depth === 0) {
+    if (enterNode(view, dir > 0 ? edge : edge - next.nodeSize, dir > 0 ? 'start' : 'end', storage)) return;
+  }
+  const sel = Selection.findFrom($edge, dir) ?? NodeSelection.create(state.doc, pos);
+  view.dispatch(state.tr.setSelection(sel).scrollIntoView());
+  view.focus();
+}
+
+// ---- Block ids ------------------------------------------------------------
+
+// Every top-level block has an id of its own. A block made by splitting
+// another (Enter in the middle of a paragraph) or pasted gets a new one.
+const uniqueIds = new Plugin({
+  key: new PluginKey('uniqueIds'),
+  appendTransaction(trs, _old, state) {
+    if (!trs.some((t) => t.docChanged)) return null;
+    const seen = new Set<string>();
+    let tr: Transaction | null = null;
+    state.doc.forEach((node, pos) => {
+      const id = node.attrs.id as string | null | undefined;
+      if (id === undefined) return;
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        return;
+      }
+      const fresh = newId();
+      seen.add(fresh);
+      tr ??= state.tr;
+      tr.setNodeMarkup(pos, undefined, { ...node.attrs, id: fresh, ...(id ? { before: 'paragraph' } : {}) });
+    });
+    return tr;
+  },
+});
+
+// ---- Numbers ----------------------------------------------------------------
+
+export const numbersKey = new PluginKey<{ numbers: Numbers; decos: DecorationSet }>('numbers');
+
+// The numbers LaTeX will give, from the blocks that take part in numbering.
+function computeNumbers(doc: PMNode): { numbers: Numbers; decos: DecorationSet } {
+  const blocks: Block[] = [];
+  const key = (node: PMNode, pos: number): string => node.attrs.id ?? `at${pos}`;
+  doc.forEach((node, pos) => {
+    const a = node.attrs;
+    const id = key(node, pos);
+    const label = typeof a.label === 'string' ? a.label : undefined;
+    if (node.type.name === 'heading')
+      blocks.push({ id, before: 'paragraph', kind: 'heading', level: a.level, numbered: a.numbered, content: [], label });
+    else if (node.type.name === 'equation')
+      blocks.push({ id, before: 'paragraph', kind: 'equation', env: a.env, numbered: a.numbered, latex: a.latex, label });
+    else if (node.type.name === 'raw') blocks.push({ id, before: 'paragraph', kind: 'raw', latex: a.latex });
+  });
+  const numbers = numbering(blocks);
+  const decos: Decoration[] = [];
+  doc.forEach((node, pos) => {
+    const id = key(node, pos);
+    if (node.type.name === 'heading') {
+      const n = numbers.heading.get(id);
+      if (n) decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': n }));
+    } else if (node.type.name === 'equation') {
+      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { nums: numbers.equation.get(id) ?? [] }));
+    }
+  });
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'ref') return;
+    const { command, key: label } = node.attrs;
+    // What LaTeX prints: the number, ?? for an unknown label, a cite's key.
+    const n = numbers.labels.get(label) ?? '??';
+    const shown = command === 'cite' ? `[${label}]` : command === 'eqref' ? `(${n})` : n;
+    decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': shown }));
+  });
+  return { numbers, decos: DecorationSet.create(doc, decos) };
+}
+
+const numbersPlugin = new Plugin({
+  key: numbersKey,
+  state: {
+    init: (_, state) => computeNumbers(state.doc),
+    apply: (tr, value) => (tr.docChanged ? computeNumbers(tr.doc) : value),
+  },
+  props: { decorations: (state) => numbersKey.getState(state)!.decos },
+});
+
+// ---- The selected block -------------------------------------------------------
+
+// The block holding the cursor gets a thin blue outline and its kind in the
+// left margin (docs/SPEC.md). A block view with its own editor (raw LaTeX,
+// equation) says so when it takes the keyboard: `focusId`. Nothing is
+// outlined before the document is first clicked or tabbed into.
+interface Current {
+  active: boolean;
+  focusId: string | null;
+}
+export const currentKey = new PluginKey<Current>('current');
+
+// Focus can arrive in the middle of another change (a command that focuses
+// the editor), so the outline moves once that change is done.
+export function setFocusBlock(view: EditorView, focusId: string | null) {
+  queueMicrotask(() => {
+    if (view.isDestroyed) return;
+    const cur = currentKey.getState(view.state)!;
+    if (cur.active && cur.focusId === focusId) return;
+    view.dispatch(view.state.tr.setMeta(currentKey, { active: true, focusId }).setMeta('addToHistory', false));
+  });
+}
+
+// The position of the top-level block holding the selection.
+export function currentTopPos(state: EditorState): number | null {
+  const cur = currentKey.getState(state);
+  if (cur?.focusId) {
+    let found: number | null = null;
+    state.doc.forEach((node, pos) => {
+      if (node.attrs.id === cur.focusId) found = pos;
+    });
+    if (found !== null) return found;
+  }
+  const sel = state.selection;
+  if (sel instanceof NodeSelection && sel.$from.depth === 0) return sel.from;
+  if (sel.$from.depth >= 1 && sel.$from.sameParent(sel.$to)) return sel.$from.before(1);
+  if (sel.$from.depth >= 1) return sel.$from.before(1);
+  return null;
+}
+
+const currentPlugin = new Plugin<Current>({
+  key: currentKey,
+  state: {
+    init: () => ({ active: false, focusId: null }),
+    apply: (tr, value) => {
+      const meta = tr.getMeta(currentKey) as Current | undefined;
+      if (meta) return meta;
+      // Moving the selection in the document hands the keyboard back to it.
+      if (tr.selectionSet && value.focusId && !tr.getMeta('fromView')) return { ...value, focusId: null };
+      return value;
+    },
+  },
+  props: {
+    decorations(state) {
+      if (!currentKey.getState(state)!.active) return null;
+      const pos = currentTopPos(state);
+      if (pos === null) return null;
+      const node = state.doc.nodeAt(pos)!;
+      return DecorationSet.create(state.doc, [Decoration.node(pos, pos + node.nodeSize, { class: 'selected' }, { current: true })]);
+    },
+    handleDOMEvents: {
+      focus(view) {
+        setFocusBlock(view, null);
+        return false;
+      },
+    },
+  },
+});
+
+// ---- Typing -----------------------------------------------------------------
+
+const BLOCK_ATOMS = new Set(['title', 'equation', 'raw']);
+const OPENS_QUOTE = /[\s([{\u00a0\u201c\u2018\u2014\u2013/]/; // space, brackets, opening quotes, dashes
+
+// `$` starts inline math; quotes become LaTeX's curly quotes; -- and ---
+// become dashes, as they print in LaTeX.
+function textInputPlugin(storage: () => QutexStorage) {
+  return new Plugin({
+    key: new PluginKey('textInput'),
+    props: {
+      handleTextInput(view, from, to, text) {
+        const { state } = view;
+        const sel = state.selection;
+        // Typing doesn't replace a selected equation, raw LaTeX or title block.
+        if (sel instanceof NodeSelection && BLOCK_ATOMS.has(sel.node.type.name)) return true;
+        const $from = state.doc.resolve(from);
+        if (!$from.parent.isTextblock) return false;
+        const before = from > $from.start() ? state.doc.textBetween(from - 1, from, '\0', '\0') : '';
+        const marks = state.storedMarks ?? $from.marks();
+        if (text === '$') {
+          const math = state.schema.nodes.math.create({ latex: '', delim: 'dollar' }, null, marks.filter((m) => m.type.name !== 'runIn'));
+          storage().openInlineAt = from;
+          view.dispatch(state.tr.replaceWith(from, to, math));
+          return true;
+        }
+        let out: string | null = null;
+        let start = from;
+        if (text === '"') out = before === '' || OPENS_QUOTE.test(before) ? '“' : '”';
+        else if (text === "'") out = before === '' || OPENS_QUOTE.test(before) ? '‘' : '’';
+        else if (text === '-' && before === '-') [out, start] = ['–', from - 1];
+        else if (text === '-' && before === '–') [out, start] = ['—', from - 1];
+        if (out === null) return false;
+        view.dispatch(state.tr.insertText(out, start, to));
+        return true;
+      },
+    },
+  });
+}
+
+// ---- Keys -------------------------------------------------------------------
+
+// Enter on a selected equation or raw LaTeX block opens it; the arrow keys
+// at the edge of a block move into a raw LaTeX block next to it; the / menu
+// takes the keys it needs while open.
+function keysPlugin(storage: () => QutexStorage) {
+  return new Plugin({
+    key: new PluginKey('blockKeys'),
+    props: {
+      handleKeyDown(view, event) {
+        const s = storage();
+        if (s.slashKeys?.(event)) return true;
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
+        const { state } = view;
+        const sel = state.selection;
+        if (event.key === 'Enter' && sel instanceof NodeSelection && ['equation', 'raw', 'math'].includes(sel.node.type.name)) {
+          event.preventDefault();
+          return enterNode(view, sel.from, 'start', s);
+        }
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return false;
+        const dir = event.key === 'ArrowDown' ? 1 : -1;
+        let edge: number | null = null;
+        if (sel instanceof NodeSelection && sel.$from.depth === 0) edge = dir > 0 ? sel.to : sel.from;
+        else if (sel.empty && sel.$head.depth >= 1 && sel.$head.parent.isTextblock && view.endOfTextblock(dir > 0 ? 'down' : 'up')) {
+          const $h = sel.$head;
+          const topStart = $h.before(1);
+          const topEnd = $h.after(1);
+          const next = Selection.findFrom(state.doc.resolve(dir > 0 ? $h.after() : $h.before()), dir, true);
+          if (!next || next.from < topStart || next.to > topEnd) edge = dir > 0 ? topEnd : topStart;
+        }
+        if (edge === null) return false;
+        const $edge = state.doc.resolve(edge);
+        const target = dir > 0 ? $edge.nodeAfter : $edge.nodeBefore;
+        if (target?.type.name !== 'raw') return false;
+        event.preventDefault();
+        return enterNode(view, dir > 0 ? edge : edge - target.nodeSize, dir > 0 ? 'start' : 'end', s);
+      },
+    },
+  });
+}
+
+export const QutexPlugins = Extension.create<object, QutexStorage>({
+  name: 'qutex',
+  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, slashKeys: null }),
+  addProseMirrorPlugins() {
+    const storage = () => this.storage;
+    return [uniqueIds, numbersPlugin, currentPlugin, textInputPlugin(storage), keysPlugin(storage)];
+  },
+});
+
+export { TextSelection };

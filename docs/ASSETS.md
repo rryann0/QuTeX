@@ -7,7 +7,7 @@ Every graphic in the app, the docs or the README gets one row here, including pl
 
 | id | where it's used | what it is (size, format) | source | status | path | license and credit |
 | --- | --- | --- | --- | --- | --- | --- |
-| lucide-icons | Toolbar, sidebar and block buttons (Phase 2 mockups; the app from v0.1) | Lucide icons through `lucide-react` 1.88.0, SVG components | licensed | placed | `mockups/` (npm package) | ISC, Lucide Icons and Contributors; the icons derived from Feather are MIT, Cole Bemis. Credit in the README when it is written |
+| lucide-icons | Toolbar, sidebar and block buttons (Phase 2 mockups; the app from v0.1 step 2) | Lucide icons through `lucide-react` 1.88.0, SVG components | licensed | placed | `mockups/` and the app (npm package) | ISC, Lucide Icons and Contributors; the icons derived from Feather are MIT, Cole Bemis. Credit in the README when it is written |
 | katex-fonts | Paper text and math in the editor | KaTeX's fonts (KaTeX_Main and others), WOFF2, from KaTeX 0.19.1 | licensed | placed | `mockups/` and the app (npm package) | MIT, Khan Academy and other contributors. Credit in the README when it is written |
 | sample-circuit | The circuit block in the mockups | The sample's 2-qubit Grover circuit, quantikz compiled by pdfLaTeX (TeX Live 2026) as a `standalone` PDF | from code or data | placed | `mockups/public/sample/circuit-grover-2q.pdf` | Our output. quantikz 1.0.1 is CC BY 4.0, Alastair Kay |
 | sample-pdf | The PDF pane in the mockups | The sample page compiled by pdfLaTeX, 2 pages | from code or data | placed | `mockups/public/sample/grover-sample.pdf` | Our output |

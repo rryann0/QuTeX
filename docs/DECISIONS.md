@@ -49,3 +49,6 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-05: The wordmark is round 1's option A: Qu followed by the \TeX logo, in Latin Modern Roman, typeset by TeX.
 - 2026-12-05: This session's changes (his picks, the rename, the logo and icon) are committed on `v0.1-step-1`.
 - 2026-12-05: On macOS 15 and earlier the full-bleed app icon shows as a square. Leave it until someone on an older macOS tries the app; then try Apple's newer icon format with the rounded `.icns` kept for older systems.
+- 2026-12-05: Size commands in the title block's fields (`\tiny` to `\Huge`, `\normalsize`) draw at their size instead of making the field a code box. Built in step 2.
+- 2026-12-05: The Italic button and ⌘I write `\emph{}`; a `\textit{}` already in a file is kept.
+- 2026-12-05: v0.1 step 2 is committed on the branch `v0.1-step-2`, made from `v0.1-step-1`.

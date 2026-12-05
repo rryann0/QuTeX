@@ -191,6 +191,26 @@ describe('what the sample files read as', () => {
     ]);
   });
 
+  it('run-in titles', () => {
+    expect(kinds('run-in.tex')).toEqual([
+      'paragraph',
+      'paragraph',
+      'paragraph',
+      '+paragraph', // \\paragraph right after a line of text
+      'raw', // a footnote in the text
+      'raw', // a short title in brackets
+      'raw', // starred
+      'paragraph',
+      'paragraph', // a title and no text
+    ]);
+    const doc = readDocument(load('run-in.tex'));
+    const runIns = doc.blocks.map((b) => (b.kind === 'paragraph' && b.runIn ? b.runIn.map((n) => n.type === 'text' && n.text).join('') : null));
+    expect(runIns).toEqual(['Setup.', 'Cost.', null, 'Joined.', null, null, null, 'Styled title.', 'Only a title.']);
+    const first = doc.blocks[0];
+    if (first.kind !== 'paragraph') throw new Error();
+    expect(blockLatex({ ...first, source: undefined })).toBe('\\paragraph{Setup.} We are given $N$ items, one of which is marked.');
+  });
+
   it('marked circuits and histograms, one raw block each', () => {
     expect(kinds('markers.tex')).toEqual(['heading', 'raw', 'paragraph', '+raw']);
   });

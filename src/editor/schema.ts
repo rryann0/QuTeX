@@ -1,0 +1,273 @@
+// The editor's document schema: one Tiptap node per block of docs/SPEC.md
+// ("Blocks"), plus the inline nodes and styles a paragraph may hold. This
+// file has no views, so the tests can build the schema without a browser;
+// extensions.ts adds the views and the keyboard for the app.
+//
+// Every top-level block carries `id` (to find the block it was read as, and
+// so its exact source) and `before` (how it joins the block above).
+
+import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
+
+export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'abstract', 'equation', 'list', 'raw'] as const;
+
+// What the left margin says next to the selected block.
+export function kindLabel(type: string, attrs: Record<string, unknown>): string {
+  switch (type) {
+    case 'heading':
+      return `Heading ${attrs.level as number}`;
+    case 'raw':
+      return 'Raw LaTeX';
+    default:
+      return type[0].toUpperCase() + type.slice(1);
+  }
+}
+
+const data = (name: string) => (el: HTMLElement) => el.getAttribute(`data-${name}`);
+
+const BlockAttributes = Extension.create({
+  name: 'blockAttributes',
+  addGlobalAttributes() {
+    return [
+      {
+        types: [...BLOCK_TYPES],
+        attributes: {
+          id: {
+            default: null,
+            keepOnSplit: false,
+            parseHTML: data('id'),
+            renderHTML: (a) => (a.id ? { 'data-id': a.id } : {}),
+          },
+          before: {
+            default: 'paragraph',
+            keepOnSplit: false,
+            parseHTML: (el) => (el.getAttribute('data-before') === 'join' ? 'join' : 'paragraph'),
+            renderHTML: (a) => ({ 'data-before': a.before }),
+          },
+        },
+      },
+    ];
+  },
+});
+
+const Doc = Node.create({ name: 'doc', topNode: true, content: 'block+' });
+const Text = Node.create({ name: 'text', group: 'inline' });
+
+// A paragraph comes first, so it is the block Enter makes.
+const Paragraph = Node.create({
+  name: 'paragraph',
+  group: 'block',
+  content: 'inline*',
+  priority: 1000,
+  parseHTML: () => [{ tag: 'p' }],
+  renderHTML: ({ HTMLAttributes }) => ['p', mergeAttributes({ class: 'block b-p', 'data-kind': 'Paragraph' }, HTMLAttributes), 0],
+});
+
+const Heading = Node.create({
+  name: 'heading',
+  group: 'block',
+  content: 'inline*',
+  defining: true,
+  addAttributes: () => ({
+    level: { default: 1, parseHTML: (el) => headingLevel(el), renderHTML: () => ({}) },
+    numbered: {
+      default: true,
+      parseHTML: (el) => el.getAttribute('data-numbered') !== 'false',
+      renderHTML: (a) => ({ 'data-numbered': String(a.numbered) }),
+    },
+    label: { default: null, parseHTML: data('label'), renderHTML: (a) => (a.label != null ? { 'data-label': a.label } : {}) },
+  }),
+  parseHTML: () => ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((tag) => ({ tag })),
+  renderHTML: ({ node, HTMLAttributes }) => {
+    const level = node.attrs.level as 1 | 2 | 3;
+    return [
+      `h${level + 1}`,
+      mergeAttributes({ class: `block b-h${level}`, 'data-kind': `Heading ${level}` }, HTMLAttributes),
+      0,
+    ];
+  },
+});
+
+// The app writes heading levels 1 to 3 as <h2> to <h4>.
+function headingLevel(el: HTMLElement): 1 | 2 | 3 {
+  const n = Number(el.tagName[1]);
+  return n <= 2 ? 1 : n === 3 ? 2 : 3;
+}
+
+// \maketitle: drawn from the preamble's \title, \author and \date.
+const Title = Node.create({
+  name: 'title',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  parseHTML: () => [{ tag: 'div[data-type="title"]' }],
+  renderHTML: ({ HTMLAttributes }) => [
+    'div',
+    mergeAttributes({ class: 'block b-title', 'data-type': 'title', 'data-kind': 'Title' }, HTMLAttributes),
+  ],
+});
+
+const Abstract = Node.create({
+  name: 'abstract',
+  group: 'block',
+  content: 'paragraph+',
+  isolating: true,
+  parseHTML: () => [{ tag: 'div[data-type="abstract"]', contentElement: '.ab-body' }],
+  renderHTML: ({ HTMLAttributes }) => [
+    'div',
+    mergeAttributes({ class: 'block b-abstract', 'data-type': 'abstract', 'data-kind': 'Abstract' }, HTMLAttributes),
+    ['div', { class: 'h', contenteditable: 'false' }, 'Abstract'],
+    ['div', { class: 'ab-body' }, 0],
+  ],
+});
+
+const Equation = Node.create({
+  name: 'equation',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  addAttributes: () => ({
+    env: {
+      default: 'equation',
+      parseHTML: (el) => (el.getAttribute('data-env') === 'align' ? 'align' : 'equation'),
+      renderHTML: (a) => ({ 'data-env': a.env }),
+    },
+    numbered: {
+      default: true,
+      parseHTML: (el) => el.getAttribute('data-numbered') !== 'false',
+      renderHTML: (a) => ({ 'data-numbered': String(a.numbered) }),
+    },
+    latex: { default: '', parseHTML: (el) => el.getAttribute('data-latex') ?? '', renderHTML: (a) => ({ 'data-latex': a.latex }) },
+    label: { default: null, parseHTML: data('label'), renderHTML: (a) => (a.label != null ? { 'data-label': a.label } : {}) },
+  }),
+  parseHTML: () => [{ tag: 'div[data-type="equation"]' }],
+  renderHTML: ({ HTMLAttributes }) => [
+    'div',
+    mergeAttributes({ class: 'block b-eqblock', 'data-type': 'equation', 'data-kind': 'Equation' }, HTMLAttributes),
+  ],
+});
+
+// Lists: <ul> for bullets, <ol> for numbers and letters. An item holds one
+// line of text and, after it, at most one list of its own.
+const List = Node.create({
+  name: 'list',
+  group: 'block',
+  content: 'listItem+',
+  addAttributes: () => ({
+    style: {
+      default: 'bullet',
+      parseHTML: (el) =>
+        el.getAttribute('data-style') ?? (el.tagName === 'OL' ? 'numbered' : 'bullet'),
+      renderHTML: (a) => ({ 'data-style': a.style }),
+    },
+  }),
+  parseHTML: () => [{ tag: 'ul' }, { tag: 'ol' }],
+  renderHTML: ({ node, HTMLAttributes }) => [
+    node.attrs.style === 'bullet' ? 'ul' : 'ol',
+    mergeAttributes({ class: 'block b-list', 'data-kind': 'List' }, HTMLAttributes),
+    0,
+  ],
+});
+
+const ListItem = Node.create({
+  name: 'listItem',
+  content: 'paragraph list?',
+  defining: true,
+  parseHTML: () => [{ tag: 'li' }],
+  renderHTML: () => ['li', 0],
+});
+
+const Raw = Node.create({
+  name: 'raw',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  code: true,
+  addAttributes: () => ({
+    latex: { default: '', parseHTML: (el) => el.getAttribute('data-latex') ?? '', renderHTML: (a) => ({ 'data-latex': a.latex }) },
+  }),
+  parseHTML: () => [{ tag: 'div[data-type="raw"]' }],
+  renderHTML: ({ HTMLAttributes }) => [
+    'div',
+    mergeAttributes({ class: 'block b-raw', 'data-type': 'raw', 'data-kind': 'Raw LaTeX' }, HTMLAttributes),
+  ],
+});
+
+// Inline math, $…$ or \(…\).
+const MathInline = Node.create({
+  name: 'math',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: true,
+  addAttributes: () => ({
+    latex: { default: '', parseHTML: (el) => el.getAttribute('data-latex') ?? '', renderHTML: (a) => ({ 'data-latex': a.latex }) },
+    delim: {
+      default: 'dollar',
+      parseHTML: (el) => (el.getAttribute('data-delim') === 'paren' ? 'paren' : 'dollar'),
+      renderHTML: (a) => ({ 'data-delim': a.delim }),
+    },
+  }),
+  parseHTML: () => [{ tag: 'span[data-type="math"]' }],
+  renderHTML: ({ HTMLAttributes }) => ['span', mergeAttributes({ 'data-type': 'math' }, HTMLAttributes)],
+});
+
+// \ref, \eqref and \cite. The number shown comes from a decoration
+// (numbering in plugins.ts), drawn by CSS.
+const Ref = Node.create({
+  name: 'ref',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: true,
+  addAttributes: () => ({
+    command: { default: 'ref', parseHTML: data('command'), renderHTML: (a) => ({ 'data-command': a.command }) },
+    key: { default: '', parseHTML: (el) => el.getAttribute('data-key') ?? '', renderHTML: (a) => ({ 'data-key': a.key, title: a.key }) },
+  }),
+  parseHTML: () => [{ tag: 'span[data-type="ref"]' }],
+  renderHTML: ({ HTMLAttributes }) => ['span', mergeAttributes({ class: 'ref', 'data-type': 'ref' }, HTMLAttributes)],
+});
+
+// Styles. Bold, italic and emph nest in this order when written:
+// \textbf{\textit{\emph{…}}}.
+const Bold = Mark.create({
+  name: 'bold',
+  parseHTML: () => [{ tag: 'strong:not(.runin)' }, { tag: 'b' }],
+  renderHTML: () => ['strong', 0],
+});
+const Italic = Mark.create({
+  name: 'italic',
+  parseHTML: () => [{ tag: 'em[data-mark="italic"]', priority: 60 }],
+  renderHTML: () => ['em', { 'data-mark': 'italic' }, 0],
+});
+const Emph = Mark.create({
+  name: 'emph',
+  parseHTML: () => [{ tag: 'em' }, { tag: 'i' }],
+  renderHTML: () => ['em', 0],
+});
+// The \paragraph{…} title a paragraph starts with.
+const RunIn = Mark.create({
+  name: 'runIn',
+  inclusive: false,
+  parseHTML: () => [{ tag: 'strong.runin', priority: 60 }],
+  renderHTML: () => ['strong', { class: 'runin' }, 0],
+});
+
+export const schemaExtensions = [
+  Doc,
+  Text,
+  Paragraph,
+  Heading,
+  Title,
+  Abstract,
+  Equation,
+  List,
+  ListItem,
+  Raw,
+  MathInline,
+  Ref,
+  RunIn, // first, so a run-in title made of several styles is one bold span
+  Bold,
+  Italic,
+  Emph,
+  BlockAttributes,
+];

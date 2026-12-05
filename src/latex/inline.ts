@@ -2,9 +2,26 @@
 // nodes, and writing them back. A stretch that uses anything beyond the inline
 // markup of docs/SPEC.md ("Reading a .tex back into blocks") is refused
 // (parseInline returns null), and its block is kept as raw LaTeX.
+//
+// The title, author and date take a little more (parseTitleField), for the
+// title block to draw them as the PDF does. They are only drawn, never
+// written back from these nodes.
 
 import type { Inline, Mark } from './model.ts';
 import { bracesBalanced, hasComment } from './scan.ts';
+
+// What a title field may hold besides the inline markup: typewriter type,
+// a size (\small and the like), a line break (\\) and a \thanks footnote.
+export const SIZES = ['tiny', 'scriptsize', 'footnotesize', 'small', 'large', 'Large', 'LARGE', 'huge', 'Huge'] as const;
+export type Size = (typeof SIZES)[number];
+export type TitleMark = Mark | 'typewriter' | Size;
+const isSize = (name: string): name is Size => (SIZES as readonly string[]).includes(name);
+export type TitleNode =
+  | { type: 'text'; text: string; marks: TitleMark[] }
+  | { type: 'math'; latex: string; delim: 'dollar' | 'paren'; marks: TitleMark[] }
+  | { type: 'ref'; command: 'ref' | 'eqref' | 'cite'; key: string; marks: TitleMark[] }
+  | { type: 'break' }
+  | { type: 'thanks' };
 
 const MARK_COMMANDS: Record<string, Mark> = { textbf: 'bold', textit: 'italic', emph: 'emph' };
 const COMMAND_OF: Record<Mark, string> = { bold: 'textbf', italic: 'textit', emph: 'emph' };
@@ -47,11 +64,13 @@ function mathLatex(raw: string): string | null {
 }
 
 // Reads s[from, to) into `out`, with `marks` applied. false when it holds
-// markup outside the inline set.
-function parseSeq(s: string, from: number, to: number, marks: Mark[], out: Inline[]): boolean {
+// markup outside the inline set (or, with `title`, the title field's set).
+function parseSeq(s: string, from: number, to: number, marks: TitleMark[], out: TitleNode[], title = false): boolean {
   let buf = '';
+  // A size command changes the marks for the rest of the group.
+  let cur = marks;
   const flush = () => {
-    if (buf) out.push({ type: 'text', text: buf, marks });
+    if (buf) out.push({ type: 'text', text: buf, marks: cur });
     buf = '';
   };
   let i = from;
@@ -70,7 +89,7 @@ function parseSeq(s: string, from: number, to: number, marks: Mark[], out: Inlin
       const latex = mathLatex(s.slice(i + 1, k));
       if (latex === null || latex.trim() === '') return false;
       flush();
-      out.push({ type: 'math', latex, delim: 'dollar', marks });
+      out.push({ type: 'math', latex, delim: 'dollar', marks: cur });
       i = k + 1;
       continue;
     }
@@ -83,13 +102,25 @@ function parseSeq(s: string, from: number, to: number, marks: Mark[], out: Inlin
         const latex = mathLatex(s.slice(i + 2, k));
         if (latex === null || latex.trim() === '') return false;
         flush();
-        out.push({ type: 'math', latex, delim: 'paren', marks });
+        out.push({ type: 'math', latex, delim: 'paren', marks: cur });
         i = k + 2;
         continue;
       }
       if (n !== undefined && ESCAPED.includes(n)) {
         buf += n;
         i += 2;
+        continue;
+      }
+      if (title && n === '\\') {
+        // A line break, with an optional length after it: \\[2pt].
+        flush();
+        out.push({ type: 'break' });
+        i = skipSpaces(s, i + 2, to);
+        if (s[i] === '[') {
+          const close = s.indexOf(']', i);
+          if (close < 0 || close >= to) return false;
+          i = skipSpaces(s, close + 1, to); // a new line starts without a space
+        }
         continue;
       }
       const m = /^[A-Za-z]+/.exec(s.slice(i + 1, Math.min(to, i + 40)));
@@ -102,18 +133,36 @@ function parseSeq(s: string, from: number, to: number, marks: Mark[], out: Inlin
         i = j + 2;
         continue;
       }
+      if (title && (isSize(name) || name === 'normalsize')) {
+        // A size, from here to the end of the group; spaces after it go.
+        flush();
+        cur = [...cur.filter((m) => !isSize(m)), ...(isSize(name) ? [name] : [])];
+        i = skipSpaces(s, j, to);
+        continue;
+      }
+      if (title && name === 'vspace' && s[j] === '*') j++;
       j = skipSpaces(s, j, to);
       if (s[j] !== '{') return false; // no optional arguments, no bare commands
       const close = closeBrace(s, j, to);
       if (close === null) return false;
-      if (name in MARK_COMMANDS) {
+      const mark: TitleMark | undefined =
+        MARK_COMMANDS[name] ?? (title && name === 'texttt' ? 'typewriter' : undefined);
+      if (mark) {
+        // A style inside the same style (\emph{a \emph{b}}) can print
+        // differently from the style alone, so it stays raw LaTeX.
+        if (cur.includes(mark)) return false;
         flush();
-        if (!parseSeq(s, j + 1, close, [...marks, MARK_COMMANDS[name]], out)) return false;
+        if (!parseSeq(s, j + 1, close, [...cur, mark], out, title)) return false;
+      } else if (title && name === 'thanks') {
+        flush();
+        out.push({ type: 'thanks' });
+      } else if (title && name === 'vspace') {
+        // Space the PDF leaves; not drawn.
       } else if (REF_COMMANDS.has(name)) {
         const key = s.slice(j + 1, close);
         if (/[\\{}%]/.test(key)) return false;
         flush();
-        out.push({ type: 'ref', command: name as 'ref' | 'eqref' | 'cite', key, marks });
+        out.push({ type: 'ref', command: name as 'ref' | 'eqref' | 'cite', key, marks: cur });
       } else {
         return false;
       }
@@ -121,8 +170,16 @@ function parseSeq(s: string, from: number, to: number, marks: Mark[], out: Inlin
       continue;
     }
     if (c === '{') {
-      if (s[i + 1] !== '}') return false; // an empty {} only breaks a ligature
-      i += 2;
+      if (s[i + 1] === '}') {
+        i += 2; // an empty {} only breaks a ligature
+        continue;
+      }
+      // In a title field, a group: {\small …} keeps its size inside.
+      const close = title ? closeBrace(s, i, to) : null;
+      if (close === null) return false;
+      flush();
+      if (!parseSeq(s, i + 1, close, cur, out, title)) return false;
+      i = close + 1;
       continue;
     }
     if (c === '}' || c === '%' || c === '&' || c === '#' || c === '^' || c === '_') return false;
@@ -143,19 +200,21 @@ function parseSeq(s: string, from: number, to: number, marks: Mark[], out: Inlin
       buf += '”';
       i += 2;
       continue;
-    } else buf += c;
+    } else if (c === "'") buf += '’';
+    else if (c === '`') buf += '‘';
+    else buf += c;
     i++;
   }
   flush();
   return true;
 }
 
-const sameMarks = (a: Mark[], b: Mark[]) => a.length === b.length && a.every((m, i) => m === b[i]);
+const sameMarks = (a: TitleMark[], b: TitleMark[]) => a.length === b.length && a.every((m, i) => m === b[i]);
 
 // Trims the ends, merges neighbouring text with the same marks and drops
 // empty text.
-function normalize(nodes: Inline[]): Inline[] {
-  const out: Inline[] = [];
+export function normalize<T extends TitleNode>(nodes: T[]): T[] {
+  const out: T[] = [];
   for (const n of nodes) {
     const prev = out[out.length - 1];
     if (n.type === 'text' && prev?.type === 'text' && sameMarks(prev.marks, n.marks)) {
@@ -173,8 +232,18 @@ function normalize(nodes: Inline[]): Inline[] {
 // anything outside the inline set, or a blank line.
 export function parseInline(src: string): Inline[] | null {
   if (/\n[ \t\r]*\n/.test(src)) return null;
-  const out: Inline[] = [];
+  const out: TitleNode[] = [];
   if (!parseSeq(src, 0, src.length, [], out)) return null;
+  return normalize(out as Inline[]);
+}
+
+// Reads \title{}, \author{} or \date{} for drawing: the inline markup plus
+// \texttt{}, sizes, braces, \\ and \thanks{}, with \vspace{} left out. null when the field
+// holds anything else (the title block then shows its LaTeX).
+export function parseTitleField(src: string): TitleNode[] | null {
+  if (/\n[ \t\r]*\n/.test(src)) return null;
+  const out: TitleNode[] = [];
+  if (!parseSeq(src, 0, src.length, [], out, true)) return null;
   return normalize(out);
 }
 
@@ -200,6 +269,8 @@ const TEXT_OUT: Record<string, string> = {
   '—': '---',
   '“': '``',
   '”': "''",
+  '‘': '`',
+  '’': "'",
 };
 
 // Characters that TeX joins into one when they meet: "--" is a dash, "``" and

@@ -44,7 +44,9 @@ export type BlockData =
   | { kind: 'title' }
   | { kind: 'abstract'; paragraphs: Inline[][] }
   | { kind: 'heading'; level: 1 | 2 | 3; numbered: boolean; content: Inline[]; label?: string }
-  | { kind: 'paragraph'; content: Inline[] }
+  // runIn: a \paragraph{…} title the paragraph starts with, printed in bold
+  // at the start of its first line.
+  | { kind: 'paragraph'; content: Inline[]; runIn?: Inline[] }
   | { kind: 'equation'; env: 'equation' | 'align'; numbered: boolean; latex: string; label?: string }
   | { kind: 'list'; list: List }
   | { kind: 'raw'; latex: string };

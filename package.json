@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:tex": "node scripts/compile-fixtures.ts",
     "test:keyboard": "node scripts/keyboard-check.ts",
+    "test:editor": "node scripts/editor-check.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "roundtrip": "node scripts/roundtrip.ts",
@@ -19,6 +20,7 @@
     "test:corpus": "node scripts/corpus.ts"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
     "@codemirror/language": "^6.13.1",
     "@codemirror/legacy-modes": "^6.5.5",
     "@codemirror/state": "^6.7.6",
@@ -26,7 +28,13 @@
     "@lezer/highlight": "^1.2.5",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tiptap/core": "^3.35.1",
+    "@tiptap/extensions": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/react": "^3.35.1",
     "katex": "^0.19.1",
+    "lucide-react": "^1.88.0",
+    "mathlive": "^0.111.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

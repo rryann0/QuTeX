@@ -1,0 +1,225 @@
+// Between the document as blocks (src/latex/model.ts) and the editor's
+// document (schema.ts).
+//
+// toEditorContent puts the blocks into the editor. fromEditor reads them back
+// and finds, for each block, the block it was read as (by its id). A block
+// whose data still says the same as when it was read keeps its exact source,
+// so it is written back byte for byte; a block whose data changed is written
+// fresh. "Says the same" ignores what the editor can't keep apart: the order
+// styles nest in (\textbf{\emph{x}} and \emph{\textbf{x}}) and runs of spaces.
+
+import type { JSONContent } from '@tiptap/core';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { newId } from '../latex/model.ts';
+import type { Block, BlockData, Inline, List, Mark, TexDocument } from '../latex/model.ts';
+import { normalize } from '../latex/inline.ts';
+
+const MARKS = new Set<string>(['bold', 'italic', 'emph']);
+
+// ---- Blocks to the editor --------------------------------------------------
+
+function inlineJSON(nodes: Inline[], extra: string[] = []): JSONContent[] {
+  return nodes.map((n) => {
+    const marks = [...n.marks, ...extra].map((type) => ({ type }));
+    const m = marks.length ? { marks } : {};
+    switch (n.type) {
+      case 'text':
+        return { type: 'text', text: n.text, ...m };
+      case 'math':
+        return { type: 'math', attrs: { latex: n.latex, delim: n.delim }, ...m };
+      case 'ref':
+        return { type: 'ref', attrs: { command: n.command, key: n.key }, ...m };
+    }
+  });
+}
+
+const paragraphJSON = (content: Inline[], runIn: Inline[] = []): JSONContent => ({
+  type: 'paragraph',
+  content: [...inlineJSON(runIn, ['runIn']), ...inlineJSON(content)],
+});
+
+function listJSON(list: List, attrs: Record<string, unknown> = {}): JSONContent {
+  return {
+    type: 'list',
+    attrs: { ...attrs, style: list.style },
+    content: list.items.map((item) => ({
+      type: 'listItem',
+      content: [paragraphJSON(item.content), ...(item.children ? [listJSON(item.children)] : [])],
+    })),
+  };
+}
+
+export function blockJSON(b: Block): JSONContent {
+  const attrs = { id: b.id, before: b.before };
+  switch (b.kind) {
+    case 'title':
+      return { type: 'title', attrs };
+    case 'abstract':
+      return { type: 'abstract', attrs, content: (b.paragraphs.length ? b.paragraphs : [[]]).map((p) => paragraphJSON(p)) };
+    case 'heading':
+      return {
+        type: 'heading',
+        attrs: { ...attrs, level: b.level, numbered: b.numbered, label: b.label ?? null },
+        content: inlineJSON(b.content),
+      };
+    case 'paragraph':
+      return { ...paragraphJSON(b.content, b.runIn), attrs };
+    case 'equation':
+      return {
+        type: 'equation',
+        attrs: { ...attrs, env: b.env, numbered: b.numbered, latex: b.latex, label: b.label ?? null },
+      };
+    case 'list':
+      return listJSON(b.list, attrs);
+    case 'raw':
+      return { type: 'raw', attrs: { ...attrs, latex: b.latex } };
+  }
+}
+
+// The editor ends with an empty paragraph (unless the last block is one), so
+// there is always a line to type on below the last block. It is there from
+// the start: added on the first change instead, it would change the document
+// under a command that focuses the editor. Empty paragraphs are never written.
+export function toEditorContent(doc: TexDocument): JSONContent {
+  const content = doc.blocks.map(blockJSON);
+  if (content[content.length - 1]?.type !== 'paragraph') content.push({ type: 'paragraph' });
+  return { type: 'doc', content };
+}
+
+// ---- The editor back to blocks ----------------------------------------------
+
+// A text block's inline content, and the run-in title it starts with.
+function inlineFrom(textblock: PMNode, runInAllowed: boolean): { runIn: Inline[]; content: Inline[] } {
+  const runIn: Inline[] = [];
+  const content: Inline[] = [];
+  textblock.forEach((child) => {
+    const names = child.marks.map((m) => m.type.name);
+    const marks = names.filter((n) => MARKS.has(n)) as Mark[];
+    const into = runInAllowed && names.includes('runIn') && content.length === 0 ? runIn : content;
+    if (child.isText) into.push({ type: 'text', text: child.text!.replace(/[ \t\r\n]+/g, ' '), marks });
+    else if (child.type.name === 'math') {
+      const latex = child.attrs.latex as string;
+      if (latex.trim() !== '') into.push({ type: 'math', latex, delim: child.attrs.delim, marks });
+    } else if (child.type.name === 'ref') {
+      into.push({ type: 'ref', command: child.attrs.command, key: child.attrs.key, marks });
+    }
+  });
+  return { runIn: normalize(runIn), content: normalize(content) };
+}
+
+const allInline = (textblock: PMNode) => inlineFrom(textblock, false).content;
+
+function listFrom(node: PMNode): List {
+  const items: List['items'] = [];
+  node.forEach((item) => {
+    const nested = item.childCount > 1 ? item.child(1) : null;
+    items.push({ content: allInline(item.child(0)), ...(nested && { children: listFrom(nested) }) });
+  });
+  return { style: node.attrs.style, items };
+}
+
+const withLabel = (label: unknown) => (typeof label === 'string' ? { label } : {});
+
+// A top-level node's data, or null when it holds nothing to write (an empty
+// paragraph, heading, equation or raw LaTeX block).
+export function nodeData(node: PMNode): BlockData | null {
+  const a = node.attrs;
+  switch (node.type.name) {
+    case 'paragraph': {
+      const { runIn, content } = inlineFrom(node, true);
+      if (!runIn.length && !content.length) return null;
+      return { kind: 'paragraph', content, ...(runIn.length && { runIn }) };
+    }
+    case 'heading': {
+      const content = allInline(node);
+      if (!content.length) return null;
+      return { kind: 'heading', level: a.level, numbered: a.numbered, content, ...withLabel(a.label) };
+    }
+    case 'title':
+      return { kind: 'title' };
+    case 'abstract': {
+      const paragraphs: Inline[][] = [];
+      node.forEach((p) => {
+        const content = allInline(p);
+        if (content.length) paragraphs.push(content);
+      });
+      return { kind: 'abstract', paragraphs };
+    }
+    case 'equation':
+      if ((a.latex as string).trim() === '') return null;
+      return { kind: 'equation', env: a.env, numbered: a.numbered, latex: a.latex, ...withLabel(a.label) };
+    case 'list':
+      return { kind: 'list', list: listFrom(node) };
+    case 'raw':
+      if ((a.latex as string).trim() === '') return null;
+      return { kind: 'raw', latex: a.latex };
+    default:
+      return null;
+  }
+}
+
+// ---- Do two blocks say the same? --------------------------------------------
+
+function canonInline(nodes: Inline[]): unknown[] {
+  const out: { t: string; m: string; x: string; o?: string }[] = [];
+  for (const n of nodes) {
+    const m = [...new Set(n.marks)].sort().join();
+    const prev = out[out.length - 1];
+    if (n.type === 'text') {
+      if (prev?.t === 'text' && prev.m === m) prev.x += n.text;
+      else out.push({ t: 'text', m, x: n.text });
+    } else if (n.type === 'math') out.push({ t: 'math', m, x: n.latex, o: n.delim });
+    else out.push({ t: 'ref', m, x: n.key, o: n.command });
+  }
+  for (const o of out) if (o.t === 'text') o.x = o.x.replace(/ {2,}/g, ' ');
+  return out;
+}
+
+function canonList(l: List): unknown {
+  return [l.style, l.items.map((it) => [canonInline(it.content), it.children ? canonList(it.children) : null])];
+}
+
+function canon(d: BlockData): string {
+  switch (d.kind) {
+    case 'title':
+      return '["title"]';
+    case 'abstract':
+      return JSON.stringify(['abstract', d.paragraphs.map(canonInline)]);
+    case 'heading':
+      return JSON.stringify(['heading', d.level, d.numbered, d.label ?? null, canonInline(d.content)]);
+    case 'paragraph':
+      return JSON.stringify(['paragraph', canonInline(d.content), d.runIn ? canonInline(d.runIn) : null]);
+    case 'equation':
+      return JSON.stringify(['equation', d.env, d.numbered, d.label ?? null, d.latex]);
+    case 'list':
+      return JSON.stringify(['list', canonList(d.list)]);
+    case 'raw':
+      return JSON.stringify(['raw', d.latex]);
+  }
+}
+
+export const sameData = (a: BlockData, b: BlockData) => a.kind === b.kind && canon(a) === canon(b);
+
+// The editor's document as blocks, with `base` (the document as opened) giving
+// each unchanged block its exact source.
+export function fromEditor(pm: PMNode, base: TexDocument): TexDocument {
+  const originals = new Map(base.blocks.map((b) => [b.id, b]));
+  const blocks: Block[] = [];
+  pm.forEach((node) => {
+    const data = nodeData(node);
+    if (!data) return;
+    const id: string = node.attrs.id ?? newId();
+    const before = node.attrs.before;
+    const original = originals.get(id);
+    if (original && sameData(original, data)) blocks.push({ ...original, before });
+    else
+      blocks.push({
+        id,
+        before,
+        ...data,
+        // The text before an edited block stays as it was.
+        ...(original?.sourceBefore !== undefined && { sourceBefore: original.sourceBefore }),
+      } as Block);
+  });
+  return { ...base, blocks };
+}

@@ -42,8 +42,11 @@ export function blockLatex(b: Block, nl = '\n'): string {
       const label = b.label !== undefined ? `\\label{${b.label}}` : '';
       return `\\${HEADING_COMMANDS[b.level - 1]}${b.numbered ? '' : '*'}{${writeInline(b.content)}}${label}`;
     }
-    case 'paragraph':
-      return writeInline(b.content);
+    case 'paragraph': {
+      const text = writeInline(b.content);
+      if (!b.runIn) return text;
+      return `\\paragraph{${writeInline(b.runIn)}}${text ? ' ' + text : ''}`;
+    }
     case 'equation': {
       const env = b.env + (b.numbered ? '' : '*');
       const lines = [`\\begin{${env}}`];
