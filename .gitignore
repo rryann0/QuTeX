@@ -1,0 +1,12 @@
+# Mockup and review pictures stay on this Mac (docs/DECISIONS.md, 2026-12-05)
+screens/
+
+# Raw files from Ryan, before processing
+assets-inbox/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+.DS_Store

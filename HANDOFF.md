@@ -1,0 +1,79 @@
+# Handoff
+
+Each Claude Code session writes this for the next one. `CLAUDE.md` says when and how to update it. Keep the sections below current, and add a new entry at the top of the session log.
+
+## State right now (2026-12-05)
+
+- Phases 0 (rules) and 1 (research) are done; every pick is in `docs/DECISIONS.md`.
+- Phase 2 (spec and mockups) is drafted and waiting for Ryan: `docs/SPEC.md`, three layouts in `screens/phase2/index.html` (pictures, not in git) built from `mockups/` (React, KaTeX, CodeMirror, pdf.js, Lucide), and the finished "done means" list in `CLAUDE.md`. Seven open questions went to him (layout, spec approval, title and abstract in v0.1, ket helpers in v0.2, pgfplots for histograms, pdf.js, committing on a branch). Log his answers in `docs/DECISIONS.md` before anything else.
+- Nothing is committed: the repo still has only GitHub's initial commit with the MIT `LICENSE`. No app code exists yet; `mockups/` is mockup code only.
+- Next, once he approves: Phase 3, v0.1 built in small steps. The first step should prove the round trip (open and save `.tex` byte for byte), since v0.1 falls back to the code editor if it can't.
+
+## How Ryan works
+
+Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned, plus what this project has shown.
+
+- He answers a numbered list in one message, by number. Often he takes the pick ("ill take your pick"), sometimes with a twist or his own idea (2026-12-05: "anything that is not SF Symbols"; "yes carry both over" plus a Wikipedia page to follow). Build what he said.
+- He sees only the last message of a turn, so every answer and question goes there.
+- His messages are short and lowercase, often with a screenshot of what went wrong. Read the screenshot closely.
+- Anything visual is shown before it's built, even when he says "just make it": in cue, a look built straight in from guesses was "even worse". Expect rounds. His reactions are blunt and exact, and they're the brief for the next round.
+- A live demo settles what a picture can't. In cue he picked a waveform's timing by watching a page that played each option.
+- When something is ambiguous he wants to be asked, not to have it guessed quietly.
+- He reports symptoms, not causes. Ask, then find each one's cause before fixing. What he did just before a fault went away may not be what fixed it.
+- Read his test results word by word, and quote his words back when a result decides what gets built.
+- Approval comes whole ("i approve all of them", "go ahead"): build all of what he approved for that step at once.
+- Fewer steps and less waiting win.
+- Nothing gets taken away unless he says so. When he says he doesn't use something, take it out whole.
+- He adds small asks mid-build. Take them into the same step.
+- Asked for ideas, he wants some that are new, not only extensions of what exists. He'd rather an idea is built only once Claude knows what he means and judges it good.
+- Unfamiliar words need saying plainly, as what he'll see and what it changes.
+- He tests things himself and reports back. Give him exact steps.
+- He's a student, often works late at night, and keeps VS Code on a second screen.
+
+## What helps
+
+- His screen is 1470×956 points. Mockups: Playwright's Chromium at that size. Playwright is in `~/Documents/GitHub/personal-webs/node_modules` (checked 2026-12-05).
+- TeX: TeX Live 2026 is installed (`/Library/TeX/texbin`: pdflatex, lualatex, latexmk, biber, bibtex), with `quantikz.sty` and `qcircuit.sty`. Tectonic and Typst are not installed (checked 2026-12-05).
+- Python: conda in `~/anaconda3`. Its `qiskit_jupyter` environment has Qiskit 2.2.1 and Qiskit Aer 0.17.2 on Python 3.10.4 (checked 2026-12-05). The system `python3` is also 3.10.4.
+- Node v25.1.0 through nvm (checked 2026-12-05). Homebrew is the Apple-chip one in `/opt/homebrew`; `gh` is signed in as rryann0.
+- macOS 27.2.1 and Xcode 27.2 (checked 2026-12-05). After a macOS update Xcode may want its license accepted again (`sudo xcodebuild -license accept`), which only Ryan can run.
+- This shell has no sudo. A step that needs an admin can put macOS's own password box up: `osascript -e 'do shell script "…" with prompt "…" with administrator privileges'`, run in the background. Say in the reply what the box is for.
+- Blender 4.5.15 LTS is at `/Applications/Blender.app` but not on the PATH: run `/Applications/Blender.app/Contents/MacOS/Blender --background --python scripts/<name>.py -- <args>`. QSound's `scripts/make_logo.py` renders its logo this way.
+- A Mac app under test: every build that runs lands on macOS's list of apps for its bundle id, and macOS may open any of them. Take scratch builds off the list with `lsregister -u`. Anything run from VS Code's terminal counts as VS Code in macOS privacy prompts.
+- Helpers: worktrees start from HEAD without uncommitted work, so hand them a `git diff HEAD --binary` to apply first. A sleeping Mac stalls them, so a long run wants the lid open. A workflow stopped by the usage limit can be resumed with its run id once the limit resets.
+- Committing on `main` from this shell: Claude Code's auto mode refuses it without his word. Branch first anyway.
+- Commits here use his GitHub noreply address (git config). GitHub's own initial commit carries a personal address; he chose to leave it (docs/DECISIONS.md).
+- Fetching pages: tug.org and npmjs.com refuse the web-fetch helper (HTTP 403), and quantinuum.com's docs come back without their body. Use the search results' text or another copy (jsDelivr for npm READMEs). Auto mode refused `curl` with a browser user agent (2026-12-05).
+- Compile times for pdfLaTeX on this Mac (M4) are in `docs/RESEARCH.md`, section 2. Phase 2 added: the sample page 0.51 s per pass, the 2-qubit circuit as `standalone` 0.50 to 0.53 s, a page with one pgfplots histogram 0.42 to 0.47 s (pgfplots 1.18.2).
+- Mockups: `mockups/` runs on Vite at port 5191 (`npm run dev`, then `?layout=a|b|c|c-pdf`). `node scripts/shoot.mjs` starts its own Vite server, takes the pictures in Playwright's WebKit (the engine Tauri uses on a Mac) at 1470×956 @2x into `screens/phase2/`, and stops the server. Library notes: pdf.js 6 wants `getDocument({ url })`, not a bare string; `npm i typescript` now gives TypeScript 7 (the Go one), whose `tsc --noEmit` works as before; Node 25 runs `.ts` scripts directly.
+- Ghostscript (`gs`, in `/usr/local/bin`) turns a PDF page into a PNG for a quick look: `gs -q -dNOPAUSE -dBATCH -sDEVICE=png16m -r110 -dTextAlphaBits=4 -dGraphicsAlphaBits=4 -sOutputFile=out.png in.pdf`.
+- A picture of the real Tauri window (from v0.1) will need `screencapture`, which needs Screen Recording permission for whatever runs it (VS Code). Only Ryan can grant that. The quantikz manual's source is at `$(kpsewhich -var-value TEXMFDIST)/doc/latex/quantikz/quantikz.tex`, easy to grep. There's no `pdftotext` here.
+- pytket isn't installed. Phase 1 used a throwaway venv in the session scratchpad to check its output.
+- Related repos, read only as needed: `qsound` (Flask and Qiskit Aer, exports circuits as OpenQASM 2, MIT), `bloch-sphere-sim` (plain JavaScript with three.js 0.160; reuse its state math only), `personal-webs` (where the asset table and decision log formats came from). `oyl` is for ideas only.
+
+## Open threads
+
+- Phase 2's seven questions (see the session log below): waiting for his answers.
+- Whether to commit Phase 0 to 2 (on a branch): asked again in Phase 2.
+- Lucide and KaTeX's fonts need a credit in the README when the README is written (rows in `docs/ASSETS.md`).
+- The circuit editing grid gets its own mockup round at the start of v0.2.
+- Sample content for mockups is a generic Grover's search page unless Ryan puts his draft's text in `assets-inbox/`.
+- The name is undecided; code uses `quantum-latex`. The file markers (`% begin circuit …`) don't name the app, so renaming breaks nothing.
+
+## Session log
+
+### 2026-12-05: Phase 2, spec and mockups
+
+He said "begin Phase 2". Made `mockups/`, a Vite and React project with the stack's real libraries (installed: react 19.3.1, katex 0.19.1, lucide-react 1.88.0, pdfjs-dist 6.5.438, CodeMirror 6, vite 8.4.1, typescript 7.0.2). Wrote the sample Grover page as blocks in `mockups/src/sample.ts`, with each block's LaTeX; the generated `.tex` compiles with pdfLaTeX, and Qiskit Aer ran its circuit to `11` in 1000 of 1000 shots. Built three layouts (A page, B side by side, C three panes, plus C with its PDF tab), took pictures in WebKit at 1470×956, looked at each and fixed three faults (block toolbar covering the block above, a stretched caption field, the PDF pane running over the status bar). Tried a pgfplots histogram for real. Wrote `docs/SPEC.md` (file format and read-back, each block's data and LaTeX, compiling, roadmap), finished "done means" in `CLAUDE.md`, added five rows to `docs/ASSETS.md`. Type check passes; there are no tests yet (mockups only). Stopped with seven questions; my picks: B, approve the spec, title and abstract in v0.1, ket helpers in v0.2, pgfplots, pdf.js, commit on a branch.
+
+### 2026-12-05: Phase 1, research
+
+He asked for where we left off and the next phase. Researched the six topics with web searches and three fetch helpers that opened each cited page (two pages on tug.org and one on quantinuum.com couldn't be opened by them; those claims rest on search-result text, and pytket's was checked locally). Checked on this Mac: Qiskit 2.2.1's LaTeX export is qcircuit; pytket 2.18.5 writes old-style quantikz; pdfLaTeX times for an article, small and large quantikz circuits; disk sizes of TeX Live and the Qiskit stack; package versions from npm and Homebrew. Found that OpenAI's Prism shuts down on 2027-01-01. Wrote `docs/RESEARCH.md` and stopped with six questions. He answered by number and took every pick ("ill take your picks" for 6). Logged eight decision lines and marked Phase 1 done in `docs/PLAN.md`. Nothing committed. Next: Phase 2.
+
+### 2026-12-05: Phase 0, the rules
+
+He pasted his brief for the project (now `docs/PLAN.md`) and asked for Phase 0: learn his rules from what's on this Mac, draft this repo's `CLAUDE.md` with each rule's source, list the doubtful ones, and stop. Read `~/.claude/CLAUDE.md`, cue's `CLAUDE.md` and the "how Ryan works" and "what helps" sections of its `HANDOFF.md`, personal-webs' `CLAUDE.md` and its asset and decision lists, and the qsound and south-hygieia READMEs. bloch-sphere-sim has no notes. Sorted cue's rules into general and cue-only, drafted `CLAUDE.md`, and listed twelve doubtful rules with picks.
+
+His answers: no lowercase interface text (1); the circuit grid is interface (2); my picks for Bloch spheres, outside services, decisions, screenshots, sample content and the initial commit (3, 5, 6, 7, 10, 12); any icon set but SF Symbols (4); personal-webs' wording and looks rules carried over, plus Wikipedia's "Signs of AI writing" (8); keyboard and visible focus yes, reduced motion no (9); no AI disclosure (11).
+
+Read the Wikipedia page through a fetch helper. Its later sections (Style, the historical indicators) came back partly as the helper's summary, not the page's text. Folded its patterns into `CLAUDE.md`'s writing rules. Checked the Mac's tools for "what helps". Wrote `CLAUDE.md`, `HANDOFF.md`, `docs/PLAN.md`, `docs/DECISIONS.md`, `docs/ASSETS.md` and `.gitignore`, and made an empty `assets-inbox/`. Nothing committed. Next: Phase 1.

@@ -1,0 +1,57 @@
+# Plan
+
+Ryan's brief from 2026-12-05, kept here so each phase's steps carry over between sessions. The rules are in `CLAUDE.md`. Where `docs/DECISIONS.md` changes something below, the decision wins.
+
+## The idea
+
+- A structured document editor (blocks, like Word or Notion), not a code editor with a preview. Blocks: headings, paragraphs, equations, figures, citations, and a raw LaTeX block for anything unusual. Each block exports itself to clean LaTeX, and the app compiles to PDF.
+- Fallback: if research shows WYSIWYG is too difficult or too risky for v0.1, a LaTeX code editor with a side-by-side live preview is acceptable, as long as the quantum features work in it. The quantum features matter more than WYSIWYG. Keep the design open to adding the visual editor later. The call is made at the end of Phase 1.
+- Quantum features, in Ryan's rough priority order:
+  1. A circuit block: build a circuit (drag and drop, or paste Qiskit code) that shows live in the document and exports to quantikz.
+  2. Notation helpers: typing `|psi>` gives `\ket{\psi}`, plus quick insertion of common states and gates.
+  3. Run a circuit in the document and insert its measurement histogram as a figure.
+  4. Bloch sphere figures generated from a state (`~/Documents/GitHub/bloch-sphere-sim` may help).
+  5. A QSound tie-in: link a circuit to the music it generates (`~/Documents/GitHub/qsound`).
+- Open source, like QSound. For students and researchers who find LaTeX and quantum notation painful.
+- First real user: Ryan, writing a ~4-page paper on quantum algorithms and music harmony, for now in VS Code with LaTeX Workshop. Typesetting its circuit figures with this app is a goal; the paper won't wait on the app.
+- Name shortlist, undecided: LaTeQ, Coherent, Superpose, Kettle, QuTeX.
+
+## Phase 0: rules (done 2026-12-05)
+
+Rules gathered from `~/.claude/CLAUDE.md`, cue (`~/Documents/GitHub/claude-progress`) and his other repos, then `CLAUDE.md` written from his answers.
+
+## Phase 1: research (done 2026-12-05)
+
+Research online and in docs, then write `docs/RESEARCH.md`. Keep it short and cite sources.
+
+1. Prior art and why it stalls: LyX, TeXmacs, Overleaf's Visual Editor, Curvenote/MyST, Typst, and anything newer. What did they get right, and where did WYSIWYG-for-LaTeX break down?
+2. Quantum typesetting: quantikz vs qcircuit, Qiskit's LaTeX/quantikz export and its limits, and what researchers complain about.
+3. App shell: Tauri vs Electron vs native SwiftUI with an embedded web editor. Weigh size, Ryan's skills (React/TypeScript, Swift from cue), Mac feel, and whether it should ever run on Windows or Linux.
+4. Editor core: TipTap/ProseMirror, Lexical, or alternatives, for custom blocks and math (KaTeX for display, MathLive for input).
+5. Compiling: Tectonic vs a full TeX install, bundling, speed, licenses.
+6. Running circuits: a Python/Qiskit sidecar vs a TypeScript simulator for small circuits.
+
+End with a recommended stack, a clear call on WYSIWYG blocks vs code editor with live preview for v0.1, the two or three biggest risks, and anything that changes the plan. STOP.
+
+Also settled in Phase 1, from Phase 0's decisions: the icon set (not SF Symbols), and whether the app itself may go online (Tectonic downloads TeX packages the first time they're used).
+
+## Phase 2: spec and mockups (drafted 2026-12-05, waiting for Ryan)
+
+1. Write `docs/SPEC.md`: who it's for, the block types and their data model, the LaTeX each block exports, the file format (Ryan wants papers to stay plain `.tex` + `.bib` he can open anywhere, or to be told why not), and a scoped roadmap:
+   - v0.1: paragraphs, headings, equations, raw LaTeX block, export to `.tex`, compile to PDF
+   - v0.2: circuit block with quantikz export
+   - v0.3: citations (BibTeX), figures, simulation and Bloch sphere blocks
+   - later: templates (arXiv, IEEE, APS), Git sync, importing existing `.tex`
+2. Make 2 or 3 layout options for the main editor window as real mockups at 1470×956 (layout only, placeholder boxes for any graphic), plus a pick. Save them under `screens/`.
+3. Finish the "done means" list in `CLAUDE.md` for the chosen stack (added in Phase 0).
+4. STOP. Nothing gets built until Ryan picks a layout and approves the spec.
+
+## Phase 3 onward: build
+
+v0.1 is built in small steps once Ryan approves. Each step ends with: tests run, pictures of the app if anything visible changed, `HANDOFF.md` updated, and a STOP.
+
+## Ryan's notes on running the sessions
+
+- Each later session starts with: "Read CLAUDE.md and HANDOFF.md, tell me where we left off, then continue with the next phase."
+- He runs `/clear` between phases to keep sessions short. `HANDOFF.md` carries the context forward.
+- An app icon or splash screen is a Blender job (or his own design), not code.

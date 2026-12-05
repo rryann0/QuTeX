@@ -1,0 +1,327 @@
+# Spec
+
+Phase 2, written 2026-12-05. A draft for Ryan to approve: nothing is built until he does. The stack and earlier choices are in `docs/DECISIONS.md`, the reasons behind them in `docs/RESEARCH.md`. Proposals that still need his word are marked "proposed".
+
+## Who it's for
+
+- Students and researchers who write papers with quantum circuits and Dirac notation, and who find LaTeX's syntax and hand-written quantikz slow.
+- First user: Ryan, with a ~4-page paper on quantum algorithms and music harmony, written now in VS Code with LaTeX Workshop. The app's circuit tools ("copy as quantikz", "save as `.tex` figure") are meant to help that paper before the app can hold the whole of it.
+- What they have: a Mac first (Windows and Linux kept possible, tested after v0.1). v0.1 needs TeX installed; a bundled Tectonic comes before anyone without TeX tries the app.
+
+## The main window
+
+Three layouts are mocked up in `screens/phase2/index.html`, with the code in `mockups/`. The pick is Ryan's (my pick there is B, side by side). What all three share:
+
+- A toolbar in the title bar: the file name, a style menu (Paragraph, Heading 1 to 3), bold and italic, buttons to insert an equation, a raw LaTeX block, a circuit and a ket, whether the PDF is up to date, and Compile.
+- A status bar: saved or not, which TeX is used, how long the last compile took, the PDF's page count.
+- Typing `/` at the start of an empty line opens the same insert list, as in Notion.
+- A selected block gets a thin blue outline and its type in the left margin. Its own tools (for a circuit: Edit circuit, Copy as quantikz, Save as `.tex` figure, Run) sit at its top.
+- The paper's text uses KaTeX's Computer Modern-style font, so text, math and the PDF look alike. The interface uses the system font. Icons are Lucide.
+
+Keyboard (proposed):
+
+| Keys | Does |
+| --- | --- |
+| ⌘S | Save |
+| ⌘B, ⌘I | Bold, italic |
+| `$` | Starts inline math; the closing `$` ends it |
+| ⌘⇧E | New equation block |
+| ⌘⇧L | New raw LaTeX block |
+| ⌘↩ | Compile now |
+| ↑ ↓ at a block's edge | Move into the block above or below |
+| Esc | From inside an equation, raw LaTeX or circuit block, back to selecting the whole block |
+
+Every button is reachable with Tab and shows a visible focus ring.
+
+## Files
+
+A paper is a folder with plain files in it:
+
+```
+my-paper/
+  my-paper.tex      the paper, plain LaTeX
+  my-paper.pdf      written by Compile
+  references.bib    from v0.3
+  figures/          from v0.3: histograms, Bloch spheres, images
+```
+
+- Nothing else is written there. LaTeX's build files (`.aux`, `.log`, `.synctex.gz`) go to the app's cache folder (`~/Library/Caches/<app id>/builds/`), and a recovery copy of unsaved work goes to `~/Library/Application Support/<app id>/recovery/`.
+- The app opens any UTF-8 `.tex` file. Other encodings get a message, not a guess.
+- ⌘S writes the file. There is no autosave, because the same file is often open in VS Code and Git; a recovery copy is kept after each pause in typing.
+- When the file changes on disk (VS Code, `git pull`): with no unsaved edits the app reloads it and keeps the scroll position; with unsaved edits it asks which version to keep.
+
+### Why plain `.tex` works, and what it costs
+
+Ryan asked for papers that stay plain `.tex` and `.bib` he can open anywhere. They do. Headings, paragraphs and equations are written as ordinary LaTeX with nothing extra. The app keeps its own notes only where LaTeX alone can't hold them, and puts them in comments, which TeX ignores:
+
+- a circuit keeps its OpenQASM in about a dozen comment lines above its figure (v0.2);
+- a histogram and a Bloch sphere keep their data the same way (v0.3).
+
+The cost: those comment lines are visible in VS Code, and a circuit's quantikz edited by hand no longer matches its OpenQASM. The app notices that and asks (see "Circuit").
+
+### Reading a `.tex` back into blocks
+
+This is risk 1 in `docs/RESEARCH.md`. The file is split into the preamble (up to and including `\begin{document}`), the body, and the end (`\end{document}` onward). The body becomes blocks, tried in this order:
+
+1. `% begin circuit <id>` through `% end circuit <id>`: a circuit block (v0.2; before then, a raw LaTeX block). Histograms and Bloch spheres use the same kind of markers in v0.3.
+2. `\begin{name}` through its matching `\end{name}`, nested environments counted:
+   - `equation`, `equation*`, `align`, `align*`: an equation block;
+   - `abstract`: an abstract block;
+   - `figure` in exactly the shape the app writes: a figure block (v0.3);
+   - anything else: a raw LaTeX block.
+3. `\[ … \]`: an equation block (kept as `\[ \]` until edited).
+4. `\section{…}`, `\subsection{…}`, `\subsubsection{…}` or their starred forms, alone on a line (a `\label{…}` may follow on the same line): a heading block.
+5. `\maketitle` alone on a line: the title block.
+6. Any other lines are grouped into paragraphs at blank lines. A paragraph that uses only the inline markup below becomes a paragraph block; anything else, including a line on its own like `\newpage` or a comment line, becomes a raw LaTeX block.
+
+Inline markup a paragraph may hold in v0.1: text, `$…$` and `\(…\)`, `\emph{}`, `\textbf{}`, `\textit{}`, `\ket{}`, `\bra{}`, `\ref{}`, `\eqref{}`, `\cite{}`, `~`, `--`, `---`, ``` `` ``` and `''`, and the escaped characters `\%`, `\&`, `\_`, `\#`, `\$`, `\{`, `\}`. References and citations show as small chips with their key; editing citations properly comes in v0.3.
+
+How the round trip stays exact: each block keeps the exact text it was read from, and the exact blank lines before it. Saving writes an unedited block back from that text; only a block that was edited is written fresh from its data. So opening and saving without edits gives the same bytes, and a small edit is a small change in Git.
+
+The test, run on every build: a folder of sample papers (the app's own output, and hand-written files with hard-wrapped text, comments, `\[ \]`, unknown environments and Windows line endings) must open and save byte for byte the same. A second test writes blocks to LaTeX, reads them back and compares the blocks. If the first test can't be made to pass early in v0.1, v0.1 falls back to the code editor with live preview (decision of 2026-12-05).
+
+### The preamble
+
+The preamble is edited in a Document panel, opened from the file name in the toolbar. `\title{}`, `\author{}` and `\date{}` show as fields when each sits on one line; the document class and the rest of the preamble are a code box (CodeMirror). The app adds a line to the preamble only when a block needs a package, puts it after the last `\usepackage`, and says so in the status bar. It never removes a line.
+
+| Needed by | Line added |
+| --- | --- |
+| Equations | `\usepackage{amsmath}` |
+| Kets and bras | `\usepackage{braket}` |
+| Circuits | `\usepackage{tikz}` and `\usetikzlibrary{quantikz2}` |
+| Image figures, Bloch spheres | `\usepackage{graphicx}` |
+| Histograms | `\usepackage{pgfplots}` and `\pgfplotsset{compat=1.18}` |
+
+A new paper starts as:
+
+```latex
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+
+\title{[Title]}
+\author{[Author]}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Introduction}
+
+\end{document}
+```
+
+## Blocks
+
+Each block is one Tiptap node. Every block has these fields besides its own:
+
+```ts
+interface BlockBase {
+  id: string;               // for the app only, never written to the file
+  before: 'paragraph' | 'join';
+  // 'paragraph': a blank line before it (a new LaTeX paragraph).
+  // 'join': a single line break (same LaTeX paragraph), used for an equation
+  // inside a sentence so the text after it isn't indented.
+  source?: string;          // exact text read from the file; dropped once the block is edited
+  sourceBefore?: string;    // exact blank lines before it, as read
+}
+```
+
+The sample page in `mockups/src/sample.ts` uses this model, and its `toLatex()` writes the LaTeX shown below. Its output, `mockups/public/sample/grover-sample.tex`, compiles with pdfLaTeX.
+
+### Title (v0.1, proposed)
+
+Shows the title and author as the PDF will. Its fields live in the preamble (see above). Writes `\maketitle`.
+
+### Abstract (v0.1, proposed)
+
+Inline text, one or more paragraphs.
+
+```latex
+\begin{abstract}
+This sample page shows Grover's search on two qubits: …
+\end{abstract}
+```
+
+### Heading (v0.1)
+
+`level` 1 to 3, `numbered`, `text` (inline), optional `label`.
+
+```latex
+\section{One iteration}
+\subsection*{A note}
+\section{Results}\label{sec:results}
+```
+
+### Paragraph (v0.1)
+
+Inline content: text with bold and italic, inline math, reference and citation chips. An edited paragraph is written as one line. Characters LaTeX treats specially are escaped when typed as text (`%` becomes `\%`, and so on for `& # _ $ { }`; `~`, `^` and `\` become `\textasciitilde{}`, `\textasciicircum{}` and `\textbackslash{}`). Typed double quotes become LaTeX quotes (``` ``like this'' ```).
+
+```latex
+We are given $N = 2^n$ items, one of which is marked.
+```
+
+### Equation (v0.1)
+
+`latex`, `numbered`, optional `label`, and `env`: `equation` (one line) or `align` (several lines). Shown with KaTeX. Typed in MathLive, with a LaTeX button that switches to typing the source in CodeMirror. If KaTeX can't draw it (a macro it doesn't know), the block shows the source and a note that it is drawn in the PDF.
+
+```latex
+Start from the uniform superposition
+\begin{equation}
+  \ket{s} = H^{\otimes n}\ket{0}^{\otimes n} = \frac{1}{\sqrt{N}} \sum_{x=0}^{N-1} \ket{x}.
+  \label{eq:uniform}
+\end{equation}
+```
+
+Unnumbered equations use `equation*` or `align*`. A new equation block joins the paragraph above it (`before: 'join'`), as above, because that is what a sentence that runs into an equation needs.
+
+### Raw LaTeX (v0.1)
+
+`source`, edited in CodeMirror with LaTeX colors. Written exactly as typed; the app never changes it. Everything the app doesn't know becomes one of these, so nothing in a file is lost.
+
+### Circuit (v0.2)
+
+`id` (the figure's label), `qasm` (OpenQASM 2, the format QSound exports), `caption` (inline), `label`, `placement`.
+
+```latex
+% begin circuit fig:grover-2q
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% qreg q[2];
+% creg c[2];
+% h q;
+% cz q[0],q[1];
+% h q;
+% x q;
+% cz q[0],q[1];
+% x q;
+% h q;
+% measure q -> c;
+\begin{figure}[ht]
+  \centering
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{H} & \ctrl{1} & \gate{H} & \gate{X} & \ctrl{1} & \gate{X} & \gate{H} & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{H} & \control{} & \gate{H} & \gate{X} & \control{} & \gate{X} & \gate{H} & \meter{}
+  \end{quantikz}
+  \caption{Grover's search for $\ket{11}$ on two qubits: the oracle, then the diffusion step.}
+  \label{fig:grover-2q}
+\end{figure}
+% end circuit fig:grover-2q
+```
+
+The marker lines don't name the app, so renaming it later breaks no files.
+
+How the quantikz is written (our own writer, `quantikz2`):
+
+- One row per qubit, each starting with `\lstick{$\ket{0}$}`.
+- Each gate goes in the first column where all its qubits are free; a `barrier` starts a new column.
+- `h x y z s sdg t tdg sx` become `\gate{H}` and so on; `rx ry rz p u` become `\gate{R_x(\pi/2)}` and so on, with angles written as fractions of π when they are exact.
+- `cx` becomes `\ctrl{k}` over `\targ{}`; `cz` becomes `\ctrl{k}` over `\control{}`; `swap` becomes `\swap{k}` over `\targX{}`; `ccx` and `cswap` get two controls.
+- `measure` becomes `\meter{}`. Classical wires are not drawn in v0.2.
+- No padding with `\qw`: quantikz2 draws wires by itself.
+- OpenQASM that defines its own gates, or uses `if` or `opaque`, is refused with a message naming the line. The gate list gets checked against what QSound exports, at the start of v0.2.
+
+What the block shows: the circuit compiled by TeX on its own (a `standalone` file, about 0.5 s on this Mac), kept until the circuit changes. Edit circuit opens the editing grid: wires as lines, gates as labeled boxes, dragged from a gate list. The grid gets its own mockup round at the start of v0.2.
+
+Reading back: the app reads the OpenQASM from the comments and the caption, label and placement from their lines, writes the quantikz again, and compares it with the file. If they differ, the quantikz was edited by hand: the block says so and offers "Keep my LaTeX" (the block becomes raw LaTeX) or "Rewrite from the circuit". Until he picks, the file's text is kept as it is.
+
+- Copy as quantikz: copies the `quantikz` environment, with a first comment line naming the packages it needs.
+- Save as `.tex` figure: writes the whole marked figure to a file he names, for `\input{}` in a paper written elsewhere.
+- Paste OpenQASM: makes a circuit block from QSound's export. Pasting Qiskit code needs Python, so it waits for v0.3.
+
+### Notation helpers (v0.2, proposed)
+
+- Typing `|psi>` becomes `$\ket{\psi}$` in text, or `\ket{\psi}` in math; `<psi|` becomes `\bra{\psi}`. Greek letter names become the letter.
+- A short insert list of common states (`|0>`, `|1>`, `|+>`, `|->`, the four Bell states) and gate matrices (H, X, Y, Z, CNOT).
+- They write `\ket{}` and `\bra{}` and add `\usepackage{braket}`. `\braket{a|b}` is written in braket's one-argument form, which KaTeX also draws. quantikz2 defines `\braket` with two arguments, but only when nothing defined it first, so the app loads braket before TikZ.
+
+### Figure (v0.3)
+
+An image in `figures/`, with `width` (part of the line width), caption, label, placement.
+
+```latex
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.8\linewidth]{figures/setup.pdf}
+  \caption{…}
+  \label{fig:setup}
+\end{figure}
+```
+
+### Citations (v0.3)
+
+- `references.bib` sits next to the paper and is edited in a References panel: paste BibTeX entries or import a `.bib` file. Looking entries up by DOI would need the internet, which the app doesn't use.
+- Typing `[@` or the toolbar's cite button searches the keys and inserts `\cite{key}`.
+- A References block at the end writes `\bibliographystyle{plain}` and `\bibliography{references}`. latexmk runs BibTeX by itself.
+
+### Histogram (v0.3)
+
+Run on a circuit block runs our TypeScript simulator (`shots`, `seed`) and adds a histogram block linked to the circuit. The counts are written into the `.tex` as text and drawn by TeX with pgfplots, and the caption starts by saying they are simulated. With the sample circuit, 1000 shots give 1000 counts of `11` (Qiskit Aer gave the same on this Mac):
+
+```latex
+% begin histogram fig:grover-2q-counts from fig:grover-2q shots=1000 seed=1
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, symbolic x coords={00,01,10,11}, xtick=data,
+        xlabel={Outcome}, ylabel={Counts}, ymin=0, width=0.6\linewidth, height=5cm]
+      \addplot coordinates {(00,0) (01,0) (10,0) (11,1000)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Simulated measurement counts for Figure~\ref{fig:grover-2q}, 1000 shots.}
+  \label{fig:grover-2q-counts}
+\end{figure}
+% end histogram fig:grover-2q-counts
+```
+
+Why pgfplots and not matplotlib (proposed):
+
+- No Python: the counts come from the TypeScript simulator, so histograms work in v0.3 without the user's Python.
+- The fonts and sizes match the paper's, because TeX draws it.
+- The numbers stay readable in the `.tex`, so a reviewer or Git can see them, and they can be changed by hand.
+- pgfplots 1.18.2 is in TeX Live 2026 here, and a page with this histogram compiled in 0.44 s per pass on this Mac.
+- Cost: pgfplots' look is set by its options rather than matplotlib's styles, and a histogram for many qubits (dozens of outcomes) needs care with the axis labels.
+
+If the circuit changes after a run, the histogram says it is out of date until Run is pressed again.
+
+### Bloch sphere (v0.3)
+
+Needs the user's own Python with Qiskit or QuTiP (decision of 2026-12-05). Input: a single-qubit state as amplitudes or a Bloch vector, or one qubit of a circuit after a chosen step (its reduced state, computed by our simulator). The app runs Qiskit's `plot_bloch_vector` or QuTiP's `Bloch` on it, saves `figures/<label>.pdf`, and writes a figure like the one above with the state in its marker comment. Without Python, the block says what to install.
+
+## Compiling
+
+- v0.1 runs `latexmk -pdf` with the installed TeX. A Mac app doesn't get the terminal's PATH, so the app also looks in `/Library/TeX/texbin`. Without TeX it shows a message with MacTeX's address to open in the browser.
+- It compiles after typing stops for a moment, and at once on ⌘↩ or Compile. One compile at a time; edits made during a compile start another when it ends.
+- Build files go to the cache folder; the PDF is copied next to the `.tex`.
+- Errors: the log is read, and each error is put on the block whose lines it names (the app knows where each block sits in the file it wrote). The block gets a red mark and the message, the status bar counts errors, and the last good PDF stays in view.
+- Circuits compile on their own for their picture in the block, kept until they change, so typing never waits on TikZ.
+- Tectonic comes before anyone without TeX tries the app. Exported `.tex` is tested under both pdfLaTeX and Tectonic (decision of 2026-12-05).
+
+## Roadmap
+
+v0.1, the block editor:
+
+- Open, edit and save `.tex`, byte for byte the same when nothing changed; reload when the file changes on disk.
+- Blocks: heading, paragraph, equation, raw LaTeX, plus title and abstract (proposed).
+- The Document panel for the preamble.
+- Compile with the installed TeX, the PDF in view, errors on their blocks.
+- The main window in the layout he picks; keyboard use with visible focus.
+- New paper from the template.
+- Not in v0.1: circuits (they show as raw LaTeX), notation helpers, figures, citation editing.
+
+v0.2, circuits:
+
+- The circuit block: editing grid (mocked up first), OpenQASM stored in the file, the `quantikz2` writer, its own compile for the picture, hand-edit check, copy as quantikz, save as `.tex` figure, paste OpenQASM.
+- Notation helpers (proposed to join v0.2).
+
+v0.3, the rest of a paper:
+
+- Citations with `references.bib`, image figures, histograms (pgfplots), Bloch spheres and pasting Qiskit code (the user's Python).
+
+Before anyone else tries it: Tectonic bundled, whatever version that falls in.
+
+Later, not scheduled: templates (arXiv, IEEE, APS), Git sync, importing existing `.tex` (more of other people's LaTeX read as blocks: v0.1 already opens any `.tex`, but much of it lands in raw LaTeX blocks), the QSound link, lists and tables as blocks, clicking in the PDF to jump to the block, shipping Python inside the app, Windows and Linux.
+
+## Not planned
+
+Its own file format, a cloud service, accounts, AI features, real-time collaboration.

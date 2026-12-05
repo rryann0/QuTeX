@@ -1,0 +1,70 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{braket}
+\usepackage{tikz}
+\usetikzlibrary{quantikz2}
+
+\title{Grover's search on two qubits}
+\author{[Author]}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This sample page shows Grover's search on two qubits: the uniform superposition, one call to the oracle and one diffusion step, which together find the marked state with certainty.
+\end{abstract}
+
+\section{The search problem}
+
+We are given $N = 2^n$ items, one of which is marked. Checking items one at a time takes about $N/2$ queries on average. Grover's algorithm finds the marked item with high probability after about $\frac{\pi}{4}\sqrt{N}$ queries.
+
+\section{One iteration}
+
+Start from the uniform superposition
+\begin{equation}
+  \ket{s} = H^{\otimes n}\ket{0}^{\otimes n} = \frac{1}{\sqrt{N}} \sum_{x=0}^{N-1} \ket{x}.
+  \label{eq:uniform}
+\end{equation}
+
+Each iteration applies the oracle $O$, which flips the sign of the marked state $\ket{w}$, and then the diffusion operator
+\begin{equation}
+  D = 2\ket{s}\bra{s} - I.
+  \label{eq:diffusion}
+\end{equation}
+
+After $k$ iterations the marked state is measured with probability $\sin^2\big((2k+1)\theta\big)$, where $\sin\theta = 1/\sqrt{N}$. For $N = 4$, $\theta = \pi/6$, so a single iteration gives $\sin^2(\pi/2) = 1$.
+
+The circuit in Figure~\ref{fig:grover-2q} marks $\ket{11}$ and runs one iteration:
+\begin{enumerate}
+  \item Hadamard gates on both qubits prepare $\ket{s}$.
+  \item A controlled-$Z$ gate is the oracle for $\ket{11}$.
+  \item The diffusion step is $H$, $X$, controlled-$Z$, $X$, $H$.
+\end{enumerate}
+
+% begin circuit fig:grover-2q
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% qreg q[2];
+% creg c[2];
+% h q;
+% cz q[0],q[1];
+% h q;
+% x q;
+% cz q[0],q[1];
+% x q;
+% h q;
+% measure q -> c;
+\begin{figure}[ht]
+  \centering
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{H} & \ctrl{1} & \gate{H} & \gate{X} & \ctrl{1} & \gate{X} & \gate{H} & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{H} & \control{} & \gate{H} & \gate{X} & \control{} & \gate{X} & \gate{H} & \meter{}
+  \end{quantikz}
+  \caption{Grover's search for $\ket{11}$ on two qubits: the oracle, then the diffusion step.}
+  \label{fig:grover-2q}
+\end{figure}
+% end circuit fig:grover-2q
+
+\end{document}
