@@ -252,6 +252,19 @@ describe('autosave off', () => {
     expect(t.fake.kept.size).toBe(0);
   });
 
+  it('asks once when closing and quitting at the same time', async () => {
+    const t = setup({ autosave: false });
+    t.type('Two.\n');
+    t.fake.answers.push('cancel');
+    const [byWindow, byQuit] = await Promise.all([t.session.close(), t.session.close()]);
+    expect([byWindow, byQuit]).toEqual([false, false]);
+    expect(t.fake.asked).toEqual(['Do you want to save the changes to paper.tex?']);
+    // Asked again later, it asks again.
+    t.fake.answers.push('dont-save');
+    expect(await t.session.close()).toBe(true);
+    expect(t.fake.asked.length).toBe(2);
+  });
+
   it('closes without asking when nothing is unsaved', async () => {
     const t = setup({ autosave: false });
     expect(await t.session.close()).toBe(true);

@@ -4,6 +4,8 @@
 //! TypeScript front end (src/latex/, src/file/).
 
 mod files;
+#[cfg(target_os = "macos")]
+mod quit;
 mod recovery;
 mod settings;
 
@@ -66,17 +68,33 @@ fn launch_path() -> Option<String> {
     path.is_file().then(|| path.to_string_lossy().into_owned())
 }
 
+/// The page listens for quit requests from now on (src/quit.rs).
+#[tauri::command]
+fn quit_ready() {
+    #[cfg(target_os = "macos")]
+    quit::ready();
+}
+
+/// The page's answer to a quit request: quit, or stay.
+#[tauri::command]
+fn quit_reply<R: Runtime>(app: AppHandle<R>, quit: bool) {
+    #[cfg(target_os = "macos")]
+    let _ = app.run_on_main_thread(move || quit::reply(quit));
+    #[cfg(not(target_os = "macos"))]
+    if quit {
+        app.exit(0);
+    }
+}
+
 const OPEN: &str = "open";
 const SAVE: &str = "save";
 const AUTOSAVE: &str = "autosave";
-const QUIT: &str = "quit";
 
 /// File > Autosave, kept so its tick can be read when it is clicked.
 struct AutosaveItem<R: Runtime>(CheckMenuItem<R>);
 
 /// macOS's standard menus, as Tauri makes them, with Open… (⌘O), Save (⌘S)
-/// and Autosave in File. Quit is the app's own item, so that quitting asks
-/// about unsaved changes as closing the window does.
+/// and Autosave in File. Quitting asks about unsaved changes (src/quit.rs).
 fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let info = app.package_info();
     let about = AboutMetadata {
@@ -101,7 +119,7 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &PredefinedMenuItem::hide(app, None)?,
             &PredefinedMenuItem::hide_others(app, None)?,
             &separator()?,
-            &MenuItem::with_id(app, QUIT, format!("Quit {}", info.name), true, Some("CmdOrCtrl+Q"))?,
+            &PredefinedMenuItem::quit(app, None)?,
         ],
     )?;
     let file = Submenu::with_items(
@@ -151,13 +169,6 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         // The front end shows the dialogs and does the reading and saving.
         OPEN => drop(app.emit("menu-open", ())),
         SAVE => drop(app.emit("menu-save", ())),
-        QUIT => {
-            if app.webview_windows().is_empty() {
-                app.exit(0);
-            } else {
-                drop(app.emit("menu-quit", ()));
-            }
-        }
         AUTOSAVE => {
             // The menu has already ticked or unticked the item.
             let on = app.state::<AutosaveItem<R>>().0.is_checked().unwrap_or(true);
@@ -176,6 +187,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .menu(menu)
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
+        .setup(|app| {
+            #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                quit::install(move || !handle.webview_windows().is_empty() && handle.emit("quit-requested", ()).is_ok());
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = app;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             read_tex,
             write_tex,
@@ -184,7 +205,9 @@ pub fn run() {
             discard_recovery,
             recoveries,
             autosave_setting,
-            launch_path
+            launch_path,
+            quit_ready,
+            quit_reply
         ])
         .run(tauri::generate_context!())
         .expect("the app failed to start");

@@ -20,3 +20,9 @@ tauri = { version = "2.13.0", features = [] }
 tauri-plugin-dialog = "2.9.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+
+# For answering macOS's "may the app quit?" (src/quit.rs). Both are already
+# used by tao, Tauri's window layer.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder"] }

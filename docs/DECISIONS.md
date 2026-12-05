@@ -58,3 +58,4 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-05: Autosave saves 1 s after typing stops, the recovery copy is kept after 2 s, and "Reloaded" shows for 6 s.
 - 2026-12-05: Quitting from the Dock's menu or at logout asks about unsaved changes too: the app answers macOS's quit question itself, as tao doesn't.
 - 2026-12-05: v0.1 step 3 is committed on the branch `v0.1-step-3`, made from `v0.1-step-2`.
+- 2026-12-05: The quit question works in the real app ("yes it worked": Dock > Quit and ⌘Q with unsaved changes). Committed on `v0.1-step-3`, after step 3.

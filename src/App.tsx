@@ -134,9 +134,16 @@ export function App() {
         if (path) await openPath(path);
       }),
       listen('menu-save', () => void shownNow().save('user')),
-      // Quitting closes the window, which asks about unsaved changes; the
-      // app ends with its last window.
-      listen('menu-quit', () => void win.close()),
+      // macOS wants to quit (⌘Q, the Dock, logging out): ask as closing does,
+      // then answer (src-tauri/src/quit.rs).
+      listen('quit-requested', async () => {
+        let quit = false;
+        try {
+          quit = await shownNow().close();
+        } finally {
+          await invoke('quit_reply', { quit });
+        }
+      }),
       listen<boolean>('autosave-changed', (e) => {
         settings.autosave = e.payload;
         shownNow().setAutosave(e.payload);
@@ -149,6 +156,7 @@ export function App() {
         else shownNow().blurred();
       }),
     ];
+    void Promise.all(stops).then(() => invoke('quit_ready'));
     return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
   }, [openPath]);
 

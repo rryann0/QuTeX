@@ -68,6 +68,7 @@ export class Session {
   private looking = false;
   private recoveryKept = false;
   private closed = false;
+  private closing: Promise<boolean> | null = null;
   private readonly o: SessionOptions;
 
   constructor(o: SessionOptions) {
@@ -165,9 +166,18 @@ export class Session {
     });
   }
 
-  // Before the window closes or shows another file. Resolves false when the
-  // person chose Cancel, or Save and the save didn't happen.
-  async close(): Promise<boolean> {
+  // Before the window closes, the app quits or another file is shown.
+  // Resolves false when the person chose Cancel, or Save and the save didn't
+  // happen. Asked again while the question is up (closing the window, then
+  // quitting from the Dock), it gives the same answer and asks once.
+  close(): Promise<boolean> {
+    this.closing ??= this.ask().finally(() => {
+      this.closing = null;
+    });
+    return this.closing;
+  }
+
+  private async ask(): Promise<boolean> {
     if (this.closed) return true;
     this.clear('autosave');
     this.clear('recovery');
