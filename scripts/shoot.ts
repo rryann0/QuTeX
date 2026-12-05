@@ -3,6 +3,9 @@
 // macOS, and writes a page that shows them all. Starts its own Vite server.
 //
 //   node scripts/shoot.ts <folder under screens/>      e.g. v0.1-step-2
+//   node scripts/shoot.ts v0.1-step-4 compiling        step 4's pictures only
+//
+// Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
 // With his paper in assets-inbox/ (never in git), it also takes its title
 // block, into screens/ only.
@@ -16,6 +19,7 @@ import type { DevHooks } from '../src/App.tsx';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
+const only = process.argv[3]; // 'compiling': step 4's pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -134,6 +138,167 @@ const saving: Shot[] = [
   },
 ];
 
+
+// Step 4: compiling, the PDF, errors on their blocks, Page and Three panes.
+// Each picture starts from a fresh page (the sample, in Page).
+type CompileShot = {
+  png: string;
+  about: string;
+  url?: string; // after http://localhost:1421/
+  width?: number;
+  // Returns the page to take, when that isn't the main window.
+  run: (page: Page) => Promise<Page | void>;
+};
+
+const compiledNow = (page: Page) =>
+  page.waitForFunction(
+    () => {
+      const s = (window as unknown as Required<DevHooks>).qutex.compiler().getStatus();
+      return s.upToDate && !s.running;
+    },
+    null,
+    { timeout: 20000, polling: 50 },
+  );
+const pdfDrawn = (page: Page) => page.waitForSelector('canvas.pdf-page[data-rendered="yes"]', { timeout: 10000 });
+async function showFile(page: Page, file: string, text = fixture(file)) {
+  await page.evaluate(([n, t]) => (window as unknown as Required<DevHooks>).showTex(n, t), [file, text]);
+  await page.waitForFunction((t) => (window as unknown as { currentTex?: () => string }).currentTex?.() === t, text);
+  await compiledNow(page);
+}
+const toPanes = (page: Page) => page.getByRole('radio', { name: 'Panes' }).click();
+const SMALL = fixture('grover-sample.tex');
+
+
+const compiling: CompileShot[] = [
+  {
+    png: 'page.png',
+    about: 'Page (the layout a document opens in): compiled when it opened. The toolbar says the PDF is up to date; Open PDF puts it in a window of its own. The status bar names TeX, the last compile’s time and the pages.',
+    run: async (page) => {
+      await compiledNow(page);
+      await page.waitForFunction(() => /pages?/.test(document.querySelector('.statusbar')?.textContent ?? ''));
+    },
+  },
+  {
+    png: 'pdf-window.png',
+    about: 'Open PDF in Page: the PDF in its own window (here 720×900), which can go on another screen. It follows the file shown and each new PDF.',
+    run: async (page) => {
+      await compiledNow(page);
+      const win = await page.context().newPage();
+      await win.setViewportSize({ width: 720, height: 900 });
+      await win.goto('http://localhost:1421/?window=pdf');
+      await pdfDrawn(win);
+      await win.waitForTimeout(300);
+      return win;
+    },
+  },
+  {
+    png: 'panes-pdf.png',
+    about: 'Three panes: the outline and the insert list, the document, and the PDF (fit to the pane’s width, zoom at the top right). The toggle at the top right switches; each file remembers its layout.',
+    run: async (page) => {
+      await compiledNow(page);
+      await toPanes(page);
+      await pdfDrawn(page);
+    },
+  },
+  {
+    png: 'panes-block.png',
+    about: 'Three panes, Selected block tab, the cursor in a paragraph: its kind and the LaTeX it writes (read-only here). The open question is what this tab holds in v0.1.',
+    run: async (page) => {
+      await compiledNow(page);
+      await toPanes(page);
+      await cursorAt(page, 'one of which is marked');
+      await page.getByRole('tab', { name: 'Selected block' }).click();
+      await cursorAt(page, 'one of which is marked');
+    },
+  },
+  {
+    png: 'stale.png',
+    about: 'Just after typing (Three panes): the PDF is out of date until the compile a second after typing stops. ⌘↩ or Compile starts one at once.',
+    run: async (page) => {
+      await compiledNow(page);
+      await toPanes(page);
+      await pdfDrawn(page);
+      await cursorAt(page, 'queries.');
+      await page.keyboard.type(' A sentence.');
+      await page.waitForTimeout(150);
+    },
+  },
+  {
+    png: 'errors.png',
+    about: 'TeX’s errors on their blocks: a red outline round each block with an error, and TeX’s message under it (the command it didn’t know, and the line). The cursor is in the list.',
+    run: async (page) => {
+      await showFile(page, 'errors.tex');
+      await cursorAt(page, 'The oracle marks');
+      await page.evaluate(() => (document.querySelector('.editor-scroll')!.scrollTop = 120));
+    },
+  },
+  {
+    png: 'error-list.png',
+    about: 'The toolbar’s error count pressed: every error with where it is. Picking one goes to its block; errors outside the blocks (the preamble, a file read with \\input) are listed here only.',
+    run: async (page) => {
+      await showFile(page, 'errors.tex');
+      await page.locator('.titlebar .compile-state').click();
+      await page.waitForTimeout(150);
+    },
+  },
+  {
+    png: 'last-good.png',
+    about: 'An error typed into a document that compiled (Three panes): the error goes on its block, and the last PDF made without errors stays.',
+    run: async (page) => {
+      await showFile(page, 'grover-sample.tex', SMALL);
+      await toPanes(page);
+      await pdfDrawn(page);
+      await cursorAt(page, 'queries.');
+      // As if typed: a command TeX doesn't know, in inline math.
+      await page.evaluate(() =>
+        (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor
+          .chain()
+          .insertContent([{ type: 'text', text: ' Each query costs ' }, { type: 'math', attrs: { latex: '\\Cost{1}' } }, { type: 'text', text: '.' }])
+          .run(),
+      );
+      await page.waitForTimeout(1200);
+      await compiledNow(page);
+      await page.waitForSelector('.block-error');
+      await page.waitForTimeout(150);
+    },
+  },
+  {
+    png: 'errors-panes.png',
+    about: 'A file with errors and no PDF yet (Three panes): the PDF pane says why.',
+    run: async (page) => {
+      await showFile(page, 'errors.tex');
+      await toPanes(page);
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'no-tex.png',
+    about: 'No TeX on the Mac (Three panes): the toolbar and the PDF pane say so. Pressing either asks whether to open MacTeX’s page.',
+    run: async (page) => {
+      await toPanes(page);
+      await page.waitForSelector('.pdf-note button');
+    },
+  },
+  {
+    png: 'toolbar-1280.png',
+    width: 1280,
+    about: 'A window 1280 wide (Page): the Text and Insert buttons drop their words to make room; below 1360 points only.',
+    run: async (page) => {
+      await compiledNow(page);
+    },
+  },
+  {
+    png: 'toolbar-1280-panes.png',
+    width: 1280,
+    about: 'The same width in Three panes.',
+    run: async (page) => {
+      await compiledNow(page);
+      await toPanes(page);
+      await pdfDrawn(page);
+    },
+  },
+];
+
 const shots: Shot[] = [
   ...saving,
   { file: 'grover-sample.tex', png: 'paper-top.png', about: 'The paper sample as the app opens it, nothing selected.' },
@@ -211,6 +376,8 @@ const shots: Shot[] = [
   { file: 'inline-markup.tex', png: 'all-markup.png', about: 'Every block and inline markup v0.1 reads.', scroll: 'bottom' },
 ];
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
+if (only === 'compiling') shots.length = 0;
+const compileShots = only === 'compiling' ? compiling : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();
@@ -241,6 +408,21 @@ try {
     await page.screenshot({ path: out + s.png });
     console.log('wrote', out + s.png);
   }
+  await page.close();
+  for (const s of compileShots) {
+    const context = await browser.newContext({ viewport: { width: s.width ?? 1470, height: 956 }, deviceScaleFactor: 2 });
+    const p = await context.newPage();
+    p.on('pageerror', (e) => console.error('page error:', e.message));
+    if (s.png === 'no-tex.png') await p.route('**/__qutex/info', (r) => r.fulfill({ json: { found: false, distribution: null } }));
+    await p.goto(`http://localhost:1421/${s.url ?? ''}`);
+    await p.waitForFunction(() => 'qutex' in window);
+    await p.evaluate(() => document.fonts.ready);
+    const shot = (await s.run(p)) ?? p;
+    await p.waitForTimeout(200);
+    await shot.screenshot({ path: out + s.png });
+    console.log('wrote', out + s.png);
+    await context.close();
+  }
 } finally {
   await browser.close();
   await server.close();
@@ -251,8 +433,11 @@ const real = [
   { png: 'real-window.png', about: 'The real app window (Tauri, macOS), taken with screencapture: a file named on the command line, opened.' },
   { png: 'real-reloaded.png', about: 'The real app, two seconds after its file was changed from outside (a heading renamed, saved the way VS Code saves): reloaded.' },
   { png: 'real-restore-dialog.png', about: 'The real app at start, with a recovery copy left from before: macOS’s dialog offers the changes back.' },
+  { png: 'real-page.png', about: 'The real app (Tauri, macOS), taken with screencapture: a file compiled by the installed TeX, in Page.' },
+  { png: 'real-pdf-window.png', about: 'The real app: Open PDF, the PDF in its own window beside the main one.' },
+  { png: 'real-panes.png', about: 'The real app in Three panes, with an error typed into a block.' },
 ].filter((r) => existsSync(out + r.png));
-const figures = [...real, ...shots]
+const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)
   .join('\n');
 writeFileSync(
@@ -260,7 +445,7 @@ writeFileSync(
   `<!doctype html><meta charset="utf-8"><title>${folder}</title>
 <style>body{font:14px/1.5 -apple-system,sans-serif;margin:24px;color:#18181b}img{width:1470px;max-width:100%;border:1px solid #d4d4d8}figure{margin:0 0 32px}</style>
 <h1>${folder}</h1>
-<p>Playwright's WebKit at 1470&times;956. Sample content, except his-paper.png.</p>
+<p>Playwright's WebKit at 1470&times;956 (unless the caption says otherwise). Sample content, except his-paper.png.</p>
 ${figures}
 `,
 );

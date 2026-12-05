@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "pdf",
+  "description": "What Page's PDF window may ask of the back end: events from the main window, and its own title",
+  "windows": [
+    "pdf"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-title"
+  ]
+}

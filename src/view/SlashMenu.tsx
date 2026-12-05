@@ -11,6 +11,7 @@ import { Braces, Heading1, Heading2, Heading3, List, Sigma } from 'lucide-react'
 import { insertBlock } from '../editor/commands.ts';
 import type { InsertKind } from '../editor/commands.ts';
 import { storageOf } from '../editor/plugins.ts';
+import { useRelayout } from './useRelayout.ts';
 
 const ITEMS: { kind: InsertKind; label: string; icon: ReactNode }[] = [
   { kind: 1, label: 'Heading 1', icon: <Heading1 size={15} /> },
@@ -81,6 +82,7 @@ export function SlashMenu({ editor, sheet }: { editor: Editor; sheet: HTMLElemen
     };
   });
 
+  useRelayout(editor, open && !!slash);
   if (!open || !slash || !sheet) return null;
   // The editor has drawn the / by the time this renders.
   const at = editor.view.coordsAtPos(slash.cursor);

@@ -90,6 +90,12 @@ export class Session {
   };
   getStatus = () => this.status;
 
+  // Is `text` what the file holds now (as last read or saved)? The PDF goes
+  // next to the file only when it was made from the file's text.
+  onDisk(text: string): boolean {
+    return this.diskText === text;
+  }
+
   // ---- From the window ------------------------------------------------------
 
   // The editor's text as it would be saved. Looking at the file every second

@@ -1,13 +1,14 @@
 // The toolbar in the window's title bar (docs/SPEC.md, "What both share"),
-// from the approved mockups (mockups/src/Chrome.tsx). Step 2 has the parts
-// that work now: the file name, the style menu, bold and italic, and the
-// buttons that insert an equation, a list or a raw LaTeX block. Compile, the
-// PDF and the layout toggle arrive with step 4; Circuit and the ket with v0.2.
+// from the approved mockups (mockups/src/Chrome.tsx): the file name, the
+// style menu, bold and italic, the buttons that insert an equation, a list or
+// a raw LaTeX block, then (step 4) whether the PDF is up to date, Compile,
+// Open PDF or the right pane's button, and the layout toggle. Circuit and the
+// ket arrive with v0.2.
 
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
-import { Bold, Braces, ChevronDown, FileText, Italic, List, PanelLeft, Sigma } from 'lucide-react';
+import { Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, Italic, List, PanelLeft, PanelRight, Play, Sigma } from 'lucide-react';
 import { currentStyle, inText, insertBlock, isItalic, setStyle, toggleItalic } from '../editor/commands.ts';
 import type { InsertKind, Style } from '../editor/commands.ts';
 import { currentTopPos } from '../editor/plugins.ts';
@@ -72,22 +73,71 @@ function StyleMenu({ editor }: { editor: Editor }) {
   );
 }
 
+// In a narrow window the insert buttons show their icons only (styles.css).
 function InsertButton({ editor, kind, icon, label, keys }: { editor: Editor; kind: InsertKind; icon: ReactNode; label: string; keys?: string }) {
   return (
     <button
       type="button"
       tabIndex={0}
       className="text-btn"
+      aria-label={label}
       title={keys ? `Insert ${label.toLowerCase()} (${keys})` : `Insert ${label.toLowerCase()}`}
       onMouseDown={keepFocus}
       onClick={() => insertBlock(editor, kind)}
     >
-      {icon} {label}
+      {icon} <span className="lbl">{label}</span>
     </button>
   );
 }
 
-export function TitleBar(props: { editor: Editor; name: string; sample: boolean; sidebar: boolean; onSidebar: () => void }) {
+export type LayoutName = 'page' | 'panes';
+
+// Page or Three panes (docs/SPEC.md, "The main window").
+export function LayoutToggle({ layout, onLayout }: { layout: LayoutName; onLayout: (l: LayoutName) => void }) {
+  return (
+    <div className="seg" role="radiogroup" aria-label="Layout">
+      <button type="button" tabIndex={0} role="radio" aria-checked={layout === 'page'} title="Page" onClick={() => onLayout('page')}>
+        <FileText size={15} aria-hidden /> Page
+      </button>
+      <button type="button" tabIndex={0} role="radio" aria-checked={layout === 'panes'} title="Three panes" onClick={() => onLayout('panes')}>
+        <Columns3 size={15} aria-hidden /> Panes
+      </button>
+    </div>
+  );
+}
+
+// The right end of the toolbar: the PDF's state, Compile, then Open PDF
+// (Page) or the right pane's button (Three panes), and the toggle.
+export function CompileBar(props: {
+  state: ReactNode;
+  layout: LayoutName;
+  rightPane: boolean;
+  onCompile: () => void;
+  onOpenPdf: () => void;
+  onRightPane: () => void;
+  onLayout: (l: LayoutName) => void;
+}) {
+  return (
+    <>
+      {props.state}
+      <button type="button" tabIndex={0} className="text-btn" title="Compile now (⌘↩)" onMouseDown={keepFocus} onClick={props.onCompile}>
+        <Play size={15} aria-hidden /> Compile
+      </button>
+      {props.layout === 'page' ? (
+        <button type="button" tabIndex={0} className="text-btn" title="Open the PDF in its own window" onClick={props.onOpenPdf}>
+          <ExternalLink size={15} aria-hidden /> Open PDF
+        </button>
+      ) : (
+        <IconButton label={props.rightPane ? 'Hide right pane' : 'Show right pane'} pressed={props.rightPane} onClick={props.onRightPane}>
+          <PanelRight size={17} aria-hidden />
+        </IconButton>
+      )}
+      <LayoutToggle layout={props.layout} onLayout={props.onLayout} />
+    </>
+  );
+}
+
+export function TitleBar(props: { editor: Editor; name: string; sample: boolean; sidebar: boolean; onSidebar: () => void; children?: ReactNode }) {
   const { editor } = props;
   const { bold, italic, text } = useEditorState({
     editor,
@@ -119,6 +169,7 @@ export function TitleBar(props: { editor: Editor; name: string; sample: boolean;
         <InsertButton editor={editor} kind="raw" icon={<Braces size={15} aria-hidden />} label="Raw LaTeX" keys="⇧⌘L" />
       </div>
       <div className="spacer" data-tauri-drag-region />
+      {props.children}
     </header>
   );
 }

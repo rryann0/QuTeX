@@ -5,6 +5,7 @@
 
 import type { Dialogs, Disk, Recovery } from './backend.ts';
 import { fileName, wording } from './backend.ts';
+import { NO_TEX } from '../compile/status.ts';
 
 export interface Fake {
   disk: Disk;
@@ -17,6 +18,7 @@ export interface Fake {
   unreadable: Set<string>; // paths that can't be read (as if not UTF-8)
   put(path: string, text: string): void; // another app saves the file
   remove(path: string): void; // another app moves or deletes it
+  placed: { pdf: string; tex: string }[]; // PDFs put next to a document (src/compile/)
 }
 
 export function makeFake(): Fake {
@@ -80,6 +82,10 @@ export function makeFake(): Fake {
     async problem(title) {
       asked.push(title);
     },
+    async noTex() {
+      asked.push(NO_TEX.title);
+      return answer<'open' | 'later'>('later') === 'open';
+    },
   };
 
   return {
@@ -93,5 +99,6 @@ export function makeFake(): Fake {
     unreadable,
     put: (path, text) => void files.set(path, { text, stamp: `s${++n}` }),
     remove: (path) => void files.delete(path),
+    placed: [],
   };
 }

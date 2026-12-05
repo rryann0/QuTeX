@@ -1,7 +1,9 @@
 // The app's window and the file shown in it. At start it opens a .tex file
 // named on the command line, or offers back unsaved changes kept from last
 // time, or shows the paper sample. File > Open… (⌘O) opens any .tex file.
-// The saving rules are in src/file/session.ts; compiling arrives in step 4.
+// The saving rules are in src/file/session.ts, the compiling rules in
+// src/compile/compiler.ts. Each document opens in the layout it was last
+// switched to, or else as a Page.
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -13,15 +15,23 @@ import type { Dialogs, Disk, Opened, Recovery } from './file/backend.ts';
 import { fileName, tauriDialogs, tauriDisk, textHash } from './file/backend.ts';
 import { makeFake } from './file/fake.ts';
 import { Session } from './file/session.ts';
+import { Compiler } from './compile/compiler.ts';
+import { devBuilder, tauriBuilder } from './compile/backend.ts';
+import type { Builder } from './compile/backend.ts';
+import { compileState } from './compile/status.ts';
+import { pdfLink } from './pdfLink.ts';
 import { Window, currentPlace } from './view/Window.tsx';
-import type { Place } from './view/Window.tsx';
+import type { Place, WindowActions } from './view/Window.tsx';
+import type { LayoutName } from './view/TitleBar.tsx';
 import sampleText from '../tests/fixtures/grover-sample.tex?raw';
 
 interface Shown {
   session: Session;
+  compiler: Compiler;
   doc: TexDocument; // the text shown, as blocks
   serial: number; // a new editor for every file opened or reloaded
   place: Place | null; // where the new editor puts the cursor and scrolls to
+  layout: LayoutName;
 }
 
 // In a plain browser (the checks in scripts/) the disk and the dialogs are
@@ -30,6 +40,8 @@ const tauri = isTauri();
 const fake = import.meta.env.DEV && !tauri ? makeFake() : null;
 const disk: Disk = fake ? fake.disk : tauriDisk;
 const dialogs: Dialogs = fake ? fake.dialogs : tauriDialogs;
+const builder: Builder = fake ? devBuilder(fake.placed) : tauriBuilder;
+const readPdf = (path: string) => builder.readPdf(path);
 
 const settings = { autosave: true };
 let serial = 0;
@@ -55,8 +67,31 @@ function newSession(path: string | null, name: string, diskText: string | null, 
   return session;
 }
 
-const shownFor = (session: Session, text: string): Shown => ({ session, doc: readDocument(text), serial: ++serial, place: null });
-const sample = () => shownFor(newSession(null, 'grover-sample.tex', sampleText, null), sampleText);
+// The layout a document was last switched to (kept in the app's settings, by
+// path); a document never switched opens as a Page. Documents with a circuit
+// will open in Three panes once circuits are blocks (v0.2).
+const sampleLayout: { layout: LayoutName } = { layout: 'page' };
+async function layoutFor(path: string | null): Promise<LayoutName> {
+  if (path === null) return sampleLayout.layout;
+  const kept = tauri ? await invoke<string | null>('layout_for', { path }).catch(() => null) : (devLayouts.get(path) ?? null);
+  return kept === 'panes' ? 'panes' : 'page';
+}
+const devLayouts = new Map<string, LayoutName>(); // in a plain browser
+
+// Settles once the app has decided, at start, what to show: the sample
+// shown meanwhile isn't compiled if a file opens in its place.
+let startedUp: () => void = () => {};
+const startup = new Promise<void>((resolve) => (startedUp = resolve));
+
+const shownFor = (session: Session, text: string, layout: LayoutName, after?: Promise<void>): Shown => ({
+  session,
+  compiler: new Compiler(builder, session, after),
+  doc: readDocument(text),
+  serial: ++serial,
+  place: null,
+  layout,
+});
+const sample = () => shownFor(newSession(null, 'grover-sample.tex', sampleText, null), sampleText, sampleLayout.layout, startup);
 const shownNow = () => latest!.session;
 
 const discard = (path: string) => disk.discardRecovery(path).catch(() => {});
@@ -67,9 +102,46 @@ export function App() {
 
   useEffect(() => {
     show = (next) => {
+      if (latest && latest.compiler !== next.compiler) latest.compiler.dispose();
       latest = next;
       setShown(next);
     };
+  }, []);
+
+  // The toggle: switches at once, and the document remembers it.
+  const onLayout = useCallback((layout: LayoutName) => {
+    const now = latest!;
+    if (now.layout === layout) return;
+    show({ ...now, layout, place: null, serial: now.serial });
+    const path = now.session.getStatus().path;
+    if (path === null) sampleLayout.layout = layout;
+    else if (tauri) void invoke('remember_layout', { path, layout }).catch(() => {});
+    else devLayouts.set(path, layout);
+  }, []);
+
+  // Page's PDF window, fed whenever what it shows changes, and when it opens.
+  useEffect(() => {
+    const { session, compiler } = shown;
+    const send = () => {
+      const c = compiler.getStatus();
+      pdfLink.send({ name: session.getStatus().name, pdf: c.pdf, note: { kind: compileState(c).kind, failure: c.failure } });
+    };
+    send();
+    const stops = [compiler.subscribe(send), session.subscribe(send), pdfLink.onReady(send)];
+    return () => stops.forEach((stop) => stop());
+  }, [shown]);
+
+  // ⌘↩ compiles. In the app the File menu's Compile item takes it first.
+  useEffect(() => {
+    if (tauri) return;
+    const keys = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        latest?.compiler.compileNow();
+      }
+    };
+    addEventListener('keydown', keys, true);
+    return () => removeEventListener('keydown', keys, true);
   }, []);
 
   useEffect(() => {
@@ -100,7 +172,7 @@ export function App() {
       if (choice === 'restore') text = copy.text;
       else await discard(path);
     } else if (copy) await discard(path);
-    show(shownFor(newSession(path, fileName(path), opened.text, opened.stamp), text));
+    show(shownFor(newSession(path, fileName(path), opened.text, opened.stamp), text, await layoutFor(path)));
   }, []);
 
   // At start: the file named on the command line, or the newest unsaved
@@ -109,6 +181,13 @@ export function App() {
     if (started) return;
     started = true;
     void (async () => {
+      try {
+        await start();
+      } finally {
+        startedUp();
+      }
+    })();
+    async function start() {
       if (tauri) settings.autosave = await invoke<boolean>('autosave_setting').catch(() => true);
       shownNow().setAutosave(settings.autosave);
       const named = tauri ? await invoke<string | null>('launch_path').catch(() => null) : null;
@@ -120,8 +199,8 @@ export function App() {
       const choice = await dialogs.restore(fileName(copy.path), copy.saved, opened !== null && copy.base !== textHash(opened.text));
       if (choice === 'discard') return discard(copy.path);
       if (!(await shownNow().close())) return;
-      show(shownFor(newSession(copy.path, fileName(copy.path), opened?.text ?? null, opened?.stamp ?? null), copy.text));
-    })();
+      show(shownFor(newSession(copy.path, fileName(copy.path), opened?.text ?? null, opened?.stamp ?? null), copy.text, await layoutFor(copy.path)));
+    }
   }, [openPath]);
 
   // The menus (src-tauri/src/lib.rs), closing the window, and focus.
@@ -134,6 +213,7 @@ export function App() {
         if (path) await openPath(path);
       }),
       listen('menu-save', () => void shownNow().save('user')),
+      listen('menu-compile', () => latest?.compiler.compileNow()),
       // macOS wants to quit (⌘Q, the Dock, logging out): ask as closing does,
       // then answer (src-tauri/src/quit.rs).
       listen('quit-requested', async () => {
@@ -177,6 +257,8 @@ export function App() {
     w.qutex = {
       fake,
       session: shownNow,
+      compiler: () => latest!.compiler,
+      setLayout: onLayout,
       open: openPath,
       showSample: async () => {
         if (await shownNow().close()) show(sample());
@@ -192,10 +274,38 @@ export function App() {
       delete w.showTex;
       delete w.qutex;
     };
-  }, [openPath]);
+  }, [openPath, onLayout]);
 
-  return <Window key={shown.serial} session={shown.session} doc={shown.doc} place={shown.place} />;
+  return (
+    <Window
+      key={shown.serial}
+      session={shown.session}
+      compiler={shown.compiler}
+      doc={shown.doc}
+      place={shown.place}
+      layout={shown.layout}
+      onLayout={onLayout}
+      actions={actions}
+    />
+  );
 }
+
+const actions: WindowActions = {
+  readPdf,
+  openPdf() {
+    const name = latest!.session.getStatus().name.replace(/\.tex$/, '') + '.pdf';
+    if (tauri) void invoke('open_pdf_window', { title: name }).catch((e) => dialogs.problem('Couldn’t open the PDF window', String(e)));
+    else window.open('/?window=pdf', 'qutex-pdf');
+  },
+  noTex() {
+    void dialogs.noTex().then((open) => {
+      if (open) return builder.openMacTeXPage();
+    });
+  },
+  failure(message) {
+    void dialogs.problem('Couldn’t compile', message);
+  },
+};
 
 export interface DevHooks {
   showTex?: (name: string, text: string) => Promise<void>;
@@ -205,5 +315,7 @@ export interface DevHooks {
     open: (path: string) => Promise<void>;
     showSample: () => Promise<void>;
     setAutosave: (on: boolean) => void;
+    compiler: () => Compiler;
+    setLayout: (layout: LayoutName) => void;
   };
 }

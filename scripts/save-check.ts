@@ -49,7 +49,9 @@ const onDisk = (page: Page, path: string) => inPage(page, (q, p: string) => q.fa
 const put = (page: Page, path: string, text: string) => inPage(page, (q, a: [string, string]) => q.fake.put(a[0], a[1]), [path, text]);
 const answer = (page: Page, ...answers: string[]) => inPage(page, (q, a: string[]) => void q.fake.answers.push(...a), answers);
 const asked = (page: Page) => inPage(page, (q) => q.fake.asked.splice(0), null);
-const statusText = (page: Page) => page.locator('.statusbar').innerText();
+// What the status bar says about saving (its first part; the rest is about
+// compiling).
+const statusText = (page: Page) => page.locator('.statusbar > [role="status"]').innerText();
 
 async function open(page: Page, file: string, text = load(file)) {
   await page.evaluate(([n, t]) => (window as unknown as Required<DevHooks>).showTex(n, t), [file, text]);
@@ -228,7 +230,7 @@ try {
     await cursorAt(page, 'basis:');
     await page.keyboard.type(' too');
     await page.waitForTimeout(1300);
-    const warn = page.locator('.statusbar .warn');
+    const warn = page.locator('.statusbar > [role="status"].warn');
     check('a failed save shows in the status bar', (await warn.count()) === 1 && (await warn.innerText()).startsWith('Couldn’t save hand-written.tex'));
     check('in red', (await warn.evaluate((el) => getComputedStyle(el).color)) === 'rgb(185, 28, 28)');
     await inPage(page, (q, p: string) => void q.fake.failing.delete(p), path);

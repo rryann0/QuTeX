@@ -14,7 +14,7 @@ Phase 2, written 2026-12-05. Ryan approved it the same day, with changes (`docs/
 Two layouts from the mockups, switched by a toggle at the top right of the toolbar (Page, Panes). Pictures: `screens/phase2/round-2/index.html`, code in `mockups/`.
 
 - Page (layout A): the outline on the left, the document as one white page in the middle, like Word. The PDF opens in its own window, which can go on another screen. A selected block's tools sit on the block.
-- Three panes (layout C): the outline and an insert list on the left, blocks in the middle, and a right pane with two tabs: the PDF, and the selected block's settings (for a circuit: caption, label, placement, its OpenQASM and the quantikz it writes).
+- Three panes (layout C): the outline and an insert list on the left, blocks in the middle, and a right pane with two tabs: the PDF, and the selected block's settings (for a circuit: caption, label, placement, its OpenQASM and the quantikz it writes). In v0.1 the Selected block tab shows the block's kind and the LaTeX it writes, read-only (decision of 2026-12-05).
 
 Which one a document opens in: a document without a circuit opens as a Page, a document with a circuit in Three panes. Clicking the toggle switches at once, and that document then remembers the choice; the app keeps it in its own settings, never in the `.tex`. Adding a circuit doesn't switch the layout while you work. Settings has "Layout for documents: by document (default), always Page, always Three panes".
 
@@ -230,7 +230,7 @@ A paragraph may start with a run-in title (`runIn`, inline), shown in bold like 
 
 ### Equation (v0.1)
 
-`latex`, `numbered`, optional `label`, and `env`: `equation` (one line) or `align` (several lines). Shown with KaTeX. Typed in MathLive, with a LaTeX button that switches to typing the source in CodeMirror. If KaTeX can't draw it (a macro it doesn't know), the block shows the source and a note that it is drawn in the PDF.
+`latex`, `numbered`, optional `label`, and `env`: `equation` (one line) or `align` (several lines). Shown with KaTeX. Typed in MathLive, with a LaTeX button that switches to typing the source in CodeMirror. If KaTeX can't draw it (a macro it doesn't know), the block shows the source and a note that it is drawn in the PDF (the second half left out when TeX reports an error on it).
 
 ```latex
 Start from the uniform superposition
@@ -372,10 +372,14 @@ Needs the user's own Python with Qiskit or QuTiP (decision of 2026-12-05). Input
 
 ## Compiling
 
-- v0.1 runs `latexmk -pdf` with the installed TeX. A Mac app doesn't get the terminal's PATH, so the app also looks in `/Library/TeX/texbin`. Without TeX it shows a message with MacTeX's address to open in the browser.
-- It compiles after typing stops for a moment, and at once on ⌘↩ or Compile. One compile at a time; edits made during a compile start another when it ends.
-- Build files go to the cache folder; the PDF is copied next to the `.tex`.
-- Errors: the log is read, and each error is put on the block whose lines it names (the app knows where each block sits in the file it wrote). The block gets a red mark and the message, the status bar counts errors, and the last good PDF stays in view.
+- v0.1 runs `latexmk -pdf` with the installed TeX (pdfLaTeX). A Mac app doesn't get the terminal's PATH, so the app also looks in `/Library/TeX/texbin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/texbin`. Built in step 4.
+- It runs in the document's folder, so `\input` and figures beside the `.tex` are found; build files go to the cache folder (`~/Library/Caches/<app id>/builds/<name>-<hash>/`). `-norc`: a `latexmkrc` in the folder is not run, as it is a Perl script. A compile that runs for two minutes is stopped, with everything it started.
+- When: as the document opens, a second after typing stops, and at once on ⌘↩, File > Compile or the toolbar's Compile. One compile at a time; one asked for during a compile starts when it ends.
+- The PDF is copied next to the `.tex` once the text it was made from is the text in the file: at once with autosave, at ⌘S with autosave off. The sample (not a file) gets no PDF beside it.
+- The toolbar says where the PDF stands: Compiling…, PDF up to date, PDF out of date (edited since), N errors, Couldn't compile (TeX stopped without an error in its log; pressing it says why) or No TeX found. The status bar names TeX ("pdfLaTeX, TeX Live 2026"), the last compile's time, the error count and the PDF's pages.
+- Errors: the log is read (`-file-line-error`, long lines), and each error is put on the block whose lines it names, from where each block sits in the file the app wrote. An error on the blank line after a block belongs to that block. The block gets a red outline, the same shape as the selected block's blue one, and TeX's message under it with the command it didn't know and the line (decision of 2026-12-05). Errors in the preamble, at `\end{document}`, in a file read with `\input`, or with no line are listed only in the toolbar: pressing the error count lists every error with where it is, and picking one goes to its block. The last PDF made without errors stays in view; before there is one, the PDF pane says "The PDF appears once TeX’s errors are fixed."
+- Without TeX: the toolbar and the PDF pane say so, and pressing either asks whether to open MacTeX's page (https://www.tug.org/mactex/) in the browser.
+- The PDF: drawn by pdf.js, fit to the pane's width (zoom 50% to 200% at the top right), with the page shown. A new PDF replaces each page once drawn, so the pane doesn't flash, and the scroll position stays. In Page it opens in its own window (Open PDF), which follows the file shown and each new PDF.
 - Circuits compile on their own for their picture in the block, kept until they change, so typing never waits on TikZ.
 - Tectonic comes before anyone without TeX tries the app. Exported `.tex` is tested under both pdfLaTeX and Tectonic (decision of 2026-12-05).
 

@@ -41,11 +41,16 @@ pub fn read_tex(path: &Path) -> Result<Opened, String> {
 /// Writes `contents` to `path`, replacing the file in one step and keeping
 /// its permissions. Gives the stamp of the file written.
 pub fn write_tex(path: &Path, contents: &str) -> Result<String, String> {
+    write_bytes(path, contents.as_bytes())
+}
+
+/// The same for any file: the PDF placed next to the document, say.
+pub fn write_bytes(path: &Path, contents: &[u8]) -> Result<String, String> {
     let fail = |e: std::io::Error| format!("Couldn't save {}: {e}.", name(path));
     let temp = temp_path(path);
     let result = (|| {
         let mut f = File::create(&temp)?;
-        f.write_all(contents.as_bytes())?;
+        f.write_all(contents)?;
         f.sync_all()?;
         if let Ok(meta) = fs::metadata(path) {
             fs::set_permissions(&temp, meta.permissions())?;

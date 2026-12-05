@@ -3,11 +3,64 @@
 // and checks that it draws with nothing blocked. A policy that blocks a
 // script, style or font would leave the app's window blank.
 //
+// Then it loads the page again as the app runs it, with Tauri's calls
+// answered in the page (no Rust behind them): the sample compiles to a real
+// PDF, made here with the installed TeX, which pdf.js (and its worker) must
+// draw in Three panes under the same policy.
+//
 //   npx vite build && node scripts/csp-check.ts
 
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { preview } from 'vite';
 import { webkit } from 'playwright';
+
+// The sample's PDF, made with latexmk as the app makes it, in
+// node_modules/.cache/ (not in git). Null without TeX.
+function samplePdf(): Buffer | null {
+  const dir = fileURLToPath(new URL('../node_modules/.cache/qutex-csp-check/', import.meta.url));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(dir + 'grover-sample.tex', readFileSync(new URL('../tests/fixtures/grover-sample.tex', import.meta.url)));
+  const path = ['/Library/TeX/texbin', '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? ''].join(':');
+  const run = spawnSync('latexmk', ['-norc', '-pdf', '-interaction=nonstopmode', `-outdir=${dir}`, dir + 'grover-sample.tex'], {
+    cwd: dir,
+    env: { ...process.env, PATH: path },
+    stdio: 'ignore',
+  });
+  return run.status === 0 && existsSync(dir + 'grover-sample.pdf') ? readFileSync(dir + 'grover-sample.pdf') : null;
+}
+
+// Runs in the page before its own scripts: Tauri's side of the calls the app
+// makes, enough to start on the sample and compile it.
+function fakeTauri(pdfBase64: string) {
+  const callbacks = new Map<number, (data: unknown) => void>();
+  let next = 1;
+  const bytes = Uint8Array.from(atob(pdfBase64), (c) => c.charCodeAt(0));
+  const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
+    autosave_setting: () => true,
+    launch_path: () => null,
+    recoveries: () => [],
+    tex_info: () => ({ found: true, distribution: 'TeX Live 2026' }),
+    compile: () => ({ exit: 0, timed_out: false, log: '', output: '', pdf: '/cache/builds/sample/view.pdf', source: '/cache/builds/sample/grover-sample.tex', seconds: 0.5 }),
+    read_pdf: () => bytes.slice().buffer,
+    'plugin:event|listen': () => next++,
+  };
+  const w = window as unknown as Record<string, unknown>;
+  w.isTauri = true;
+  w.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main', windowLabel: 'main' } },
+    transformCallback: (cb: (data: unknown) => void) => {
+      const id = next++;
+      callbacks.set(id, cb);
+      return id;
+    },
+    unregisterCallback: (id: number) => callbacks.delete(id),
+    invoke: async (cmd: string, args: Record<string, unknown> = {}) => (answers[cmd] ? answers[cmd](args) : null),
+    convertFileSrc: (p: string) => p,
+  };
+  w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+}
 
 const conf = JSON.parse(readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
 const csp: string = conf.app.security.csp;
@@ -59,6 +112,35 @@ try {
   };
   await field('an equation', () => page.locator('.b-eq-view').first().click());
   await field('inline math', () => page.locator('.m-inline').first().click());
+
+  // ---- As the app runs it: a PDF drawn by pdf.js ----------------------------
+  const pdf = samplePdf();
+  if (!pdf) console.log('PDF: skipped, no TeX found to make one');
+  else {
+    const app = await browser.newPage({ viewport: { width: 1470, height: 956 } });
+    app.on('console', (m) => {
+      if (m.type() === 'error') problems.push(m.text());
+    });
+    app.on('pageerror', (e) => problems.push(e.message));
+    await app.addInitScript(() =>
+      document.addEventListener('securitypolicyviolation', (e) =>
+        console.error(`blocked by the policy: ${e.blockedURI} (${e.violatedDirective})`),
+      ),
+    );
+    await app.addInitScript(fakeTauri, pdf.toString('base64'));
+    await app.goto('http://localhost:1424/');
+    await app.waitForSelector('.blocks', { timeout: 10000 });
+    await app.getByRole('radio', { name: 'Panes' }).click();
+    const drawn = await app
+      .waitForSelector('canvas.pdf-page[data-rendered="yes"]', { timeout: 15000 })
+      .then(() => true)
+      .catch(() => false);
+    const state = await app.locator('.titlebar .compile-state').innerText();
+    const pages = await app.locator('canvas.pdf-page').count();
+    console.log(`PDF: ${JSON.stringify({ toolbar: state, pagesDrawn: pages, drawn })}`);
+    if (!drawn) problems.push('pdf.js did not draw the PDF');
+    await app.close();
+  }
   console.log(problems.length ? `problems:\n  ${problems.join('\n  ')}` : 'problems: none');
 } finally {
   await browser.close();

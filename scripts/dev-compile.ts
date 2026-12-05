@@ -1,0 +1,128 @@
+// For the checks in scripts/, which run the page in a plain browser: the Vite
+// server compiles with latexmk the way the app's back end does
+// (src-tauri/src/compile.rs: the same command, settings and build folders,
+// here in node_modules/.cache/). The page reaches it through
+// devBuilder (src/compile/backend.ts). Never part of the app.
+
+import { execFileSync, spawn } from 'node:child_process';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join } from 'node:path';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import type { Plugin } from 'vite';
+
+const TEX_DIRS = ['/Library/TeX/texbin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/texbin'];
+const TIME_LIMIT_MS = 120_000;
+const builds = fileURLToPath(new URL('../node_modules/.cache/qutex-dev-builds', import.meta.url));
+
+const searchPath = () => [...new Set([...(process.env.PATH ?? '').split(delimiter).filter(Boolean), ...TEX_DIRS])];
+const find = (program: string) => searchPath().map((d) => join(d, program)).find((p) => existsSync(p)) ?? null;
+
+function buildDir(key: string, name: string): string {
+  let h = 0xcbf29ce484222325n;
+  for (const b of Buffer.from(key)) h = ((h ^ BigInt(b)) * 0x100000001b3n) & 0xffffffffffffffffn;
+  const stem = name.replace(/\.tex$/, '').replace(/[^\p{L}\p{N}-]/gu, '_').slice(0, 40);
+  return join(builds, `${stem}-${h.toString(16).padStart(16, '0')}`);
+}
+
+function info() {
+  const pdflatex = find('pdflatex');
+  let distribution: string | null = null;
+  if (pdflatex) {
+    const first = execFileSync(pdflatex, ['--version'], { encoding: 'utf8' }).split('\n')[0];
+    const m = /\(([^()]*)\)\s*$/.exec(first);
+    distribution = m ? m[1].trim() : null;
+  }
+  return { found: !!pdflatex && !!find('latexmk'), distribution };
+}
+
+// Compiles in one build folder take turns, as in the app.
+const turns = new Map<string, Promise<unknown>>();
+
+function compile(req: { key: string; name: string; folder: string | null; text: string }): Promise<object> {
+  const build = buildDir(req.key, req.name);
+  const turn = (turns.get(build) ?? Promise.resolve()).then(() => compileNow(req, build));
+  turns.set(build, turn.catch(() => {}));
+  return turn;
+}
+
+function compileNow(req: { name: string; folder: string | null; text: string }, build: string): Promise<object> {
+  const latexmk = find('latexmk');
+  if (!latexmk) return Promise.reject(new Error("TeX isn't installed."));
+  mkdirSync(build, { recursive: true });
+  const tex = join(build, req.name);
+  writeFileSync(tex, req.text);
+  const stem = req.name.replace(/\.tex$/, '');
+  const printed = join(build, 'latexmk-output.txt');
+  const out = openSync(printed, 'w');
+  const cwd = req.folder && existsSync(req.folder) && statSync(req.folder).isDirectory() ? req.folder : build;
+  const start = performance.now();
+  const child = spawn(latexmk, ['-norc', '-pdf', '-interaction=nonstopmode', '-file-line-error', `-outdir=${build}`, tex], {
+    cwd,
+    env: { ...process.env, PATH: searchPath().join(delimiter), max_print_line: '10000', error_line: '254', half_error_line: '238' },
+    stdio: ['ignore', out, out],
+    detached: true, // its own process group, so a stop reaches pdflatex too
+  });
+  return new Promise((resolve) => {
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      process.kill(-child.pid!, 'SIGKILL');
+    }, TIME_LIMIT_MS);
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      closeSync(out);
+      const seconds = (performance.now() - start) / 1000;
+      const read = (p: string) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
+      const exit = timedOut ? null : code;
+      let pdf: string | null = null;
+      if (exit === 0 && existsSync(join(build, `${stem}.pdf`))) {
+        pdf = join(build, 'view.pdf');
+        copyFileSync(join(build, `${stem}.pdf`), pdf);
+      }
+      resolve({ exit, timed_out: timedOut, log: read(join(build, `${stem}.log`)), output: read(printed).slice(-4000), pdf, source: tex, seconds });
+    });
+  });
+}
+
+async function body(req: IncomingMessage): Promise<string> {
+  let s = '';
+  for await (const chunk of req) s += chunk;
+  return s;
+}
+
+async function handle(req: IncomingMessage, res: ServerResponse) {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  try {
+    if (url.pathname === '/info') return json(res, info());
+    // Only JSON: a page on another site can't send that without the browser
+    // asking first, which this server never allows.
+    if (url.pathname === '/compile' && req.method === 'POST' && req.headers['content-type'] === 'application/json')
+      return json(res, await compile(JSON.parse(await body(req))));
+    if (url.pathname === '/pdf') {
+      const path = url.searchParams.get('path') ?? '';
+      if (!path.startsWith(builds + '/') || !path.endsWith('/view.pdf') || dirname(dirname(path)) !== builds) throw new Error('Not a PDF QuTeX made.');
+      res.setHeader('content-type', 'application/pdf');
+      return res.end(readFileSync(path));
+    }
+    res.statusCode = 404;
+    res.end('no such thing');
+  } catch (e) {
+    res.statusCode = 500;
+    res.end(String(e instanceof Error ? e.message : e));
+  }
+}
+
+function json(res: ServerResponse, value: unknown) {
+  res.setHeader('content-type', 'application/json');
+  res.end(JSON.stringify(value));
+}
+
+export function devCompile(): Plugin {
+  return {
+    name: 'qutex-dev-compile',
+    configureServer(server) {
+      server.middlewares.use('/__qutex', (req, res) => void handle(req, res));
+    },
+  };
+}

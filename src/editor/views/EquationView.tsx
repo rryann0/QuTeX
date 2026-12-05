@@ -29,7 +29,7 @@ function Drawn({ shown, latex, column }: { shown: string; latex: string; column:
       ) : (
         <div className="not-drawn">
           <code className="tex-source">{latex}</code>
-          This equation can't be drawn here. It will show in the PDF.
+          This equation can't be drawn here.<span className="in-pdf"> It will show in the PDF.</span>
         </div>
       )}
       {column && <div className="eqn">{column}</div>}

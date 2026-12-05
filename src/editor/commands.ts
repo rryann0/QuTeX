@@ -63,7 +63,7 @@ export function setStyle(editor: Editor, style: Style) {
   view.focus();
 }
 
-export type InsertKind = 'equation' | 'list' | 'raw' | 1 | 2 | 3;
+export type InsertKind = 'paragraph' | 'equation' | 'list' | 'raw' | 1 | 2 | 3;
 
 // Inserts a new block after the block holding the cursor, or in place of an
 // empty paragraph, and puts the cursor in it. An equation opens for typing.
@@ -91,6 +91,7 @@ export function insertBlock(editor: Editor, kind: InsertKind) {
       numbered: numberedLike(state.doc, from, 'equation'),
     });
   } else if (kind === 'raw') node = schema.nodes.raw.create({ id });
+  else if (kind === 'paragraph') node = schema.nodes.paragraph.create({ id });
   else if (kind === 'list')
     node = schema.nodes.list.create({ id }, schema.nodes.listItem.create(null, schema.nodes.paragraph.create()));
   else node = schema.nodes.heading.create({ id, level: kind, numbered: numberedLike(state.doc, from, 'heading') });

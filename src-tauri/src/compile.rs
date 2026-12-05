@@ -1,0 +1,417 @@
+//! Compiling with the TeX installed on the Mac (docs/SPEC.md, "Compiling").
+//!
+//! The document's text, as the window shows it, is written into a build
+//! folder in the app's cache, and latexmk runs pdfLaTeX on it there. TeX
+//! works in the document's own folder, so `\input{…}` and images next to the
+//! document are found, but its build files (.aux, .log) stay in the build
+//! folder. latexmk starts with -norc: a latexmkrc in the document's folder is
+//! Perl code, and opening a folder must not run it.
+//!
+//! What the log says is read by the front end, which puts each error on its
+//! block (src/compile/).
+
+use crate::files;
+use serde::Serialize;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// Folders TeX is looked for in besides the PATH. A Mac app doesn't get the
+/// terminal's PATH; MacTeX puts its programs in /Library/TeX/texbin, and
+/// Homebrew's TeX Live in Homebrew's own folder.
+const TEX_DIRS: &[&str] = &["/Library/TeX/texbin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/texbin"];
+
+/// A compile still running after this is stopped (TeX caught in a loop).
+pub const TIME_LIMIT: Duration = Duration::from_secs(120);
+
+/// The page where MacTeX is downloaded, offered when there is no TeX.
+pub const MACTEX_PAGE: &str = "https://www.tug.org/mactex/";
+
+/// The PDF the window shows, in each build folder: the last one made
+/// without errors.
+const SHOWN: &str = "view.pdf";
+
+fn search_path() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    for d in TEX_DIRS {
+        let d = PathBuf::from(d);
+        if !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    dirs
+}
+
+fn find(program: &str) -> Option<PathBuf> {
+    search_path().into_iter().map(|d| d.join(program)).find(|p| p.is_file())
+}
+
+#[derive(Serialize, Debug)]
+pub struct TexInfo {
+    /// latexmk and pdflatex were both found.
+    pub found: bool,
+    /// The TeX distribution, as pdflatex names it: "TeX Live 2026".
+    pub distribution: Option<String>,
+}
+
+pub fn info() -> TexInfo {
+    let pdflatex = find("pdflatex");
+    let distribution = pdflatex.as_ref().and_then(|p| {
+        let out = Command::new(p).arg("--version").stdin(Stdio::null()).output().ok()?;
+        distribution(&String::from_utf8_lossy(&out.stdout))
+    });
+    TexInfo { found: pdflatex.is_some() && find("latexmk").is_some(), distribution }
+}
+
+/// "pdfTeX 3.141592653-2.6-1.40.29 (TeX Live 2026)" gives "TeX Live 2026".
+fn distribution(version: &str) -> Option<String> {
+    let first = version.lines().next()?;
+    let open = first.rfind('(')?;
+    let close = open + first[open..].find(')')?;
+    let name = first[open + 1..close].trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// The build folder for a document: one per file (`key` is its path), named
+/// so a person looking in the cache can tell which is which.
+pub fn build_dir(cache: &Path, key: &str, name: &str) -> PathBuf {
+    // FNV-1a, so the folder stays the same from one version of Rust to the next.
+    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    let stem = name.strip_suffix(".tex").unwrap_or(name);
+    let stem: String = stem.chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).take(40).collect();
+    cache.join("builds").join(format!("{stem}-{hash:016x}"))
+}
+
+#[derive(Serialize, Debug)]
+pub struct Compiled {
+    /// latexmk's exit code: 0 when the PDF was made without errors, 12 when
+    /// TeX reported errors. None when it was stopped.
+    pub exit: Option<i32>,
+    pub timed_out: bool,
+    /// TeX's log of the last pass ('' when there is none).
+    pub log: String,
+    /// The end of what latexmk printed, for when there is no log to read.
+    pub output: String,
+    /// The PDF to show, when this compile made one without errors.
+    pub pdf: Option<String>,
+    /// The build copy's path, as TeX names the main file in its errors.
+    pub source: String,
+    pub seconds: f64,
+}
+
+/// Process groups of the compiles running now, stopped if the app quits.
+static RUNNING: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+
+/// Build folders in use. Two compiles in one folder would write over each
+/// other's files (a document opened again while its compile still runs), so
+/// the second waits for the first.
+static BUSY: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+struct Claim(PathBuf);
+
+impl Claim {
+    fn take(build: &Path) -> Self {
+        loop {
+            if let Ok(mut busy) = BUSY.lock()
+                && !busy.iter().any(|b| b == build)
+            {
+                busy.push(build.to_path_buf());
+                return Self(build.to_path_buf());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        if let Ok(mut busy) = BUSY.lock() {
+            busy.retain(|b| *b != self.0);
+        }
+    }
+}
+
+fn stop_group(group: i32) {
+    #[cfg(unix)]
+    // SAFETY: killpg only sends a signal; the group is one this app started.
+    unsafe {
+        libc::killpg(group, libc::SIGKILL);
+    }
+    #[cfg(not(unix))]
+    let _ = group;
+}
+
+/// Stops every compile still running (the app is quitting).
+pub fn stop_all() {
+    for group in RUNNING.lock().map(|g| g.clone()).unwrap_or_default() {
+        stop_group(group);
+    }
+}
+
+/// Compiles `text` as the file `name` in `build`, in the folder `folder`
+/// (the document's; the build folder itself for a document not saved yet).
+pub fn compile(build: &Path, name: &str, folder: Option<&Path>, text: &str, limit: Duration) -> Result<Compiled, String> {
+    let latexmk = find("latexmk").ok_or("TeX isn't installed.")?;
+    let _claim = Claim::take(build);
+    fs::create_dir_all(build).map_err(|e| format!("Couldn't make the build folder: {e}."))?;
+    let tex = build.join(name);
+    fs::write(&tex, text).map_err(|e| format!("Couldn't write the build copy: {e}."))?;
+    let stem = name.strip_suffix(".tex").unwrap_or(name);
+    let printed = build.join("latexmk-output.txt");
+    let out = fs::File::create(&printed).map_err(|e| e.to_string())?;
+    let err = out.try_clone().map_err(|e| e.to_string())?;
+    let path = std::env::join_paths(search_path()).map_err(|e| e.to_string())?;
+
+    let mut command = Command::new(latexmk);
+    command
+        .args(["-norc", "-pdf", "-interaction=nonstopmode", "-file-line-error"])
+        .arg(format!("-outdir={}", build.display()))
+        .arg(&tex)
+        .current_dir(folder.filter(|f| f.is_dir()).unwrap_or(build))
+        .env("PATH", path)
+        // Log lines in one piece, however long the file's path.
+        .env("max_print_line", "10000")
+        .env("error_line", "254")
+        .env("half_error_line", "238")
+        .stdin(Stdio::null())
+        .stdout(out)
+        .stderr(err);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+
+    let start = Instant::now();
+    let mut child = command.spawn().map_err(|e| format!("Couldn't start latexmk: {e}."))?;
+    let group = i32::try_from(child.id()).unwrap_or(0);
+    if let Ok(mut running) = RUNNING.lock() {
+        running.push(group);
+    }
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if start.elapsed() > limit => {
+                timed_out = true;
+                stop_group(group);
+                break child.wait().ok();
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+            Err(_) => break None,
+        }
+    };
+    let seconds = start.elapsed().as_secs_f64();
+    if let Ok(mut running) = RUNNING.lock() {
+        running.retain(|&g| g != group);
+    }
+
+    let exit = if timed_out { None } else { status.and_then(|s| s.code()) };
+    let log = fs::read(build.join(format!("{stem}.log"))).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let output = fs::read(&printed).map(|b| tail(&String::from_utf8_lossy(&b), 4000)).unwrap_or_default();
+    let mut pdf = None;
+    if exit == Some(0) {
+        let made = build.join(format!("{stem}.pdf"));
+        let shown = build.join(SHOWN);
+        if let Ok(bytes) = fs::read(&made) {
+            files::write_bytes(&shown, &bytes)?;
+            pdf = Some(shown.to_string_lossy().into_owned());
+        }
+    }
+    let source = tex.to_string_lossy().into_owned();
+    Ok(Compiled { exit, timed_out, log, output, pdf, source, seconds })
+}
+
+fn tail(text: &str, max: usize) -> String {
+    let mut start = text.len().saturating_sub(max);
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    text[start..].to_string()
+}
+
+/// Is `path` a PDF this app made, in its build folders?
+pub fn is_shown_pdf(cache: &Path, path: &Path) -> bool {
+    let builds = cache.join("builds");
+    path.file_name().is_some_and(|n| n == SHOWN)
+        && path.parent().and_then(Path::parent).is_some_and(|p| p == builds)
+}
+
+/// Copies the PDF shown to `tex`'s folder, named after it (`paper.pdf`).
+pub fn place(shown: &Path, tex: &Path) -> Result<(), String> {
+    let bytes = fs::read(shown).map_err(|e| format!("Couldn't read the PDF: {e}."))?;
+    files::write_bytes(&tex.with_extension("pdf"), &bytes).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    // A folder of the test's own, deleted when the test ends.
+    struct Scratch(PathBuf);
+
+    impl std::ops::Deref for Scratch {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn scratch() -> Scratch {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "qutex-compile-test-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        Scratch(dir)
+    }
+
+    const GOOD: &str = "\\documentclass{article}\n\\begin{document}\nHello \\input{part} world.\n\\end{document}\n";
+
+    // The tests that run TeX say so and pass when there is none.
+    fn has_tex() -> bool {
+        let found = info().found;
+        if !found {
+            eprintln!("no TeX on this computer: skipped");
+        }
+        found
+    }
+
+    #[test]
+    fn reads_the_distribution() {
+        assert_eq!(distribution("pdfTeX 3.141592653-2.6-1.40.29 (TeX Live 2026)\nkpathsea version 6.4.2\n").as_deref(), Some("TeX Live 2026"));
+        assert_eq!(distribution("MiKTeX-pdfTeX 4.20 (MiKTeX 25.4)").as_deref(), Some("MiKTeX 25.4"));
+        assert_eq!(distribution("pdfTeX 3.14"), None);
+    }
+
+    #[test]
+    fn a_build_folder_per_file() {
+        let cache = Path::new("/c");
+        let a = build_dir(cache, "/Users/r/one/paper.tex", "paper.tex");
+        let b = build_dir(cache, "/Users/r/two/paper.tex", "paper.tex");
+        assert_ne!(a, b);
+        assert_eq!(a, build_dir(cache, "/Users/r/one/paper.tex", "paper.tex"));
+        assert!(a.starts_with("/c/builds"));
+        assert!(a.file_name().unwrap().to_string_lossy().starts_with("paper-"));
+        let odd = build_dir(cache, "x", "my paper (draft).tex");
+        assert!(odd.file_name().unwrap().to_string_lossy().starts_with("my_paper__draft_-"));
+    }
+
+    #[test]
+    fn only_its_own_pdfs_are_read() {
+        let cache = Path::new("/c");
+        assert!(is_shown_pdf(cache, Path::new("/c/builds/paper-1/view.pdf")));
+        assert!(!is_shown_pdf(cache, Path::new("/c/builds/paper-1/paper.pdf")));
+        assert!(!is_shown_pdf(cache, Path::new("/Users/r/view.pdf")));
+        assert!(!is_shown_pdf(cache, Path::new("/c/builds/view.pdf")));
+    }
+
+    #[test]
+    fn compiles_in_the_documents_folder() {
+        if !has_tex() {
+            return;
+        }
+        let dir = scratch();
+        let folder = dir.join("My Paper");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("part.tex"), "from the folder\n").unwrap();
+        let build = build_dir(&dir, "k", "my paper.tex");
+        let done = compile(&build, "my paper.tex", Some(&folder), GOOD, TIME_LIMIT).unwrap();
+        assert_eq!(done.exit, Some(0), "{}", done.output);
+        assert!(done.log.contains("part.tex"), "{}", done.log);
+        let pdf = PathBuf::from(done.pdf.unwrap());
+        assert!(fs::read(&pdf).unwrap().starts_with(b"%PDF"));
+        // Nothing is written next to the document but the PDF, when placed.
+        place(&pdf, &folder.join("my paper.tex")).unwrap();
+        let mut names: Vec<String> = fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["my paper.pdf", "part.tex"]);
+    }
+
+    #[test]
+    fn errors_keep_the_last_good_pdf() {
+        if !has_tex() {
+            return;
+        }
+        let dir = scratch();
+        let build = build_dir(&dir, "k", "paper.tex");
+        let good = compile(&build, "paper.tex", None, "\\documentclass{article}\n\\begin{document}\nGood.\n\\end{document}\n", TIME_LIMIT).unwrap();
+        let shown = fs::read(good.pdf.as_ref().unwrap()).unwrap();
+        let bad = "\\documentclass{article}\n\\begin{document}\n\nAn error: \\foo{} here.\n\n\\end{document}\n";
+        let done = compile(&build, "paper.tex", None, bad, TIME_LIMIT).unwrap();
+        assert_eq!(done.exit, Some(12));
+        assert!(done.pdf.is_none());
+        assert!(done.log.contains(&format!("{}:4: Undefined control sequence.", done.source)), "{}", done.log);
+        assert_eq!(fs::read(build.join(SHOWN)).unwrap(), shown);
+        // Asked again with the same text, latexmk doesn't run TeX but still
+        // says there are errors, and the log still has them.
+        let again = compile(&build, "paper.tex", None, bad, TIME_LIMIT).unwrap();
+        assert_eq!(again.exit, Some(12));
+        assert!(again.log.contains("paper.tex:4: Undefined control sequence."));
+    }
+
+    #[test]
+    fn two_compiles_in_one_folder_take_turns() {
+        if !has_tex() {
+            return;
+        }
+        let dir = scratch();
+        let build = build_dir(&dir, "k", "paper.tex");
+        let text = |n: usize| format!("\\documentclass{{article}}\n\\begin{{document}}\n{}\n\\end{{document}}\n", "Words. ".repeat(200 * n));
+        let (a, b) = (text(1), text(3));
+        let build2 = build.clone();
+        let other = std::thread::spawn(move || compile(&build2, "paper.tex", None, &b, TIME_LIMIT).unwrap());
+        let first = compile(&build, "paper.tex", None, &a, TIME_LIMIT).unwrap();
+        let second = other.join().unwrap();
+        // Each made a whole PDF: one cross-reference table, at the end.
+        for done in [first, second] {
+            assert_eq!(done.exit, Some(0), "{}", done.output);
+            let pdf = fs::read(done.pdf.unwrap()).unwrap();
+            let marks = pdf.windows(9).filter(|w| *w == b"startxref").count();
+            assert_eq!(marks, 1);
+            assert!(pdf.ends_with(b"%%EOF\n") || pdf.ends_with(b"%%EOF"));
+        }
+    }
+
+    #[test]
+    fn a_latexmkrc_in_the_folder_is_not_run() {
+        if !has_tex() {
+            return;
+        }
+        let dir = scratch();
+        let folder = dir.join("doc");
+        fs::create_dir_all(&folder).unwrap();
+        let marker = dir.join("ran");
+        fs::write(folder.join("latexmkrc"), format!("system('touch {}');\n", marker.display())).unwrap();
+        fs::write(folder.join(".latexmkrc"), format!("system('touch {}');\n", marker.display())).unwrap();
+        fs::write(folder.join("part.tex"), "x\n").unwrap();
+        let done = compile(&build_dir(&dir, "k", "a.tex"), "a.tex", Some(&folder), GOOD, TIME_LIMIT).unwrap();
+        assert_eq!(done.exit, Some(0), "{}", done.output);
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_compile_that_loops_is_stopped() {
+        if !has_tex() {
+            return;
+        }
+        let dir = scratch();
+        let looping = "\\documentclass{article}\n\\begin{document}\n\\def\\a{\\a}\\a\n\\end{document}\n";
+        let start = Instant::now();
+        let done = compile(&build_dir(&dir, "k", "loop.tex"), "loop.tex", None, looping, Duration::from_secs(2)).unwrap();
+        assert!(done.timed_out);
+        assert_eq!(done.exit, None);
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+}

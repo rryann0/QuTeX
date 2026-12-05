@@ -1,0 +1,40 @@
+% Sample file with LaTeX errors on purpose, one in each of several kinds of
+% block, for putting TeX's errors on their blocks (src/compile/). Made-up
+% text on a public topic.
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{braket}
+
+\title{Errors on their blocks}
+\author{[Author]}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{The search problem}
+
+We are given $N = 2^n$ items, one of which is marked. The oracle
+$\Oracle$ flips the sign of the marked item.
+
+Start from the uniform superposition
+\begin{equation}
+  \ket{s} = \frac{1}{\sqrtt{N}} \sum_{x=0}^{N-1} \ket{x}.
+  \label{eq:uniform}
+\end{equation}
+
+One iteration has two steps:
+\begin{enumerate}
+  \item The oracle marks $\ket{w}$.
+  \item The diffusion step is $2\ket{s}\bra{s} - \Id$.
+\end{enumerate}
+
+\begin{tabular}{cc}
+  Iterations & Probability & Shots \\
+  1 & 1 \\
+\end{tabular}
+
+This paragraph has no error.
+
+\end{document}

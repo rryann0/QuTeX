@@ -9,9 +9,11 @@
 //
 //   node scripts/keyboard-check.ts
 
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { webkit } from 'playwright';
+import type { DevHooks } from '../src/App.tsx';
 
 const FOCUSABLE =
   'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
@@ -35,7 +37,12 @@ try {
     const all: string[] = await page.$$eval(FOCUSABLE, (els) =>
       els
         .filter((el) => !el.matches(':disabled'))
-        .map((el) => el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40) ?? el.tagName),
+        .map((el) => {
+          // Named with the part of the window it is in: the toolbar and the
+          // insert list both have an Equation button.
+          const part = el.closest('.titlebar') ? 'toolbar' : el.closest('aside') ? 'sidebar' : el.closest('.rightpane') ? 'right pane' : 'page';
+          return `${part}: ${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40) ?? el.tagName}`;
+        }),
     );
     const reached: string[] = [];
     for (let i = 0; i < all.length + 2; i++) {
@@ -43,7 +50,8 @@ try {
       const info = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
         if (!el || el === document.body) return null;
-        const name = el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40) ?? el.tagName;
+        const part = el.closest('.titlebar') ? 'toolbar' : el.closest('aside') ? 'sidebar' : el.closest('.rightpane') ? 'right pane' : 'page';
+        const name = `${part}: ${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40) ?? el.tagName}`;
         if (el.isContentEditable) {
           // The selected block's outline, at least partly in the window.
           const block = document.querySelector('.ProseMirror > .block.selected');
@@ -77,12 +85,46 @@ try {
     console.log(`  reached: ${reached.join(', ')}`);
   }
 
+  const blur = async () => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.waitForTimeout(100);
+  };
+
   await pass('as opened');
   // With the cursor in a paragraph the style menu, Bold and Italic work too.
   await page.locator('.ProseMirror > p').first().click();
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.waitForTimeout(100);
+  await blur();
   await pass('cursor in a paragraph');
+
+  // Three panes: the insert list, the right pane's tabs, the zoom and the
+  // pages; then the Selected block tab.
+  await page.getByRole('radio', { name: 'Panes' }).click();
+  await page.waitForSelector('canvas.pdf-page[data-rendered="yes"]', { timeout: 15000 });
+  await blur();
+  await pass('three panes, PDF tab');
+  await page.getByRole('tab', { name: 'Selected block' }).click();
+  await blur();
+  await pass('three panes, Selected block tab');
+  await page.getByRole('tab', { name: 'PDF' }).click();
+  await page.getByRole('radio', { name: 'Page' }).click();
+
+  // A file with errors: the toolbar's count is a button; its list takes the
+  // keyboard, and Esc gives the focus back.
+  const errors = readFileSync(new URL('../tests/fixtures/errors.tex', import.meta.url), 'utf8');
+  await page.evaluate((t) => (window as unknown as Required<DevHooks>).showTex('errors.tex', t), errors);
+  await page.waitForSelector('.block-error', { timeout: 15000 });
+  await blur();
+  await pass('a file with errors');
+  await page.locator('.titlebar .compile-state').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.error-list');
+  const first = await page.evaluate(() => document.activeElement?.classList.contains('error-item') ?? false);
+  await page.keyboard.press('Tab');
+  const second = await page.evaluate(() => [...document.querySelectorAll('.error-item')].indexOf(document.activeElement!) === 1);
+  await page.keyboard.press('Escape');
+  const back = await page.evaluate(() => document.activeElement?.classList.contains('compile-state') ?? false);
+  console.log(`error list: first item focused ${first}, Tab to the next ${second}, Esc back to the button ${back}`);
+  if (!first || !second || !back) failures++;
   console.log(`problems: ${failures}`);
 } finally {
   await browser.close();

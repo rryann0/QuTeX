@@ -59,3 +59,8 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-05: Quitting from the Dock's menu or at logout asks about unsaved changes too: the app answers macOS's quit question itself, as tao doesn't.
 - 2026-12-05: v0.1 step 3 is committed on the branch `v0.1-step-3`, made from `v0.1-step-2`.
 - 2026-12-05: The quit question works in the real app ("yes it worked": Dock > Quit and ⌘Q with unsaved changes). Committed on `v0.1-step-3`, after step 3.
+- 2026-12-05: TeX's errors show as a red outline round the block, the same shape as the selected block's blue one, with TeX's message under it (look A of the three he was shown).
+- 2026-12-05: In v0.1, Three panes' Selected block tab shows the block's kind and the LaTeX it writes, read-only.
+- 2026-12-05: Asked to try step 4 in the real app (Open PDF, `\oops` typed into raw LaTeX, the error list, ⌘↩, the toggle), he answered "it worked". Committed on `v0.1-step-4`.
+- 2026-12-05: Settings' "Layout for documents" (by document, always Page, always Three panes) is built in step 5, beside the Document panel.
+- 2026-12-05: The temporary folders left by tests are deleted, and every test deletes its own from now on.

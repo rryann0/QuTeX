@@ -72,12 +72,44 @@ function gapLatex(doc: TexDocument, index: number): string {
   return b.before === 'paragraph' ? doc.newline + doc.newline : doc.newline;
 }
 
+// Where things sit in the written file, by line (the first line is 1), so
+// TeX's errors can be put on their blocks (src/compile/place.ts).
+export interface Layout {
+  preambleEnd: number; // the line \begin{document} is on; 0 when there is no preamble
+  blocks: { id: string; line: number }[]; // the line each block's text starts on
+  endLine: number; // the line \end{document} is on; past the last line when there is none
+}
+
+export const emptyLayout = (): Layout => ({ preambleEnd: 0, blocks: [], endLine: 0 });
+
 // The whole file. Opening a file and writing it again without edits gives
-// back the same text.
-export function writeDocument(doc: TexDocument): string {
+// back the same text. Given `layout`, also fills in where each block is.
+export function writeDocument(doc: TexDocument, layout?: Layout): string {
   let out = (doc.bom ? '﻿' : '') + (doc.preamble ?? '');
+  const preambleEnd = out.length;
+  const starts: number[] = [];
   doc.blocks.forEach((b, i) => {
-    out += gapLatex(doc, i) + (b.source ?? blockLatex(b, doc.newline));
+    out += gapLatex(doc, i);
+    starts.push(out.length);
+    out += b.source ?? blockLatex(b, doc.newline);
   });
-  return out + doc.trailing + doc.end;
+  out += doc.trailing;
+  const endAt = out.length;
+  out += doc.end;
+  if (layout) {
+    // One walk through the text, counting line breaks up to each offset in turn.
+    let line = 1;
+    let pos = 0;
+    const lineAt = (at: number) => {
+      for (let nl = out.indexOf('\n', pos); nl !== -1 && nl < at; nl = out.indexOf('\n', pos)) {
+        line++;
+        pos = nl + 1;
+      }
+      return line;
+    };
+    layout.preambleEnd = doc.preamble ? lineAt(preambleEnd - 1) : 0;
+    layout.blocks = doc.blocks.map((b, i) => ({ id: b.id, line: lineAt(starts[i]) }));
+    layout.endLine = doc.end ? lineAt(endAt) : lineAt(out.length) + 1;
+  }
+  return out;
 }

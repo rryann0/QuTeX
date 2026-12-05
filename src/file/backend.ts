@@ -5,6 +5,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { message, open, save } from '@tauri-apps/plugin-dialog';
+import { NO_TEX } from '../compile/status.ts';
 
 export interface Opened {
   text: string;
@@ -34,6 +35,7 @@ export interface Dialogs {
   pickToOpen(): Promise<string | null>;
   pickToSave(name: string): Promise<string | null>;
   problem(title: string, text: string): Promise<void>;
+  noTex(): Promise<boolean>; // true: open MacTeX's page
 }
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
@@ -119,5 +121,9 @@ export const tauriDialogs: Dialogs = {
   pickToSave: (name) => save({ defaultPath: name, filters: TEX }),
   async problem(title, text) {
     await message(text, { title, kind: 'error' });
+  },
+  async noTex() {
+    const answer = await message(NO_TEX.text, { title: NO_TEX.title, kind: 'info', buttons: { ok: NO_TEX.open, cancel: NO_TEX.later } });
+    return answer === NO_TEX.open;
   },
 };

@@ -8,6 +8,7 @@ import { List, ListIndentDecrease, ListIndentIncrease, ListOrdered } from 'lucid
 import type { ListStyle } from '../latex/model.ts';
 import { currentListStyle, indentItem, outdentItem, setListStyle } from '../editor/commands.ts';
 import { currentKey, currentTopPos } from '../editor/plugins.ts';
+import { useRelayout } from './useRelayout.ts';
 
 const OPTIONS: { style: ListStyle; label: string; icon: React.ReactNode }[] = [
   { style: 'bullet', label: 'Bullets', icon: <List size={14} aria-hidden /> },
@@ -29,6 +30,7 @@ export function ListToolbar({ editor, sheet }: { editor: Editor; sheet: HTMLElem
     // The document is compared by identity: any change can move the list.
     equalityFn: (a, b) => a === b || (!!a && !!b && a.pos === b.pos && a.style === b.style && a.doc === b.doc),
   });
+  useRelayout(editor, at !== null);
   // The editor has drawn the change by the time this renders, so the list's
   // place can be measured here.
   const dom = at ? (editor.view.nodeDOM(at.pos) as HTMLElement | null) : null;

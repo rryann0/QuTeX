@@ -10,6 +10,7 @@ import type { ComponentType } from 'react';
 import { Gapcursor, Placeholder, TrailingNode, UndoRedo } from '@tiptap/extensions';
 import { schemaExtensions } from './schema.ts';
 import { QutexPlugins } from './plugins.ts';
+import { TexErrors } from './errors.ts';
 import {
   backspaceInItem,
   inList,
@@ -71,6 +72,7 @@ const Keys = Extension.create({
 export const appExtensions: AnyExtension[] = [
   ...withViews,
   QutexPlugins,
+  TexErrors,
   Keys,
   UndoRedo,
   Gapcursor,

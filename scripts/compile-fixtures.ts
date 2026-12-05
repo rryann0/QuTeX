@@ -16,6 +16,7 @@ import { writeDocument } from '../src/latex/write.ts';
 // Files that are meant not to compile on their own, and why.
 const SKIP: Record<string, string> = {
   'broken.tex': "LaTeX errors on purpose, to test that the reader keeps every byte",
+  'errors.tex': 'LaTeX errors on purpose, to test that errors go on their blocks (tests/compile.test.ts)',
   'empty-body.tex': 'an empty body gives no pages, so there is no PDF to make',
 };
 // Fragments (no \begin{document}) compile through a wrapper that \input's them.

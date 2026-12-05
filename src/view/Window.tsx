@@ -1,24 +1,44 @@
-// The main window in Page (layout A of the approved mockups): the toolbar in
-// the title bar, the outline on the left, the document as one page, and the
-// status bar.
+// The main window, in either layout of the approved mockups (docs/SPEC.md,
+// "The main window"):
+//
+// - Page (layout A): the outline on the left, the document as one page. The
+//   PDF opens in its own window (Open PDF).
+// - Three panes (layout C): the outline and the insert list on the left, the
+//   blocks in a column, and a right pane with the PDF and the selected block.
+//
+// Both have the toolbar in the title bar and the status bar. Switching keeps
+// the same editor on screen (only class names change around it), so the
+// cursor, the scroll and undo carry over.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '@tiptap/core';
-import { EditorContent, useEditor } from '@tiptap/react';
+import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { mapPosition } from '../editor/place.ts';
 import type { TexDocument } from '../latex/model.ts';
-import { writeDocument } from '../latex/write.ts';
+import { emptyLayout, writeDocument } from '../latex/write.ts';
 import type { Session } from '../file/session.ts';
+import type { Compiler } from '../compile/compiler.ts';
+import { compileState } from '../compile/status.ts';
 import { appExtensions } from '../editor/extensions.ts';
 import { fromEditor, toEditorContent } from '../editor/convert.ts';
+import { showErrors } from '../editor/errors.ts';
+import { currentTopPos } from '../editor/plugins.ts';
+import { kindLabel } from '../editor/schema.ts';
 import { PreambleContext } from '../editor/views/TitleView.tsx';
-import { TitleBar } from './TitleBar.tsx';
+import { CompileBar, TitleBar } from './TitleBar.tsx';
+import type { LayoutName } from './TitleBar.tsx';
 import { Outline } from './Outline.tsx';
+import { InsertList } from './InsertList.tsx';
 import { SlashMenu } from './SlashMenu.tsx';
 import { ListToolbar } from './ListToolbar.tsx';
 import { StatusBar } from './StatusBar.tsx';
+import { CompileState } from './CompileState.tsx';
+import { PdfPane, usePdf } from './PdfView.tsx';
+import type { ReadPdf } from './PdfView.tsx';
+import { CodeBox } from './CodeBox.tsx';
+import { PdfNote } from './PdfNote.tsx';
 
 // Where the person was in the document: kept across a reload, when another
 // app changed the file.
@@ -33,30 +53,101 @@ export interface Place {
 let placeNow: (() => Place) | null = null;
 export const currentPlace = (): Place | null => placeNow?.() ?? null;
 
+// What the window asks of the app.
+export interface WindowActions {
+  openPdf(): void; // Page's PDF window
+  noTex(): void; // explain, and offer MacTeX's page
+  failure(message: string): void; // a compile that failed without TeX's errors
+  readPdf: ReadPdf;
+}
+
+// The selected block's tab in Three panes: its kind and the LaTeX it
+// writes (exactly as in the file, when it hasn't been edited).
+function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
+  const shown = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      const pos = currentTopPos(e.state);
+      const node = pos === null ? null : e.state.doc.nodeAt(pos);
+      if (!node || node.attrs.id == null) return null;
+      const kind = kindLabel(node.type.name, node.attrs);
+      const block = fromEditor(e.state.doc, doc).blocks.find((b) => b.id === node.attrs.id);
+      if (!block) return { kind, latex: '' };
+      const alone: TexDocument = { ...doc, bom: false, preamble: '', blocks: [{ ...block, sourceBefore: '' }], trailing: '', end: '' };
+      // Without the blank lines that part it from the block above.
+      return { kind, latex: writeDocument(alone).replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd() };
+    },
+    equalityFn: (a, b) => a?.kind === b?.kind && a?.latex === b?.latex,
+  });
+  if (!shown) return <div className="inspector muted">Click a block to see it here.</div>;
+  return (
+    <section className="inspector" aria-label="Selected block">
+      <div className="insp-h">
+        <span className="pane-title">{shown.kind}</span>
+      </div>
+      {shown.latex ? (
+        <div className="field">
+          <span>LaTeX it writes</span>
+          <CodeBox source={shown.latex} label="LaTeX the block writes" />
+        </div>
+      ) : (
+        <div className="muted">This block is empty, so it writes nothing.</div>
+      )}
+    </section>
+  );
+}
+
 // `place`: where to put the cursor and scroll to once the page is drawn.
-export function Window({ session, doc, place }: { session: Session; doc: TexDocument; place: Place | null }) {
+export function Window(props: {
+  session: Session;
+  compiler: Compiler;
+  doc: TexDocument;
+  place: Place | null;
+  layout: LayoutName;
+  onLayout: (l: LayoutName) => void;
+  actions: WindowActions;
+}) {
+  const { session, compiler, doc, place, layout, actions } = props;
   const editor = useEditor({
     extensions: appExtensions,
     content: toEditorContent(doc),
     editorProps: { attributes: { 'aria-label': 'Document', spellcheck: 'true' } },
   });
   const status = useSyncExternalStore(session.subscribe, session.getStatus);
+  const compile = useSyncExternalStore(compiler.subscribe, compiler.getStatus);
+  const pdfDoc = usePdf(compile.pdf, actions.readPdf);
   const [sidebar, setSidebar] = useState(true);
+  const [rightPane, setRightPane] = useState(true);
+  const [tab, setTab] = useState<'pdf' | 'block'>('pdf');
   const [sheet, setSheet] = useState<HTMLElement | null>(null);
   const scroller = useRef<HTMLElement>(null);
 
   // The session compares the file as it would be saved now with the file on
-  // disk, and hears of every change.
+  // disk, and the compiler compiles it; both hear of every change.
   useEffect(() => {
     if (!editor) return;
-    const detach = session.attach(() => writeDocument(fromEditor(editor.state.doc, doc)));
-    const changed = () => session.edited();
+    const detachSession = session.attach(() => writeDocument(fromEditor(editor.state.doc, doc)));
+    const detachCompiler = compiler.attach(() => {
+      const layout = emptyLayout();
+      const text = writeDocument(fromEditor(editor.state.doc, doc), layout);
+      return { text, layout };
+    });
+    const changed = () => {
+      session.edited();
+      compiler.edited();
+    };
     editor.on('update', changed);
     return () => {
       editor.off('update', changed);
-      detach();
+      detachSession();
+      detachCompiler();
     };
-  }, [editor, doc, session]);
+  }, [editor, doc, session, compiler]);
+
+  // The last compile's errors, on their blocks.
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) showErrors(editor.view, compile.errors);
+  }, [editor, compile.errors]);
 
   useEffect(() => {
     if (!editor) return;
@@ -108,24 +199,31 @@ export function Window({ session, doc, place }: { session: Session; doc: TexDocu
     };
   }, [editor, doc]);
 
+  const compileNow = useCallback(() => compiler.compileNow(), [compiler]);
   if (!editor) return null;
+  const panes = layout === 'panes';
   return (
-    <div className="app">
-      <TitleBar
-        editor={editor}
-        name={status.name}
-        sample={status.path === null}
-        sidebar={sidebar}
-        onSidebar={() => setSidebar(!sidebar)}
-      />
+    <div className={`app layout-${layout}`}>
+      <TitleBar editor={editor} name={status.name} sample={status.path === null} sidebar={sidebar} onSidebar={() => setSidebar(!sidebar)}>
+        <CompileBar
+          state={<CompileState editor={editor} status={compile} onNoTex={actions.noTex} onFailure={() => actions.failure(compile.failure ?? '')} />}
+          layout={layout}
+          rightPane={rightPane}
+          onCompile={compileNow}
+          onOpenPdf={actions.openPdf}
+          onRightPane={() => setRightPane(!rightPane)}
+          onLayout={props.onLayout}
+        />
+      </TitleBar>
       <div className="main">
         {sidebar && (
           <aside className="sidebar">
             <Outline editor={editor} />
+            {panes && <InsertList editor={editor} />}
           </aside>
         )}
-        <main className="editor-scroll fill page-bg" ref={scroller}>
-          <article className="sheet" ref={setSheet}>
+        <main className={panes ? 'editor-scroll fill plain-bg' : 'editor-scroll fill page-bg'} ref={scroller}>
+          <article className={panes ? 'column' : 'sheet'} ref={setSheet}>
             <PreambleContext.Provider value={doc.preamble}>
               <EditorContent editor={editor} className="blocks" />
             </PreambleContext.Provider>
@@ -133,8 +231,25 @@ export function Window({ session, doc, place }: { session: Session; doc: TexDocu
             <SlashMenu editor={editor} sheet={sheet} />
           </article>
         </main>
+        {panes && rightPane && (
+          <div className="rightpane">
+            <div className="pane-tabs" role="tablist" aria-label="Right pane">
+              <button type="button" tabIndex={0} role="tab" aria-selected={tab === 'pdf'} onClick={() => setTab('pdf')}>
+                PDF
+              </button>
+              <button type="button" tabIndex={0} role="tab" aria-selected={tab === 'block'} onClick={() => setTab('block')}>
+                Selected block
+              </button>
+            </div>
+            {tab === 'pdf' ? (
+              <PdfPane name={status.name} doc={pdfDoc} empty={<PdfNote state={{ kind: compileState(compile).kind, failure: compile.failure }} onNoTex={actions.noTex} />} />
+            ) : (
+              <SelectedBlock editor={editor} doc={doc} />
+            )}
+          </div>
+        )}
       </div>
-      <StatusBar session={session} />
+      <StatusBar session={session} compiler={compiler} pages={pdfDoc?.numPages ?? null} />
     </div>
   );
 }

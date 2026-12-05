@@ -1,0 +1,250 @@
+// When the document is compiled, and what the window shows about it
+// (docs/SPEC.md, "Compiling"):
+//
+// - when it opens, a moment after typing stops, and at once on ⌘↩ or Compile;
+// - one compile at a time: one asked for during a compile starts when it ends;
+// - TeX's errors are put on their blocks, and the last PDF made without
+//   errors stays in view;
+// - that PDF is copied next to the .tex once the text it was made from is
+//   saved there (at once with autosave; with autosave off, at ⌘S).
+//
+// The compiler knows nothing of the editor or of Tauri. The window gives it
+// a function that returns the text as it would be saved now and where each
+// block sits in it; the app gives it the builder (backend.ts) and the file.
+
+import { fileName } from '../file/backend.ts';
+import type { Layout } from '../latex/write.ts';
+import type { Builder, TexInfo } from './backend.ts';
+import { readLog } from './log.ts';
+import { placeErrors } from './place.ts';
+import type { PlacedError } from './place.ts';
+
+export const COMPILE_DELAY = 1000;
+
+export interface Snapshot {
+  text: string;
+  layout: Layout;
+}
+
+// What the compiler needs to know about the file (src/file/session.ts).
+export interface DocumentFile {
+  subscribe(listener: () => void): () => void;
+  getStatus(): { path: string | null; name: string };
+  onDisk(text: string): boolean; // is this text what the file holds now?
+}
+
+export interface ShownPdf {
+  path: string;
+  serial: number; // a new number for every new PDF
+}
+
+export interface CompileStatus {
+  tex: TexInfo | null; // null until known
+  running: boolean;
+  upToDate: boolean; // the PDF and the errors are from the text shown now
+  errors: PlacedError[]; // from the last compile
+  failure: string | null; // the last compile didn't run, or was stopped: why
+  pdf: ShownPdf | null; // the last PDF made without errors
+  seconds: number | null; // how long the last compile took
+  placeProblem: string | null; // the PDF couldn't be put next to the .tex: why
+}
+
+let serial = 0;
+const infos = new WeakMap<Builder, Promise<TexInfo>>();
+
+export function texInfo(builder: Builder, again = false): Promise<TexInfo> {
+  let info = infos.get(builder);
+  if (!info || again) {
+    info = builder.info().catch(() => ({ found: false, distribution: null }));
+    infos.set(builder, info);
+  }
+  return info;
+}
+
+const folderOf = (path: string) => path.slice(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))) || '/';
+
+// The last thing latexmk said that isn't blank, for a compile that failed
+// without errors in TeX's log.
+function lastWords(output: string): string {
+  const lines = output.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return lines[lines.length - 1] ?? 'latexmk stopped without saying why.';
+}
+
+export class Compiler {
+  private snapshot: (() => Snapshot) | null = null;
+  private tex: TexInfo | null = null;
+  private running = false;
+  private starting = false; // looking for TeX before a compile
+  private again = false; // a compile was asked for while one was running
+  private editedSince = false; // edited since the running or last compile took its text
+  private compiledText: string | null = null;
+  private errors: PlacedError[] = [];
+  private failure: string | null = null;
+  private pdf: ShownPdf | null = null;
+  private seconds: number | null = null;
+  private good: { text: string; placed: boolean } | null = null; // the text the PDF shown was made from
+  private placeProblem: string | null = null;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private closed = false;
+  private status: CompileStatus;
+  private listeners = new Set<() => void>();
+  private stopWatching: () => void;
+  private readonly builder: Builder;
+  private readonly file: DocumentFile;
+  private readonly after: Promise<unknown>;
+
+  // `after`: no compile starts before it settles (the sample shown while
+  // the app decides, at start, whether to open a file instead).
+  constructor(builder: Builder, file: DocumentFile, after: Promise<unknown> = Promise.resolve()) {
+    this.builder = builder;
+    this.file = file;
+    this.after = after;
+    this.status = this.snapshotStatus();
+    // A save may be what lets the PDF go next to the .tex.
+    this.stopWatching = file.subscribe(() => void this.place());
+    void texInfo(builder).then((tex) => {
+      this.tex = tex;
+      this.update();
+    });
+  }
+
+  // ---- For React ------------------------------------------------------------
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+  getStatus = () => this.status;
+
+  // ---- From the window ------------------------------------------------------
+
+  // The text to compile. Compiles at once: the document has just opened,
+  // or been reloaded.
+  attach(snapshot: () => Snapshot): () => void {
+    this.snapshot = snapshot;
+    this.editedSince = true;
+    void this.run();
+    return () => {
+      if (this.snapshot === snapshot) this.snapshot = null;
+    };
+  }
+
+  // Called on every change to the document.
+  edited() {
+    if (this.closed) return;
+    this.editedSince = true;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.run(), COMPILE_DELAY);
+    this.update();
+  }
+
+  // ⌘↩ or Compile.
+  compileNow() {
+    clearTimeout(this.timer);
+    void this.run(true);
+  }
+
+  dispose() {
+    this.closed = true;
+    clearTimeout(this.timer);
+    this.stopWatching();
+  }
+
+  // ---- Inside ---------------------------------------------------------------
+
+  private async run(asked = false): Promise<void> {
+    if (this.closed || !this.snapshot) return;
+    if (this.running || this.starting) {
+      this.again = true;
+      return;
+    }
+    // Taken before the first wait, so a second call meanwhile waits its turn.
+    this.starting = true;
+    try {
+      await this.after;
+      if (!this.tex?.found) {
+        // Asked for, look again: TeX may have been installed since.
+        this.tex = await texInfo(this.builder, asked);
+        this.update();
+      }
+    } finally {
+      this.starting = false;
+    }
+    if (!this.tex.found || this.closed || !this.snapshot) return;
+    const snap = this.snapshot();
+    this.editedSince = false;
+    if (snap.text === this.compiledText && !asked) return this.update();
+    const { path, name } = this.file.getStatus();
+    this.running = true;
+    this.update();
+    try {
+      const done = await this.builder.compile({
+        key: path ?? 'sample',
+        name: path ? fileName(path) : name,
+        folder: path ? folderOf(path) : null,
+        text: snap.text,
+      });
+      if (this.closed) return;
+      this.compiledText = snap.text;
+      this.seconds = done.seconds;
+      this.errors = placeErrors(readLog(done.log), done.source, snap.layout);
+      this.failure = done.timed_out
+        ? 'TeX ran for two minutes without finishing, so it was stopped.'
+        : done.exit !== 0 && this.errors.length === 0
+          ? lastWords(done.output)
+          : null;
+      if (done.exit === 0 && done.pdf) {
+        this.pdf = { path: done.pdf, serial: ++serial };
+        this.good = { text: snap.text, placed: false };
+      }
+    } catch (e) {
+      this.compiledText = snap.text;
+      this.errors = [];
+      this.failure = String(e);
+    } finally {
+      this.running = false;
+    }
+    this.update();
+    await this.place();
+    if (this.again) {
+      this.again = false;
+      return this.run();
+    }
+  }
+
+  private async place() {
+    const good = this.good;
+    const pdf = this.pdf;
+    const { path } = this.file.getStatus();
+    if (this.closed || !good || !pdf || good.placed || path === null || !this.file.onDisk(good.text)) return;
+    good.placed = true;
+    try {
+      await this.builder.placePdf(pdf.path, path);
+      this.placeProblem = null;
+    } catch (e) {
+      this.placeProblem = String(e);
+    }
+    this.update();
+  }
+
+  private snapshotStatus(): CompileStatus {
+    return {
+      tex: this.tex,
+      running: this.running,
+      upToDate: !this.running && !this.editedSince && this.compiledText !== null,
+      errors: this.errors,
+      failure: this.failure,
+      pdf: this.pdf,
+      seconds: this.seconds,
+      placeProblem: this.placeProblem,
+    };
+  }
+
+  private update() {
+    const next = this.snapshotStatus();
+    const now = this.status;
+    if ((Object.keys(next) as (keyof CompileStatus)[]).every((k) => next[k] === now[k])) return;
+    this.status = next;
+    for (const l of this.listeners) l();
+  }
+}

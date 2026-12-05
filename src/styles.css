@@ -741,3 +741,332 @@ ol.b-list[data-style='lettered'] > li::before {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ---- Step 4: compiling, the PDF, Three panes (mockups/src/styles.css) ----- */
+
+/* The PDF's state in the toolbar. */
+.compile-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.compile-state.ok {
+  color: var(--ok);
+}
+button.compile-state {
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: default;
+}
+.compile-state.bad {
+  color: var(--danger);
+}
+button.compile-state:hover {
+  background: var(--hover);
+}
+.compile-state-box {
+  position: relative;
+}
+.spin {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.text-btn.bordered {
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+}
+
+/* The errors, listed from the toolbar. */
+.error-list {
+  top: calc(100% + 6px);
+  right: 0;
+  width: 380px;
+  max-height: 60vh;
+  overflow: auto;
+}
+.error-item {
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.error-item:hover:not(:disabled) {
+  background: var(--hover);
+}
+.error-item:disabled {
+  color: inherit;
+}
+.error-item .err-where {
+  font-size: 12px;
+  color: var(--muted);
+}
+.error-item .err-msg {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.error-item:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Layout toggle: Page or Three panes */
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  margin-left: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.seg button {
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: default;
+}
+.seg button[aria-checked='true'] {
+  background: var(--hover);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* A narrow window: the insert buttons show their icons only. */
+@media (max-width: 1360px) {
+  .titlebar .tb-group .text-btn .lbl {
+    display: none;
+  }
+  .titlebar .tb-group .text-btn {
+    padding: 0 7px;
+  }
+}
+
+/* Three panes: the blocks in a column on white, the right pane beside. */
+.plain-bg {
+  background: var(--bg);
+}
+.column {
+  position: relative;
+  max-width: 820px;
+  padding: 40px 64px 160px 112px;
+}
+.layout-panes .sidebar {
+  width: 220px;
+}
+.rightpane {
+  flex: 0 0 44%;
+  min-width: 340px;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+  border-left: 1px solid var(--line);
+}
+.pane-tabs {
+  height: 44px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.pane-tabs button {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: default;
+}
+.pane-tabs button[aria-selected='true'] {
+  background: var(--hover);
+  font-weight: 600;
+}
+.inspector {
+  flex: 1;
+  overflow: auto;
+  padding: 14px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.insp-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.pane-title {
+  font-weight: 600;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.field > span {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* The insert list under the outline (Three panes). */
+.insert button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: default;
+}
+.insert button > span {
+  display: inline-flex;
+  color: var(--muted);
+}
+.insert button:hover {
+  background: var(--hover);
+}
+.insert button:focus-visible {
+  outline-offset: -2px;
+}
+.insert .plus {
+  margin-left: auto;
+  color: var(--muted);
+}
+.side-note {
+  padding: 8px 12px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+kbd {
+  font-family: var(--mono);
+  font-size: 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 0 4px;
+  background: var(--bg);
+}
+
+/* The PDF pane, and Page's PDF window. */
+.pdfpane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--pdf-bg);
+}
+.pane-h {
+  height: 40px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 0 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.pane-h .pane-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.zoom-menu select {
+  min-width: 104px;
+}
+.pdf-scroll {
+  flex: 1;
+  overflow: auto;
+  padding: 20px 28px;
+}
+.pdf-scroll:focus-visible {
+  outline-offset: -2px;
+}
+.pdf-sheet {
+  background: #fff;
+  border: 1px solid var(--line-strong);
+  margin: 0 auto 16px;
+  box-sizing: content-box;
+}
+.pdf-page {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pdf-note {
+  max-width: 340px;
+  margin: 60px auto;
+  text-align: center;
+}
+.pdf-note p {
+  margin: 0 0 12px;
+}
+.pdf-window {
+  background: var(--pdf-bg);
+}
+
+/* ---- TeX's errors on their blocks ------------------------------------------
+   A red outline round the block, the same shape as the selected block's
+   blue one (Ryan's pick, 2026-12-05), and TeX's message under it. */
+.ProseMirror > .block.has-error {
+  outline: 1.5px solid var(--danger);
+  outline-offset: 8px;
+}
+/* As for the selected block: one that joins its neighbour moves apart from
+   it, so the outline doesn't cross the text. */
+.ProseMirror > .block.has-error[data-before='join'],
+.ProseMirror > .block-error + .block[data-before='join'] {
+  margin-top: 14px;
+}
+.block-error {
+  margin-top: 14px;
+  font: 12.5px/1.45 var(--ui);
+  color: var(--danger);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.err-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.err-icon {
+  flex: none;
+  position: relative;
+  top: 2px;
+}
+.err-msg {
+  overflow-wrap: anywhere;
+}
+.err-at {
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* TeX couldn't make it either, so the PDF won't show it. */
+.has-error .not-drawn .in-pdf {
+  display: none;
+}

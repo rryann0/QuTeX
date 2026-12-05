@@ -13,6 +13,7 @@
     "test:keyboard": "node scripts/keyboard-check.ts",
     "test:editor": "node scripts/editor-check.ts",
     "test:save": "node scripts/save-check.ts",
+    "test:compile": "node scripts/compile-check.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "roundtrip": "node scripts/roundtrip.ts",
@@ -36,6 +37,7 @@
     "katex": "^0.19.1",
     "lucide-react": "^1.88.0",
     "mathlive": "^0.111.4",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

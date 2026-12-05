@@ -21,6 +21,11 @@ tauri-plugin-dialog = "2.9.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 
+# For stopping a compile and the pdfLaTeX it started (src/compile.rs).
+# Already used by Tauri.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # For answering macOS's "may the app quit?" (src/quit.rs). Both are already
 # used by tao, Tauri's window layer.
 [target.'cfg(target_os = "macos")'.dependencies]
