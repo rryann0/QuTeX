@@ -70,3 +70,4 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-05: The home screen's title bar shows the QuTeX wordmark, where the mockup had the plain name.
 - 2026-12-05: The document's ⌘Z doesn't take back changes made in the Document panel; its code box has its own ⌘Z.
 - 2026-12-05: Step 5 works in the real app ("your test worked"), apart from his report that a `\` typed in Author made the field vanish (fixed). Committed on `v0.1-step-5`, made from `v0.1-step-4`.
+- 2026-12-05: Settings also opens from a gear at the right of the home screen's title bar and from a Settings row at the foot of a document's sidebar. He tried both, the Autosave tickbox and the `\` fix in the real app ("the test works"). Committed on `v0.1-step-5`.

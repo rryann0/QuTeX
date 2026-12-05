@@ -241,6 +241,28 @@ button.docname[aria-expanded='true'] {
 .outline button:focus-visible {
   outline-offset: -2px;
 }
+/* Settings, at the sidebar's foot (step 5). */
+.side-foot {
+  margin-top: auto;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  cursor: default;
+}
+.side-foot:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.side-foot:focus-visible {
+  outline-offset: -2px;
+}
 
 /* ---- The page ------------------------------------------------------------ */
 .editor-scroll {

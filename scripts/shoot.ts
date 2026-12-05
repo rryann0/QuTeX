@@ -321,7 +321,7 @@ async function openPanel(page: Page) {
 const home: CompileShot[] = [
   {
     png: 'home.png',
-    about: 'The home screen at first start (here no file opened yet): the two templates, each shown as its compiled first page; Open…; and Recent, which lists the two samples until files are opened.',
+    about: 'The home screen at first start (here no file opened yet): the two templates, each shown as its compiled first page; Open…; and Recent, which lists the two samples until files are opened. The gear at the top right opens Settings (also ⌘,).',
     run: async (page) => {
       await tilesDrawn(page);
     },
@@ -366,7 +366,7 @@ const home: CompileShot[] = [
   },
   {
     png: 'panel-side.png',
-    about: 'The Document panel (look B, his pick): a column on the window’s right, opened from the file name (or Enter or a double click on the title block). Title, Author and Date as fields; the class and packages in a code box below. The page moves left to make room.',
+    about: 'The Document panel (look B, his pick): a column on the window’s right, opened from the file name (or Enter or a double click on the title block). Title, Author and Date as fields; the class and packages in a code box below. The page moves left to make room. Settings sits at the foot of the sidebar.',
     run: async (page) => {
       await openSample(page);
       await openPanel(page);

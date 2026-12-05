@@ -82,6 +82,11 @@ try {
   check('both template tiles show their compiled first page', (await page.locator('.tpl-canvas canvas[data-rendered="yes"]').count()) === 2);
   check('Recent starts with the two samples', JSON.stringify(await recentNames(page)) === '["grover-sample.tex","homework-sample.tex"]', String(await recentNames(page)));
   check('the window is named QuTeX', (await page.title()) === 'QuTeX', await page.title());
+  {
+    const [settings] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: 'Settings' }).click()]);
+    check('the home screen’s Settings button opens Settings', settings.url().endsWith('/?window=settings'));
+    await settings.close();
+  }
 
   // ---- A new document from the Paper template -------------------------------
   {
@@ -259,12 +264,13 @@ try {
       await page.waitForSelector('.ProseMirror');
       return layoutShown(page);
     };
-    // A page of its own, sharing the main page's storage as the app's two
-    // windows share its settings file.
-    const settings = await context.newPage();
+    // Opened from the sidebar's Settings button: a page of its own, sharing
+    // the main page's storage as the app's two windows share its settings file.
+    await openIt();
+    const [settings] = await Promise.all([context.waitForEvent('page'), page.locator('.sidebar .side-foot').click()]);
     await settings.setViewportSize({ width: 460, height: 350 });
-    await settings.goto('http://localhost:1426/?window=settings');
     await settings.waitForSelector('.settings-window input:checked');
+    check('the sidebar’s Settings button opens Settings', settings.url().endsWith('/?window=settings'));
     check('Settings starts at By document', (await settings.locator('input[name=layout]:checked').getAttribute('value')) === 'document');
     check('by document, a document opens as a Page', (await openIt()) === 'page');
     await inPage(page, (q) => q.setLayout('panes'), null);

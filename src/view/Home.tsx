@@ -10,7 +10,8 @@
 //   edited, then the two samples, which are saved nowhere.
 
 import { useEffect, useRef } from 'react';
-import { FileText, FolderOpen } from 'lucide-react';
+import { FileText, FolderOpen, Settings } from 'lucide-react';
+import { openSettings } from '../settings.ts';
 import type { RecentFile } from '../file/backend.ts';
 import { fileName } from '../file/backend.ts';
 import { editedLine } from '../file/status.ts';
@@ -85,6 +86,10 @@ export function Home(props: {
       <header className="titlebar" data-tauri-drag-region>
         <div className="lights-space" data-tauri-drag-region />
         <img className="wordmark" src={wordmark} alt="QuTeX" data-tauri-drag-region />
+        <div className="spacer" data-tauri-drag-region />
+        <button type="button" tabIndex={0} className="icon-btn" aria-label="Settings" title="Settings (⌘,)" onClick={openSettings}>
+          <Settings size={17} aria-hidden />
+        </button>
       </header>
       <main className="home-main">
         <div className="home-col">

@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '@tiptap/core';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
+import { Settings } from 'lucide-react';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { mapPosition } from '../editor/place.ts';
@@ -40,6 +41,7 @@ import type { ReadPdf } from './PdfView.tsx';
 import { CodeBox } from './CodeBox.tsx';
 import { PdfNote } from './PdfNote.tsx';
 import { DocumentPanel } from './DocumentPanel.tsx';
+import { openSettings } from '../settings.ts';
 import type { FieldName } from '../latex/preamble.ts';
 import { storageOf } from '../editor/plugins.ts';
 import { missingAfter } from '../editor/packages.ts';
@@ -301,6 +303,10 @@ export function Window(props: {
           <aside className="sidebar">
             <Outline editor={editor} />
             {panes && <InsertList editor={editor} />}
+            {/* Settings, also QuTeX > Settings… (⌘,), at the sidebar's foot. */}
+            <button type="button" tabIndex={0} className="side-foot" title="Settings (⌘,)" onClick={openSettings}>
+              <Settings size={15} aria-hidden /> Settings
+            </button>
           </aside>
         )}
         <main className={panes ? 'editor-scroll fill plain-bg' : 'editor-scroll fill page-bg'} ref={scroller}>

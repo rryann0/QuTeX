@@ -62,3 +62,10 @@ export function onAutosaveChange(then: (on: boolean) => void): () => void {
   addEventListener('storage', changed);
   return () => removeEventListener('storage', changed);
 }
+
+// Opens the Settings window, or brings it forward, as QuTeX > Settings…
+// does. In a plain browser, a page of its own.
+export function openSettings(): void {
+  if (isTauri()) void invoke('open_settings').catch(() => {});
+  else window.open('/?window=settings', 'qutex-settings', 'width=460,height=350');
+}

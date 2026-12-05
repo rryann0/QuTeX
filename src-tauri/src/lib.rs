@@ -239,6 +239,13 @@ fn close_pdf_window<R: Runtime>(app: AppHandle<R>) {
 
 /// The Settings window (QuTeX > Settings…, ⌘,). The page in it knows it is
 /// the Settings window by its label.
+/// The Settings buttons on the home screen and in a document's sidebar open
+/// the same window as QuTeX > Settings… (⌘,).
+#[tauri::command]
+fn open_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    open_settings_window(&app).map_err(|e| e.to_string())
+}
+
 fn open_settings_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window(SETTINGS_WINDOW) {
         let _ = w.unminimize();
@@ -428,6 +435,7 @@ pub fn run() {
             recoveries,
             autosave_setting,
             set_autosave_setting,
+            open_settings,
             layout_setting,
             set_layout_setting,
             recent_files,
