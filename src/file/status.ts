@@ -1,0 +1,31 @@
+// What the status bar says about saving (docs/SPEC.md, "What both share":
+// "saved or not"). `warn` shows it in red; `detail` is the full message, shown
+// when the pointer rests on it.
+
+import type { Status } from './session.ts';
+
+export interface SaveLine {
+  text: string;
+  warn: boolean;
+  detail?: string;
+}
+
+// "Couldn't save paper.tex: Permission denied (os error 13)." → "permission denied"
+function reason(message: string): string {
+  const after = message.includes(': ') ? message.slice(message.indexOf(': ') + 2) : message;
+  const short = after.replace(/\s*\(os error \d+\)/, '').replace(/\.$/, '');
+  return short.charAt(0).toLowerCase() + short.slice(1);
+}
+
+export function saveLine(s: Status): SaveLine {
+  const p = s.problem;
+  if (p?.kind === 'save-failed')
+    return { text: `Couldn’t save ${s.name}: ${reason(p.message)}. Your changes are still here; ⌘S tries again.`, warn: true, detail: p.message };
+  if (p?.kind === 'missing') return { text: `${s.name} was moved or deleted. ⌘S saves it again where it was.`, warn: true };
+  if (p?.kind === 'unreadable')
+    return { text: `${s.name} was changed in another app, and QuTeX can’t read it now. ⌘S saves this version over it.`, warn: true, detail: p.message };
+  if (s.path === null) return { text: 'Sample, not saved: ⌘S saves a copy', warn: false };
+  if (s.reloaded && !s.dirty) return { text: `Reloaded: ${s.name} was changed in another app`, warn: false };
+  if (s.autosave) return { text: 'Saved automatically', warn: false };
+  return { text: s.dirty ? 'Not saved: ⌘S saves' : 'Saved', warn: false };
+}

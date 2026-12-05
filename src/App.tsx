@@ -1,70 +1,201 @@
-// The app's window. It opens the paper sample when it starts, or any .tex
-// file picked with File > Open… (⌘O), for editing in Page (v0.1, step 2).
-// Saving arrives in step 3, compiling in step 4.
+// The app's window and the file shown in it. At start it opens a .tex file
+// named on the command line, or offers back unsaved changes kept from last
+// time, or shows the paper sample. File > Open… (⌘O) opens any .tex file.
+// The saving rules are in src/file/session.ts; compiling arrives in step 4.
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { message, open } from '@tauri-apps/plugin-dialog';
 import type { TexDocument } from './latex/model.ts';
 import { readDocument } from './latex/read.ts';
-import { Window } from './view/Window.tsx';
+import type { Dialogs, Disk, Opened, Recovery } from './file/backend.ts';
+import { fileName, tauriDialogs, tauriDisk, textHash } from './file/backend.ts';
+import { makeFake } from './file/fake.ts';
+import { Session } from './file/session.ts';
+import { Window, currentPlace } from './view/Window.tsx';
+import type { Place } from './view/Window.tsx';
 import sampleText from '../tests/fixtures/grover-sample.tex?raw';
 
-interface OpenFile {
-  name: string;
-  doc: TexDocument;
-  sample?: boolean;
-  serial: number; // a new editor for every file opened
+interface Shown {
+  session: Session;
+  doc: TexDocument; // the text shown, as blocks
+  serial: number; // a new editor for every file opened or reloaded
+  place: Place | null; // where the new editor puts the cursor and scrolls to
 }
 
-let opened = 0;
+// In a plain browser (the checks in scripts/) the disk and the dialogs are
+// held in memory.
+const tauri = isTauri();
+const fake = import.meta.env.DEV && !tauri ? makeFake() : null;
+const disk: Disk = fake ? fake.disk : tauriDisk;
+const dialogs: Dialogs = fake ? fake.dialogs : tauriDialogs;
 
-const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+const settings = { autosave: true };
+let serial = 0;
+let started = false; // React runs effects twice in development; start-up runs once
+// The document shown, or about to be: set when it is chosen, before React
+// draws it, so an open that follows at once closes the right one.
+let latest: Shown | null = null;
+let show: (next: Shown) => void = () => {};
 
-async function pickAndRead(): Promise<OpenFile | null> {
-  const path = await open({ multiple: false, directory: false, filters: [{ name: 'LaTeX', extensions: ['tex'] }] });
-  if (typeof path !== 'string') return null;
-  try {
-    const text = await invoke<string>('read_tex', { path });
-    return { name: fileName(path), doc: readDocument(text), serial: ++opened };
-  } catch (e) {
-    await message(String(e), { title: 'Couldn’t open the file', kind: 'error' });
-    return null;
-  }
+function newSession(path: string | null, name: string, diskText: string | null, stamp: string | null): Session {
+  const session: Session = new Session({
+    path,
+    name,
+    diskText,
+    stamp,
+    autosave: settings.autosave,
+    disk,
+    dialogs,
+    onReload: (text) => {
+      if (latest?.session === session) show({ ...latest, doc: readDocument(text), serial: ++serial, place: currentPlace() });
+    },
+  });
+  return session;
 }
+
+const shownFor = (session: Session, text: string): Shown => ({ session, doc: readDocument(text), serial: ++serial, place: null });
+const sample = () => shownFor(newSession(null, 'grover-sample.tex', sampleText, null), sampleText);
+const shownNow = () => latest!.session;
+
+const discard = (path: string) => disk.discardRecovery(path).catch(() => {});
 
 export function App() {
-  const [file, setFile] = useState<OpenFile>(() => ({
-    name: 'grover-sample.tex',
-    doc: readDocument(sampleText),
-    sample: true,
-    serial: ++opened,
-  }));
+  const [shown, setShown] = useState<Shown>(() => (latest ??= sample()));
+  const status = useSyncExternalStore(shown.session.subscribe, shown.session.getStatus);
 
   useEffect(() => {
-    document.title = file.name;
-    if (isTauri()) void getCurrentWindow().setTitle(file.name);
-  }, [file.name]);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    const stop = listen('menu-open', async () => {
-      const opened = await pickAndRead();
-      if (opened) setFile(opened);
-    });
-    return () => void stop.then((unlisten) => unlisten());
+    show = (next) => {
+      latest = next;
+      setShown(next);
+    };
   }, []);
 
-  // For the picture script (scripts/shoot.ts), which runs in a browser
-  // without the app's back end: show any .tex text.
   useEffect(() => {
-    if (!import.meta.env.DEV) return;
-    const w = window as unknown as { showTex?: (name: string, text: string) => void };
-    w.showTex = (name, text) => setFile({ name, doc: readDocument(text), serial: ++opened });
-    return () => void delete w.showTex;
+    document.title = status.name;
+    if (tauri) void getCurrentWindow().setTitle(status.name);
+  }, [status.name]);
+
+  // Opens the file at `path` once the document shown now is closed (which
+  // may ask about its unsaved changes), offering back unsaved changes kept
+  // for it.
+  const openPath = useCallback(async (path: string) => {
+    const read = () => disk.read(path);
+    let opened: Opened;
+    try {
+      opened = await read();
+    } catch (e) {
+      await dialogs.problem('Couldn’t open the file', String(e));
+      return;
+    }
+    const current = shownNow();
+    const samePath = current.getStatus().path === path;
+    if (!(await current.close())) return;
+    if (samePath) opened = await read().catch(() => opened); // closing may have saved it
+    let text = opened.text;
+    const copy = (await disk.recoveries().catch(() => [] as Recovery[])).find((r) => r.path === path);
+    if (copy && copy.text !== opened.text) {
+      const choice = await dialogs.restore(fileName(path), copy.saved, copy.base !== textHash(opened.text));
+      if (choice === 'restore') text = copy.text;
+      else await discard(path);
+    } else if (copy) await discard(path);
+    show(shownFor(newSession(path, fileName(path), opened.text, opened.stamp), text));
   }, []);
 
-  return <Window key={file.serial} name={file.name} doc={file.doc} sample={file.sample ?? false} />;
+  // At start: the file named on the command line, or the newest unsaved
+  // changes kept from last time, if the person wants them back.
+  useEffect(() => {
+    if (started) return;
+    started = true;
+    void (async () => {
+      if (tauri) settings.autosave = await invoke<boolean>('autosave_setting').catch(() => true);
+      shownNow().setAutosave(settings.autosave);
+      const named = tauri ? await invoke<string | null>('launch_path').catch(() => null) : null;
+      if (named) return openPath(named);
+      const [copy] = await disk.recoveries().catch(() => [] as Recovery[]);
+      if (!copy) return;
+      const opened = await disk.read(copy.path).catch(() => null); // null: moved, deleted or unreadable
+      if (opened?.text === copy.text) return discard(copy.path);
+      const choice = await dialogs.restore(fileName(copy.path), copy.saved, opened !== null && copy.base !== textHash(opened.text));
+      if (choice === 'discard') return discard(copy.path);
+      if (!(await shownNow().close())) return;
+      show(shownFor(newSession(copy.path, fileName(copy.path), opened?.text ?? null, opened?.stamp ?? null), copy.text));
+    })();
+  }, [openPath]);
+
+  // The menus (src-tauri/src/lib.rs), closing the window, and focus.
+  useEffect(() => {
+    if (!tauri) return;
+    const win = getCurrentWindow();
+    const stops = [
+      listen('menu-open', async () => {
+        const path = await dialogs.pickToOpen();
+        if (path) await openPath(path);
+      }),
+      listen('menu-save', () => void shownNow().save('user')),
+      // Quitting closes the window, which asks about unsaved changes; the
+      // app ends with its last window.
+      listen('menu-quit', () => void win.close()),
+      listen<boolean>('autosave-changed', (e) => {
+        settings.autosave = e.payload;
+        shownNow().setAutosave(e.payload);
+      }),
+      win.onCloseRequested(async (e) => {
+        if (!(await shownNow().close())) e.preventDefault();
+      }),
+      win.onFocusChanged(({ payload: focused }) => {
+        if (focused) void shownNow().look();
+        else shownNow().blurred();
+      }),
+    ];
+    return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
+  }, [openPath]);
+
+  // In a plain browser, for the checks in scripts/.
+  useEffect(() => {
+    if (!fake) return;
+    const blurred = () => shownNow().blurred();
+    const focused = () => void shownNow().look();
+    addEventListener('blur', blurred);
+    addEventListener('focus', focused);
+    const w = window as unknown as DevHooks;
+    // Shows any .tex text, as a file of that name (in memory).
+    w.showTex = async (name, text) => {
+      if (!(await shownNow().close())) return;
+      fake.put(`/sample/${name}`, text);
+      await openPath(`/sample/${name}`);
+    };
+    w.qutex = {
+      fake,
+      session: shownNow,
+      open: openPath,
+      showSample: async () => {
+        if (await shownNow().close()) show(sample());
+      },
+      setAutosave: (on) => {
+        settings.autosave = on;
+        shownNow().setAutosave(on);
+      },
+    };
+    return () => {
+      removeEventListener('blur', blurred);
+      removeEventListener('focus', focused);
+      delete w.showTex;
+      delete w.qutex;
+    };
+  }, [openPath]);
+
+  return <Window key={shown.serial} session={shown.session} doc={shown.doc} place={shown.place} />;
+}
+
+export interface DevHooks {
+  showTex?: (name: string, text: string) => Promise<void>;
+  qutex?: {
+    fake: NonNullable<typeof fake>;
+    session: () => Session;
+    open: (path: string) => Promise<void>;
+    showSample: () => Promise<void>;
+    setAutosave: (on: boolean) => void;
+  };
 }

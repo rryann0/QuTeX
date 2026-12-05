@@ -1,38 +1,173 @@
 //! The app's back end: kept thin (docs/RESEARCH.md). It reads and writes
-//! `.tex` files and adds File > Open… to macOS's standard menus. Everything
-//! about LaTeX itself lives in the TypeScript front end (src/latex/).
+//! `.tex` files, keeps recovery copies and the app's settings, and makes the
+//! menus. Everything about LaTeX and about when to save lives in the
+//! TypeScript front end (src/latex/, src/file/).
 
 mod files;
+mod recovery;
+mod settings;
 
-use std::path::Path;
-use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
-use tauri::{AppHandle, Emitter, Runtime};
+use std::path::{Path, PathBuf};
+use tauri::menu::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-/// The text of a UTF-8 file, exactly as stored.
+/// The text of a UTF-8 file, exactly as stored, and its stamp.
 #[tauri::command]
-fn read_tex(path: String) -> Result<String, String> {
+fn read_tex(path: String) -> Result<files::Opened, String> {
     files::read_tex(Path::new(&path))
 }
 
-/// Saves a file, replacing it in one step.
+/// Saves a file, replacing it in one step. Gives the saved file's stamp.
 #[tauri::command]
-fn write_tex(path: String, contents: String) -> Result<(), String> {
+fn write_tex(path: String, contents: String) -> Result<String, String> {
     files::write_tex(Path::new(&path), &contents)
 }
 
-/// The standard menus, with Open… (⌘O) at the top of File.
+/// The file's stamp now, or nothing when there is no file.
+#[tauri::command]
+fn file_stamp(path: String) -> Result<Option<String>, String> {
+    files::stamp(Path::new(&path))
+}
+
+fn recovery_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("recovery"))
+}
+
+fn settings_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    app.path().app_config_dir().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn keep_recovery<R: Runtime>(app: AppHandle<R>, path: String, base: String, text: String) -> Result<(), String> {
+    recovery::keep(&recovery_dir(&app)?, &path, &base, &text)
+}
+
+#[tauri::command]
+fn discard_recovery<R: Runtime>(app: AppHandle<R>, path: String) -> Result<(), String> {
+    recovery::discard(&recovery_dir(&app)?, &path)
+}
+
+#[tauri::command]
+fn recoveries<R: Runtime>(app: AppHandle<R>) -> Result<Vec<recovery::Recovery>, String> {
+    Ok(recovery::list(&recovery_dir(&app)?))
+}
+
+#[tauri::command]
+fn autosave_setting<R: Runtime>(app: AppHandle<R>) -> bool {
+    settings_dir(&app).map(|d| settings::load(&d).autosave).unwrap_or(true)
+}
+
+/// A `.tex` file named when the app was started (`qutex paper.tex`), as an
+/// absolute path.
+#[tauri::command]
+fn launch_path() -> Option<String> {
+    let arg = std::env::args().skip(1).find(|a| !a.starts_with('-'))?;
+    let path = std::fs::canonicalize(arg).ok()?;
+    path.is_file().then(|| path.to_string_lossy().into_owned())
+}
+
+const OPEN: &str = "open";
+const SAVE: &str = "save";
+const AUTOSAVE: &str = "autosave";
+const QUIT: &str = "quit";
+
+/// File > Autosave, kept so its tick can be read when it is clicked.
+struct AutosaveItem<R: Runtime>(CheckMenuItem<R>);
+
+/// macOS's standard menus, as Tauri makes them, with Open… (⌘O), Save (⌘S)
+/// and Autosave in File. Quit is the app's own item, so that quitting asks
+/// about unsaved changes as closing the window does.
 fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
-    let menu = Menu::default(app)?;
-    let open = MenuItem::with_id(app, "open", "Open…", true, Some("CmdOrCtrl+O"))?;
-    for item in menu.items()? {
-        if let MenuItemKind::Submenu(sub) = item
-            && sub.text()? == "File"
-        {
-            sub.prepend(&PredefinedMenuItem::separator(app)?)?;
-            sub.prepend(&open)?;
+    let info = app.package_info();
+    let about = AboutMetadata {
+        name: Some(info.name.clone()),
+        version: Some(info.version.to_string()),
+        ..Default::default()
+    };
+    let autosave_on = settings_dir(app).map(|d| settings::load(&d).autosave).unwrap_or(true);
+    let autosave = CheckMenuItem::with_id(app, AUTOSAVE, "Autosave", true, autosave_on, None::<&str>)?;
+    app.manage(AutosaveItem(autosave.clone()));
+    let separator = || PredefinedMenuItem::separator(app);
+
+    let app_menu = Submenu::with_items(
+        app,
+        info.name.clone(),
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, Some(about))?,
+            &separator()?,
+            &PredefinedMenuItem::services(app, None)?,
+            &separator()?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &separator()?,
+            &MenuItem::with_id(app, QUIT, format!("Quit {}", info.name), true, Some("CmdOrCtrl+Q"))?,
+        ],
+    )?;
+    let file = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[
+            &MenuItem::with_id(app, OPEN, "Open…", true, Some("CmdOrCtrl+O"))?,
+            &separator()?,
+            &PredefinedMenuItem::close_window(app, None)?,
+            &MenuItem::with_id(app, SAVE, "Save", true, Some("CmdOrCtrl+S"))?,
+            &autosave,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &separator()?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let view = Submenu::with_items(app, "View", true, &[&PredefinedMenuItem::fullscreen(app, None)?])?;
+    let window = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            &separator()?,
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
+    let help = Submenu::with_items(app, "Help", true, &[])?;
+    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window, &help])
+}
+
+fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    match id {
+        // The front end shows the dialogs and does the reading and saving.
+        OPEN => drop(app.emit("menu-open", ())),
+        SAVE => drop(app.emit("menu-save", ())),
+        QUIT => {
+            if app.webview_windows().is_empty() {
+                app.exit(0);
+            } else {
+                drop(app.emit("menu-quit", ()));
+            }
         }
+        AUTOSAVE => {
+            // The menu has already ticked or unticked the item.
+            let on = app.state::<AutosaveItem<R>>().0.is_checked().unwrap_or(true);
+            if let Ok(dir) = settings_dir(app) {
+                let _ = settings::save(&dir, &settings::Settings { autosave: on });
+            }
+            drop(app.emit("autosave-changed", on));
+        }
+        _ => {}
     }
-    Ok(menu)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -40,13 +175,17 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .menu(menu)
-        .on_menu_event(|app, event| {
-            if event.id() == "open" {
-                // The front end shows the Open dialog and reads the file.
-                let _ = app.emit("menu-open", ());
-            }
-        })
-        .invoke_handler(tauri::generate_handler![read_tex, write_tex])
+        .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
+        .invoke_handler(tauri::generate_handler![
+            read_tex,
+            write_tex,
+            file_stamp,
+            keep_recovery,
+            discard_recovery,
+            recoveries,
+            autosave_setting,
+            launch_path
+        ])
         .run(tauri::generate_context!())
         .expect("the app failed to start");
 }

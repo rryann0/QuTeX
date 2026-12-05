@@ -54,7 +54,7 @@ The spec is `docs/SPEC.md`; the approved pictures are in `screens/phase2/round-2
 
 1. The Tauri 2 app (React and TypeScript), plus reading and writing `.tex` for the v0.1 blocks, with the byte-for-byte test on a folder of sample files. If that test can't pass, v0.1 falls back to the code editor with live preview (`docs/DECISIONS.md`): stop and tell Ryan. Built and committed 2026-12-05 on the branch `v0.1-step-1`; the test passes, so no fallback. Step 2 starts when Ryan says so.
 2. The editor in Page: title, abstract, heading, paragraph, equation (KaTeX to show, MathLive to type), list, and raw LaTeX (CodeMirror). Also, from Ryan's paper: the title block draws its fields as the PDF does, and `\paragraph{…}` run-in titles are read into paragraphs (`docs/SPEC.md`). Built and committed 2026-12-05 on the branch `v0.1-step-2`; edits aren't saved until step 3.
-3. Saving: autosave, the Save / Don't Save / Cancel dialog when autosave is off, reloading when the file changes on disk.
+3. Saving: autosave, the Save / Don't Save / Cancel dialog when autosave is off, reloading when the file changes on disk. Built 2026-12-05 on the branch `v0.1-step-3`, with the switch in the File menu (his pick). He tried it in the real app; committed.
 4. Compiling with the installed TeX, the PDF pane (pdf.js), errors shown on their blocks, then Three panes and the toggle.
 5. The home screen, the Paper and Homework templates, Open and Recent, and the Document panel for the preamble.
 

@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { webkit } from 'playwright';
 import type { Page } from 'playwright';
+import type { DevHooks } from '../src/App.tsx';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
@@ -46,9 +47,95 @@ async function bringUp(page: Page, selector: string, nth = 0) {
   );
 }
 
-type Shot = { file: string; png: string; about: string; path?: string; scroll?: 'top' | 'bottom'; act?: (page: Page) => Promise<void> };
+type Shot = {
+  file: string; // '' for the sample the app starts with
+  png: string;
+  about: string;
+  path?: string;
+  scroll?: 'top' | 'bottom';
+  act?: (page: Page) => Promise<void>;
+};
+
+type Q = Required<DevHooks>['qutex'];
+// Runs `fn` in the page with the app's hooks (src/App.tsx).
+const inPage = <A,>(page: Page, fn: (q: Q, arg: A) => unknown, arg: A) =>
+  page.evaluate(
+    ([source, a]) => (0, eval)(`(${source})`)((window as unknown as Required<DevHooks>).qutex, a),
+    [fn.toString(), arg] as const,
+  );
+const fixture = (f: string) => readFileSync(new URL(`../tests/fixtures/${f}`, import.meta.url), 'utf8');
+
+// Step 3: what the status bar says about saving.
+const saving: Shot[] = [
+  {
+    file: 'grover-sample.tex',
+    png: 'saved.png',
+    about: 'A file opened and edited: saved a moment after typing stops. The status bar says so.',
+    act: async (page) => {
+      await cursorAt(page, 'queries.');
+      await page.keyboard.type(' A sentence typed here.');
+      await page.waitForTimeout(1300);
+    },
+  },
+  { file: '', png: 'sample.png', about: 'The sample the app starts with: not a file, so not saved; ⌘S asks where to save a copy.' },
+  {
+    file: 'grover-sample.tex',
+    png: 'autosave-off.png',
+    about: 'File > Autosave unticked, after an edit: not saved until ⌘S. A recovery copy is kept meanwhile.',
+    act: async (page) => {
+      await inPage(page, (q) => q.setAutosave(false), null);
+      await cursorAt(page, 'queries.');
+      await page.keyboard.type(' A sentence not saved yet.');
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    file: 'grover-sample.tex',
+    png: 'reloaded.png',
+    about: 'Another app changed the file (here, a heading renamed): reloaded where it was scrolled to. The note goes after 6 seconds or at the next key.',
+    act: async (page) => {
+      await page.evaluate(() => (document.querySelector('.editor-scroll')!.scrollTop = 520));
+      const changed = fixture('grover-sample.tex').replace('{One iteration}', '{A single iteration}');
+      await inPage(page, (q, t: string) => q.fake.put('/sample/grover-sample.tex', t), changed);
+      await page.waitForTimeout(1600);
+    },
+  },
+  {
+    file: 'hand-written.tex',
+    png: 'save-failed.png',
+    about: 'A save that failed (here the file is write-protected). The changes stay, a recovery copy is kept, and closing asks.',
+    act: async (page) => {
+      await inPage(page, (q) => void q.fake.failing.add('/sample/hand-written.tex'), null);
+      await cursorAt(page, 'basis:');
+      await page.keyboard.type(' too');
+      await page.waitForTimeout(1300);
+    },
+  },
+  {
+    file: 'template-paper.tex',
+    png: 'moved.png',
+    about: 'The file was moved or deleted in another app: autosave waits, and ⌘S saves it again where it was.',
+    act: async (page) => {
+      await inPage(page, (q) => q.fake.remove('/sample/template-paper.tex'), null);
+      await page.waitForTimeout(1300);
+    },
+  },
+  {
+    file: 'template-homework.tex',
+    png: 'unreadable.png',
+    about: 'Another app saved the file as something other than UTF-8: autosave waits, and ⌘S saves this version over it.',
+    act: async (page) => {
+      await inPage(page, (q) => {
+        q.fake.unreadable.add('/sample/template-homework.tex');
+        q.fake.put('/sample/template-homework.tex', 'not UTF-8');
+      }, null);
+      await page.waitForTimeout(1300);
+    },
+  },
+];
 
 const shots: Shot[] = [
+  ...saving,
   { file: 'grover-sample.tex', png: 'paper-top.png', about: 'The paper sample as the app opens it, nothing selected.' },
   {
     file: 'grover-sample.tex',
@@ -132,10 +219,17 @@ try {
   const page = await browser.newPage({ viewport: { width: 1470, height: 956 }, deviceScaleFactor: 2 });
   page.on('pageerror', (e) => console.error('page error:', e.message));
   await page.goto('http://localhost:1421/');
-  await page.waitForFunction(() => 'showTex' in window);
+  await page.waitForFunction(() => 'qutex' in window);
   for (const s of shots) {
-    const text = readFileSync(s.path ?? new URL(`../tests/fixtures/${s.file}`, import.meta.url), 'utf8');
-    await page.evaluate(([name, t]) => (window as unknown as { showTex: (n: string, t: string) => void }).showTex(name, t), [s.file, text]);
+    await inPage(page, (q) => {
+      q.setAutosave(true);
+      q.fake.failing.clear();
+      q.fake.unreadable.clear();
+    }, null);
+    if (s.file) {
+      const text = readFileSync(s.path ?? new URL(`../tests/fixtures/${s.file}`, import.meta.url), 'utf8');
+      await page.evaluate(([name, t]) => (window as unknown as Required<DevHooks>).showTex(name, t), [s.file, text]);
+    } else await inPage(page, (q) => q.showSample(), null);
     await page.waitForTimeout(400);
     await page.evaluate((where) => {
       const el = document.querySelector('.editor-scroll')!;
@@ -152,10 +246,12 @@ try {
   await server.close();
 }
 
-// A picture of the real window, taken by hand with screencapture (HANDOFF.md).
-const real = existsSync(out + 'real-window.png')
-  ? [{ png: 'real-window.png', about: 'The real app window (Tauri, macOS), taken with screencapture.' }]
-  : [];
+// Pictures of the real window, taken by hand with screencapture (HANDOFF.md).
+const real = [
+  { png: 'real-window.png', about: 'The real app window (Tauri, macOS), taken with screencapture: a file named on the command line, opened.' },
+  { png: 'real-reloaded.png', about: 'The real app, two seconds after its file was changed from outside (a heading renamed, saved the way VS Code saves): reloaded.' },
+  { png: 'real-restore-dialog.png', about: 'The real app at start, with a recovery copy left from before: macOS’s dialog offers the changes back.' },
+].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...shots]
   .map((s) => `<figure><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)
   .join('\n');

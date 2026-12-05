@@ -12,6 +12,7 @@
     "test:tex": "node scripts/compile-fixtures.ts",
     "test:keyboard": "node scripts/keyboard-check.ts",
     "test:editor": "node scripts/editor-check.ts",
+    "test:save": "node scripts/save-check.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "roundtrip": "node scripts/roundtrip.ts",

@@ -1,0 +1,123 @@
+// What saving needs from the disk and from the person at the keyboard. The
+// saving rules (session.ts) take them as arguments: the app passes the Tauri
+// versions below, and the tests and the checks in scripts/ pass the ones held
+// in memory (fake.ts).
+
+import { invoke } from '@tauri-apps/api/core';
+import { message, open, save } from '@tauri-apps/plugin-dialog';
+
+export interface Opened {
+  text: string;
+  stamp: string; // when the file last changed, its size and its file number
+}
+
+export interface Recovery {
+  path: string;
+  saved: number; // when the copy was made, in milliseconds since 1970
+  base: string; // textHash() of the file's text the changes were made on
+  text: string;
+}
+
+export interface Disk {
+  read(path: string): Promise<Opened>;
+  write(path: string, text: string): Promise<string>; // the saved file's stamp
+  stamp(path: string): Promise<string | null>; // null: there is no file
+  keepRecovery(copy: Omit<Recovery, 'saved'>): Promise<void>;
+  discardRecovery(path: string): Promise<void>;
+  recoveries(): Promise<Recovery[]>; // newest first
+}
+
+export interface Dialogs {
+  saveBeforeClosing(name: string): Promise<'save' | 'dont-save' | 'cancel'>;
+  changedElsewhere(name: string): Promise<'keep' | 'reload'>;
+  restore(name: string, saved: number, changedSince: boolean): Promise<'restore' | 'discard'>;
+  pickToOpen(): Promise<string | null>;
+  pickToSave(name: string): Promise<string | null>;
+  problem(title: string, text: string): Promise<void>;
+}
+
+export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+// A short hash of a text, to tell later whether a file still holds it
+// (cyrb53, public domain).
+export function textHash(text: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+// 2026-12-05 23:14, in the Mac's time zone.
+export function dateTime(ms: number): string {
+  const d = new Date(ms);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+// The questions the dialogs ask, here so the Tauri dialogs and the ones in
+// memory say the same.
+export const wording = {
+  saveBeforeClosing: (name: string) => ({
+    title: `Do you want to save the changes to ${name}?`,
+    text: 'Your changes will be lost if you don’t save them.',
+  }),
+  changedElsewhere: (name: string) => ({
+    title: `${name} was changed in another app`,
+    text: 'You also have changes here that aren’t saved. Keep the version in QuTeX, or open the changed file? The version you don’t keep is lost.',
+    keep: 'Keep QuTeX’s Version',
+    reload: 'Open the Changed File',
+  }),
+  restore: (name: string, saved: number, changedSince: boolean) => ({
+    title: `QuTeX has unsaved changes to ${name}`,
+    text:
+      `They’re from ${dateTime(saved)}, when QuTeX closed without saving them.` +
+      (changedSince ? ' The file has changed since then; restoring replaces that.' : ''),
+    restore: 'Restore Changes',
+    discard: 'Throw Away',
+  }),
+};
+
+const TEX = [{ name: 'LaTeX', extensions: ['tex'] }];
+
+export const tauriDisk: Disk = {
+  read: (path) => invoke<Opened>('read_tex', { path }),
+  write: (path, text) => invoke<string>('write_tex', { path, contents: text }),
+  stamp: (path) => invoke<string | null>('file_stamp', { path }),
+  keepRecovery: (copy) => invoke('keep_recovery', { ...copy }),
+  discardRecovery: (path) => invoke('discard_recovery', { path }),
+  recoveries: () => invoke<Recovery[]>('recoveries'),
+};
+
+export const tauriDialogs: Dialogs = {
+  async saveBeforeClosing(name) {
+    const w = wording.saveBeforeClosing(name);
+    // macOS puts the first button on the right: Save, then Cancel, then
+    // Don't Save on the left, as in every Mac app.
+    const answer = await message(w.text, { title: w.title, kind: 'warning', buttons: { yes: 'Save', no: 'Cancel', cancel: 'Don’t Save' } });
+    return answer === 'Save' ? 'save' : answer === 'Don’t Save' ? 'dont-save' : 'cancel';
+  },
+  async changedElsewhere(name) {
+    const w = wording.changedElsewhere(name);
+    const answer = await message(w.text, { title: w.title, kind: 'warning', buttons: { ok: w.keep, cancel: w.reload } });
+    return answer === w.reload ? 'reload' : 'keep';
+  },
+  async restore(name, saved, changedSince) {
+    const w = wording.restore(name, saved, changedSince);
+    const answer = await message(w.text, { title: w.title, kind: 'info', buttons: { ok: w.restore, cancel: w.discard } });
+    return answer === w.discard ? 'discard' : 'restore';
+  },
+  async pickToOpen() {
+    const path = await open({ multiple: false, directory: false, filters: TEX });
+    return typeof path === 'string' ? path : null;
+  },
+  pickToSave: (name) => save({ defaultPath: name, filters: TEX }),
+  async problem(title, text) {
+    await message(text, { title, kind: 'error' });
+  },
+};

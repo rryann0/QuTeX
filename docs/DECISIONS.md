@@ -52,3 +52,9 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-05: Size commands in the title block's fields (`\tiny` to `\Huge`, `\normalsize`) draw at their size instead of making the field a code box. Built in step 2.
 - 2026-12-05: The Italic button and ⌘I write `\emph{}`; a `\textit{}` already in a file is kept.
 - 2026-12-05: v0.1 step 2 is committed on the branch `v0.1-step-2`, made from `v0.1-step-1`.
+- 2026-12-05: The switch that turns autosave off is a ticked "Autosave" item in the File menu, remembered between launches (step 3). A Settings window can come later.
+- 2026-12-05: Step 3 works in the real app (he tried every step: autosave, reload, the Autosave tick, ⌘W and ⌘Q with unsaved changes, the which-version question).
+- 2026-12-05: Step 3's wording in the status bar and the dialogs stays as built.
+- 2026-12-05: Autosave saves 1 s after typing stops, the recovery copy is kept after 2 s, and "Reloaded" shows for 6 s.
+- 2026-12-05: Quitting from the Dock's menu or at logout asks about unsaved changes too: the app answers macOS's quit question itself, as tao doesn't.
+- 2026-12-05: v0.1 step 3 is committed on the branch `v0.1-step-3`, made from `v0.1-step-2`.
