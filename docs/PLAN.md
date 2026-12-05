@@ -35,7 +35,7 @@ End with a recommended stack, a clear call on WYSIWYG blocks vs code editor with
 
 Also settled in Phase 1, from Phase 0's decisions: the icon set (not SF Symbols), and whether the app itself may go online (Tectonic downloads TeX packages the first time they're used).
 
-## Phase 2: spec and mockups (spec approved 2026-12-05; round 2 of the mockups waiting for Ryan)
+## Phase 2: spec and mockups (done 2026-12-05)
 
 1. Write `docs/SPEC.md`: who it's for, the block types and their data model, the LaTeX each block exports, the file format (Ryan wants papers to stay plain `.tex` + `.bib` he can open anywhere, or to be told why not), and a scoped roadmap:
    - v0.1: paragraphs, headings, equations, raw LaTeX block, export to `.tex`, compile to PDF
@@ -49,6 +49,14 @@ Also settled in Phase 1, from Phase 0's decisions: the icon set (not SF Symbols)
 ## Phase 3 onward: build
 
 v0.1 is built in small steps once Ryan approves. Each step ends with: tests run, pictures of the app if anything visible changed, `HANDOFF.md` updated, and a STOP.
+
+The spec is `docs/SPEC.md`; the approved pictures are in `screens/phase2/round-2/`, and their code in `mockups/` is meant to be copied in. v0.1's steps, in the order Ryan approved on 2026-12-05:
+
+1. The Tauri 2 app (React and TypeScript), plus reading and writing `.tex` for the v0.1 blocks, with the byte-for-byte test on a folder of sample files. If that test can't pass, v0.1 falls back to the code editor with live preview (`docs/DECISIONS.md`): stop and tell Ryan.
+2. The editor in Page: title, abstract, heading, paragraph, equation (KaTeX to show, MathLive to type), list, and raw LaTeX (CodeMirror).
+3. Saving: autosave, the Save / Don't Save / Cancel dialog when autosave is off, reloading when the file changes on disk.
+4. Compiling with the installed TeX, the PDF pane (pdf.js), errors shown on their blocks, then Three panes and the toggle.
+5. The home screen, the Paper and Homework templates, Open and Recent, and the Document panel for the preamble.
 
 ## Ryan's notes on running the sessions
 

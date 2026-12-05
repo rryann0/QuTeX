@@ -4,10 +4,10 @@ Each Claude Code session writes this for the next one. `CLAUDE.md` says when and
 
 ## State right now (2026-12-05)
 
-- Phases 0 (rules) and 1 (research) are done; every pick is in `docs/DECISIONS.md`.
-- Phase 2: Ryan approved `docs/SPEC.md` with changes, all logged in `docs/DECISIONS.md` and folded into the spec: layouts A (Page) and C (Three panes) behind a toggle, picked by document; autosave; title, abstract and list blocks in v0.1; Paper and Homework templates; a home screen; the app is for LaTeX in general, not only quantum papers. Round 2 of the mockups shows those (`screens/phase2/round-2/index.html`) and waits for his reaction. Phase 2 ends when he approves round 2.
-- Branch `phase-2-spec` has two commits: Phases 0 to 2 as of round 1, then round 2 and the spec changes. Nothing is pushed. No app code exists yet; `mockups/` is mockup code only.
-- Next, once he approves round 2: Phase 3, v0.1 built in small steps. The first step should prove the round trip (open and save `.tex` byte for byte), since v0.1 falls back to the code editor if it can't. v0.1 grew in Phase 2 (home screen, templates, lists, title, abstract, autosave, two layouts), so plan its steps with him first.
+- Phases 0 (rules), 1 (research) and 2 (spec and mockups) are done. Every decision is in `docs/DECISIONS.md`. The spec is `docs/SPEC.md`; the approved pictures are `screens/phase2/round-2/` (not in git) and their code is `mockups/`, meant to be copied into the app.
+- Next: Phase 3, step 1 of v0.1, in a fresh session. The five steps and their order are in `docs/PLAN.md`. Step 1 is the Tauri app plus the `.tex` reader and writer with the byte-for-byte test; if that test can't pass, v0.1 falls back to the code editor, so stop and tell Ryan.
+- Git: branch `phase-2-spec` has three commits on top of GitHub's initial commit (Phases 0 to 2). Nothing is pushed and `main` is untouched. Step 1 can branch off `phase-2-spec` (for example `v0.1-step-1`); merging into `main` or pushing waits for his word.
+- No app code exists yet; `mockups/` is mockup code only.
 
 ## How Ryan works
 
@@ -46,6 +46,7 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
 - Commits here use his GitHub noreply address (git config). GitHub's own initial commit carries a personal address; he chose to leave it (docs/DECISIONS.md).
 - Fetching pages: tug.org and npmjs.com refuse the web-fetch helper (HTTP 403), and quantinuum.com's docs come back without their body. Use the search results' text or another copy (jsDelivr for npm READMEs). Auto mode refused `curl` with a browser user agent (2026-12-05).
 - Compile times for pdfLaTeX on this Mac (M4) are in `docs/RESEARCH.md`, section 2. Phase 2 added: the sample page 0.51 s per pass, the 2-qubit circuit as `standalone` 0.50 to 0.53 s, a page with one pgfplots histogram 0.42 to 0.47 s (pgfplots 1.18.2).
+- Rust 1.100.0 with cargo and clippy (rustup 1.29.3) and Xcode 27.2 are installed and working, so Tauri needs no setup (checked 2026-12-05).
 - Mockups: `mockups/` runs on Vite at port 5191 (`npm run dev`, then `?layout=a|b|c|c-pdf`). `node scripts/shoot.mjs` starts its own Vite server, takes the pictures in Playwright's WebKit (the engine Tauri uses on a Mac) at 1470×956 @2x into `screens/phase2/`, and stops the server. Library notes: pdf.js 6 wants `getDocument({ url })`, not a bare string; `npm i typescript` now gives TypeScript 7 (the Go one), whose `tsc --noEmit` works as before; Node 25 runs `.ts` scripts directly.
 - Ghostscript (`gs`, in `/usr/local/bin`) turns a PDF page into a PNG for a quick look: `gs -q -dNOPAUSE -dBATCH -sDEVICE=png16m -r110 -dTextAlphaBits=4 -dGraphicsAlphaBits=4 -sOutputFile=out.png in.pdf`.
 - A picture of the real Tauri window (from v0.1) will need `screencapture`, which needs Screen Recording permission for whatever runs it (VS Code). Only Ryan can grant that. The quantikz manual's source is at `$(kpsewhich -var-value TEXMFDIST)/doc/latex/quantikz/quantikz.tex`, easy to grep. There's no `pdftotext` here.
@@ -54,13 +55,17 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
 
 ## Open threads
 
-- Round 2 of the Phase 2 mockups: waiting for his reaction.
+- Phase 3, v0.1 step 1: next, in a fresh session.
 - Lucide and KaTeX's fonts need a credit in the README when the README is written (rows in `docs/ASSETS.md`).
 - The circuit editing grid gets its own mockup round at the start of v0.2.
 - Sample content for mockups is a generic Grover's search page and a generic linear algebra homework, unless Ryan puts his own text in `assets-inbox/`.
 - The name is undecided; code and the home screen's title use `quantum-latex`. The file markers (`% begin circuit …`) don't name the app, so renaming breaks nothing.
 
 ## Session log
+
+### 2026-12-05: Phase 2 closed
+
+He approved round 2 and took my pick for v0.1's build order (five steps). Logged both, marked Phase 2 done and wrote the steps into `docs/PLAN.md`, checked that Rust and Xcode are ready for Tauri, committed on `phase-2-spec`. Stopped before Phase 3, as the rules ask.
 
 ### 2026-12-05: Phase 2, round 2
 
