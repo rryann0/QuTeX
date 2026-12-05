@@ -5,7 +5,7 @@ set -e
 export PATH="/Library/TeX/texbin:$PATH"
 here=${0:A:h}
 sample="$here/../public/sample"
-build="${TMPDIR:-/tmp}/quantum-latex-mockup-build"
+build="${TMPDIR:-/tmp}/qutex-mockup-build"
 mkdir -p "$build"
 cd "$sample"
 for tex in *.tex; do

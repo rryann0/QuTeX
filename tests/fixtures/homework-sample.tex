@@ -1,0 +1,51 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage[margin=1in]{geometry}
+\usepackage{enumitem}
+
+\title{Linear algebra: homework 3}
+\author{[Your name]}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section*{Problem 1}
+
+Let
+\begin{equation*}
+  A = \begin{pmatrix} 2 & 1 \\ 1 & 2 \end{pmatrix}.
+\end{equation*}
+\begin{enumerate}[label=(\alph*)]
+  \item Find the eigenvalues of $A$.
+  \item Find an eigenvector for each eigenvalue.
+\end{enumerate}
+
+\textbf{Solution.} (a) The characteristic polynomial is
+\begin{equation*}
+  \det(A - \lambda I) = (2-\lambda)^2 - 1 = \lambda^2 - 4\lambda + 3 = (\lambda - 1)(\lambda - 3),
+\end{equation*}
+so the eigenvalues are $\lambda = 1$ and $\lambda = 3$.
+
+(b) Solving $(A - \lambda I)v = 0$ for each eigenvalue gives:
+\begin{center}
+  \begin{tabular}{cc}
+    $\lambda$ & eigenvector \\ \hline
+    $1$ & $(1, -1)^T$ \\
+    $3$ & $(1, 1)^T$
+  \end{tabular}
+\end{center}
+
+\section*{Problem 2}
+
+Show that $\operatorname{tr}(AB) = \operatorname{tr}(BA)$ for any $n \times n$ matrices $A$ and $B$.
+
+\textbf{Solution.}
+\begin{align*}
+  \operatorname{tr}(AB) &= \sum_{i=1}^{n} (AB)_{ii} = \sum_{i=1}^{n} \sum_{j=1}^{n} a_{ij} b_{ji} \\
+  &= \sum_{j=1}^{n} \sum_{i=1}^{n} b_{ji} a_{ij} = \sum_{j=1}^{n} (BA)_{jj} = \operatorname{tr}(BA).
+\end{align*}
+
+\end{document}

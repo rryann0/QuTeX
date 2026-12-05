@@ -1,0 +1,248 @@
+/* From the approved Phase 2 mockups (mockups/src/styles.css): the interface
+   tokens, the page and the blocks. The paper text uses KaTeX's Computer
+   Modern-style font, so text and math match each other and the PDF. */
+:root {
+  --ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  --paper: 'KaTeX_Main', 'Latin Modern Roman', 'Times New Roman', serif;
+  --bg: #ffffff;
+  --chrome: #f4f4f5;
+  --hover: #e8e8eb;
+  --line: #e4e4e7;
+  --line-strong: #d4d4d8;
+  --text: #18181b;
+  --muted: #71717a;
+  --accent: #2563eb;
+  --accent-soft: #eaf0fe;
+  --ok: #15803d;
+  --pdf-bg: #e6e6e9;
+  --code-bg: #f7f7f8;
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 var(--ui);
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.muted {
+  color: var(--muted);
+}
+.spacer {
+  flex: 1;
+}
+
+/* The window: the page on a gray background, scrolling (layout A, Page). */
+html,
+body,
+#root {
+  height: 100%;
+}
+.app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Editor area */
+.editor-scroll {
+  flex: none;
+  overflow: auto;
+  min-width: 0;
+}
+.editor-scroll.fill {
+  flex: 1;
+}
+/* The document area fills the window, so its focus ring is drawn inside it. */
+.editor-scroll:focus-visible {
+  outline-offset: -2px;
+  border-radius: 0;
+}
+.page-bg {
+  background: var(--pdf-bg);
+}
+.sheet {
+  width: 816px;
+  margin: 28px auto 40px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  padding: 88px 104px 120px;
+}
+
+/* Blocks: paper look */
+.blocks {
+  font-family: var(--paper);
+  font-size: 17px;
+  line-height: 1.5;
+}
+.block {
+  position: relative;
+  border-radius: 4px;
+}
+.block.gap-paragraph {
+  margin-top: 16px;
+}
+.block.gap-join {
+  margin-top: 2px;
+}
+.block:first-child {
+  margin-top: 0;
+}
+.b-title {
+  text-align: center;
+  padding: 8px 0 6px;
+}
+.b-title .t {
+  font-size: 27px;
+  line-height: 1.25;
+}
+.b-title .a {
+  margin-top: 12px;
+  font-size: 18px;
+}
+.b-abstract {
+  margin: 0 40px;
+  font-size: 15.5px;
+}
+.b-abstract .h {
+  text-align: center;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.b-abstract p {
+  margin: 0;
+}
+.b-h1 {
+  font-size: 22px;
+  font-weight: 700;
+  margin: 18px 0 0;
+  line-height: 1.3;
+}
+.b-h1 .num {
+  display: inline-block;
+  min-width: 30px;
+}
+/* LaTeX puts 1em between a subsection's number and its title. */
+.b-h2 .num,
+.b-h3 .num {
+  margin-right: 1em;
+}
+/* \subsection and \subsubsection: LaTeX's \large and \normalsize, bold. */
+.b-h2 {
+  font-size: 18.5px;
+  font-weight: 700;
+  margin: 14px 0 0;
+  line-height: 1.3;
+}
+.b-h3 {
+  font-size: 17px;
+  font-weight: 700;
+  margin: 10px 0 0;
+  line-height: 1.3;
+}
+.b-p {
+  margin: 0;
+}
+.b-eq {
+  display: flex;
+  align-items: center;
+}
+.b-eq .m {
+  flex: 1;
+}
+.b-eq .katex-display {
+  margin: 0.35em 0;
+}
+.b-eq .eqn {
+  padding-left: 12px;
+}
+.b-raw .codebox {
+  font-size: 13px;
+}
+.codebox {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--code-bg);
+  overflow: hidden;
+}
+.codebox .cm-editor {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.codebox .cm-editor.cm-focused {
+  outline: none;
+}
+.codebox .cm-scroller {
+  font-family: var(--mono);
+  line-height: 1.55;
+}
+.codebox .cm-content {
+  padding: 8px 0;
+}
+.codebox .cm-line {
+  padding: 0 12px;
+}
+.codebox .cm-gutters {
+  background: var(--code-bg);
+  border-right: 1px solid var(--line);
+  color: #a1a1aa;
+}
+/* List block */
+.b-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 28px;
+}
+.b-list li {
+  display: flex;
+  gap: 10px;
+  margin: 2px 0;
+}
+.b-list .mk {
+  flex: none;
+  min-width: 26px;
+  text-align: right;
+}
+.b-title .d {
+  margin-top: 8px;
+  font-size: 17px;
+}
+
+
+/* Math KaTeX can't draw, and references: shown as their LaTeX. */
+.tex-source {
+  font-family: var(--mono);
+  font-size: 13px;
+  background: var(--code-bg);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+.b-eq .not-drawn {
+  flex: 1;
+  margin: 0.35em 0;
+  font: 12px/1.4 var(--ui);
+  color: var(--muted);
+}
+.b-eq .not-drawn .tex-source {
+  display: block;
+  margin-bottom: 4px;
+  padding: 6px 10px;
+  white-space: pre-wrap;
+  color: var(--text);
+}

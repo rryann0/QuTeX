@@ -128,7 +128,7 @@ The cost: those comment lines are visible in VS Code, and a circuit's quantikz e
 
 This is risk 1 in `docs/RESEARCH.md`. The file is split into the preamble (up to and including `\begin{document}`), the body, and the end (`\end{document}` onward). The body becomes blocks, tried in this order:
 
-1. `% begin circuit <id>` through `% end circuit <id>`: a circuit block (v0.2; before then, a raw LaTeX block). Histograms and Bloch spheres use the same kind of markers in v0.3.
+1. `% begin circuit <id>` through `% end circuit <id>`: a circuit block (v0.2; before then, a raw LaTeX block). Histograms and Bloch spheres use the same kind of markers in v0.3. Other comment lines become a raw LaTeX block of their own, even between two lines of a paragraph, so the text around them stays editable.
 2. `\begin{name}` through its matching `\end{name}`, nested environments counted:
    - `equation`, `equation*`, `align`, `align*`: an equation block;
    - `abstract`: an abstract block;
@@ -136,11 +136,13 @@ This is risk 1 in `docs/RESEARCH.md`. The file is split into the preamble (up to
    - `figure` in exactly the shape the app writes: a figure block (v0.3);
    - anything else: a raw LaTeX block.
 3. `\[ … \]`: an equation block (kept as `\[ \]` until edited).
-4. `\section{…}`, `\subsection{…}`, `\subsubsection{…}` or their starred forms, alone on a line (a `\label{…}` may follow on the same line): a heading block.
+4. `\section{…}`, `\subsection{…}`, `\subsubsection{…}` or their starred forms, alone on a line (a `\label{…}` may follow on the same line): a heading block. A line starting with a sectioning command that doesn't fit (a short title in `[…]`, a comment after it, a title over two lines, `\chapter` or `\paragraph`) becomes a raw LaTeX block of its own.
 5. `\maketitle` alone on a line: the title block.
 6. Any other lines are grouped into paragraphs at blank lines. A paragraph that uses only the inline markup below becomes a paragraph block; anything else, including a line on its own like `\newpage` or a comment line, becomes a raw LaTeX block.
 
-Inline markup a paragraph may hold in v0.1: text, `$…$` and `\(…\)`, `\emph{}`, `\textbf{}`, `\textit{}`, `\ket{}`, `\bra{}`, `\ref{}`, `\eqref{}`, `\cite{}`, `~`, `--`, `---`, ``` `` ``` and `''`, and the escaped characters `\%`, `\&`, `\_`, `\#`, `\$`, `\{`, `\}`. References and citations show as small chips with their key; editing citations properly comes in v0.3.
+Inline markup a paragraph may hold in v0.1: text, `$…$` and `\(…\)`, `\emph{}`, `\textbf{}`, `\textit{}`, `\ref{}`, `\eqref{}`, `\cite{}`, `~`, `--`, `---`, ``` `` ``` and `''`, the escaped characters `\%`, `\&`, `\_`, `\#`, `\$`, `\{`, `\}`, and what the app itself writes for typed characters: `\textasciitilde{}`, `\textasciicircum{}`, `\textbackslash{}`, `\textless{}`, `\textgreater{}`, `\textbar{}`, and an empty `{}` between two characters TeX would otherwise join (`-{}-` is two hyphens, not a dash). `\ket{}` and `\bra{}` work inside math, as braket defines them only there. References and citations show as small chips with their key; editing citations properly comes in v0.3.
+
+An equation's `\label{…}` is read from its own line at the end (as the app writes it) or, in `equation`, right after `\begin{equation}`; anywhere else it stays in the equation's LaTeX.
 
 How the round trip stays exact: each block keeps the exact text it was read from, and the exact blank lines before it. Saving writes an unedited block back from that text; only a block that was edited is written fresh from its data. So opening and saving without edits gives the same bytes, and a small edit is a small change in Git.
 
@@ -205,7 +207,7 @@ This sample page shows Grover's search on two qubits: …
 
 ### Paragraph (v0.1)
 
-Inline content: text with bold and italic, inline math, reference and citation chips. An edited paragraph is written as one line. Characters LaTeX treats specially are escaped when typed as text (`%` becomes `\%`, and so on for `& # _ $ { }`; `~`, `^` and `\` become `\textasciitilde{}`, `\textasciicircum{}` and `\textbackslash{}`). Typed double quotes become LaTeX quotes (``` ``like this'' ```).
+Inline content: text with bold and italic, inline math, reference and citation chips. An edited paragraph is written as one line. Characters LaTeX treats specially are escaped when typed as text (`%` becomes `\%`, and so on for `& # _ $ { }`; `~`, `^` and `\` become `\textasciitilde{}`, `\textasciicircum{}` and `\textbackslash{}`; `<`, `>` and `|` become `\textless{}`, `\textgreater{}` and `\textbar{}`, because pdfLaTeX's default fonts print them bare as ¡, ¿ and —). Typed double quotes become LaTeX quotes (``` ``like this'' ```).
 
 ```latex
 We are given $N = 2^n$ items, one of which is marked.

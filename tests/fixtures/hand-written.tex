@@ -1,0 +1,101 @@
+% Sample file for the reader's tests, written the way people write LaTeX
+% by hand: hard-wrapped lines, comments, theorems, a table, verbatim text.
+\documentclass[11pt]{article}
+\usepackage{amsmath,amssymb}
+\usepackage{amsthm}
+\usepackage{braket}
+
+\newtheorem{proposition}{Proposition}
+\newcommand{\R}{\mathbb{R}}
+
+\title{Notes on the Pauli matrices}
+\author{[Author]}
+\date{}
+
+\begin{document}
+\maketitle
+
+% ------------------------------------------------------------------
+\section{Definitions}
+\label{sec:defs}
+
+The Pauli matrices are the three $2 \times 2$ matrices
+\[
+  X = \begin{pmatrix} 0 & 1 \\ 1 & 0 \end{pmatrix}, \quad
+  Y = \begin{pmatrix} 0 & -i \\ i & 0 \end{pmatrix}, \quad
+  Z = \begin{pmatrix} 1 & 0 \\ 0 & -1 \end{pmatrix}.
+\]
+Each of them is Hermitian and unitary, so each squares to the
+identity: $X^2 = Y^2 = Z^2 = I$. % checked by hand
+Their eigenvalues are $+1$ and $-1$.
+
+\noindent Products of two different Pauli matrices give the third,
+up to a factor:
+\begin{align}
+  XY &= iZ, \label{eq:xy} \\
+  YZ &= iX, \nonumber \\
+  ZX &= iY. \label{eq:zx}
+\end{align}
+
+\begin{proposition}\label{prop:trace}
+  Each Pauli matrix has trace $0$ and determinant $-1$.
+\end{proposition}
+\begin{proof}
+  Compute both from the matrices in Section~\ref{sec:defs}.
+\end{proof}
+
+\subsection{The Hadamard gate}
+
+The Hadamard gate is $H = (X + Z)/\sqrt{2}$.
+It maps the computational basis to the
+\emph{diagonal} basis:
+\begin{equation}\label{eq:hadamard}
+  H\ket{0} = \frac{\ket{0} + \ket{1}}{\sqrt{2}}, \qquad
+  H\ket{1} = \frac{\ket{0} - \ket{1}}{\sqrt{2}}.
+\end{equation}
+% A comment line between two blocks.
+
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{lcc}
+    Matrix & Trace & Determinant \\ \hline
+    $X$ & $0$ & $-1$ \\
+    $Y$ & $0$ & $-1$ \\
+    $Z$ & $0$ & $-1$
+  \end{tabular}
+  \caption{Trace and determinant of the Pauli matrices.}
+  \label{tab:pauli}
+\end{table}
+
+\section{Things to remember}
+
+\begin{itemize}
+  \item The matrices are Hermitian.
+  \item They are unitary.
+  \begin{itemize}
+    \item So they preserve the norm of a state.
+  \end{itemize}
+  \item With $I$ they form a basis of the $2 \times 2$ complex matrices.
+\end{itemize}
+
+To type a percent sign in LaTeX, write \verb|\%|; a bare \verb|%| starts
+a comment. In a verbatim block nothing is a command:
+\begin{verbatim}
+\end{itemize} 100% literal
+\end{verbatim}
+
+\newpage
+See Nielsen and Chuang~\cite{nc2000} for more, and
+Grover~\cite{grover1996} for the search algorithm that uses
+these gates.\footnote{The footnote keeps this paragraph raw for now.}
+
+\begin{thebibliography}{9}
+\bibitem{nc2000} M. A. Nielsen and I. L. Chuang,
+  \emph{Quantum Computation and Quantum Information},
+  Cambridge University Press, 2000.
+\bibitem{grover1996} L. K. Grover, A fast quantum mechanical algorithm
+  for database search, in \emph{Proceedings of the 28th Annual ACM
+  Symposium on Theory of Computing}, 1996, pp.~212--219.
+\end{thebibliography}
+
+\end{document}

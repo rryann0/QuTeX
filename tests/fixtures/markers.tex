@@ -1,0 +1,54 @@
+% Sample file for the reader's tests: a circuit and a histogram in the
+% marked form of docs/SPEC.md. Until v0.2 each reads as one raw block.
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{braket}
+\usepackage{tikz}
+\usetikzlibrary{quantikz2}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\begin{document}
+
+\section{The circuit}
+
+% begin circuit fig:grover-2q
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% qreg q[2];
+% creg c[2];
+% h q;
+% cz q[0],q[1];
+% h q;
+% x q;
+% cz q[0],q[1];
+% x q;
+% h q;
+% measure q -> c;
+\begin{figure}[ht]
+  \centering
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{H} & \ctrl{1} & \gate{H} & \gate{X} & \ctrl{1} & \gate{X} & \gate{H} & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{H} & \control{} & \gate{H} & \gate{X} & \control{} & \gate{X} & \gate{H} & \meter{}
+  \end{quantikz}
+  \caption{Grover's search for $\ket{11}$ on two qubits: the oracle, then the diffusion step.}
+  \label{fig:grover-2q}
+\end{figure}
+% end circuit fig:grover-2q
+
+The counts below are simulated.
+% begin histogram fig:grover-2q-counts from fig:grover-2q shots=1000 seed=1
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, symbolic x coords={00,01,10,11}, xtick=data,
+        xlabel={Outcome}, ylabel={Counts}, ymin=0, width=0.6\linewidth, height=5cm]
+      \addplot coordinates {(00,0) (01,0) (10,0) (11,1000)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Simulated measurement counts for Figure~\ref{fig:grover-2q}, 1000 shots.}
+  \label{fig:grover-2q-counts}
+\end{figure}
+% end histogram fig:grover-2q-counts
+
+\end{document}

@@ -1,0 +1,79 @@
+% Sample file for the reader's tests: every kind of block and every piece of
+% inline markup v0.1 reads, written the way the app writes them.
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{braket}
+\usepackage{enumitem}
+
+\title{Inline markup}
+\author{[Author]}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+A first paragraph with \emph{emphasis}.
+
+A second paragraph with $x^2$.
+\end{abstract}
+
+\section{Headings}\label{sec:headings}
+
+\subsection{A second level}
+
+\subsubsection*{A third level, unnumbered}
+
+\section*{Styles and math}
+
+Plain text, \textbf{bold}, \textit{italic}, \emph{emphasis}, and \textbf{bold with \emph{emphasis} inside}.
+
+Inline math as $\ket{\psi} = \alpha\ket{0} + \beta\ket{1}$ or as \(|\alpha|^2 + |\beta|^2 = 1\), and a reference to Section~\ref{sec:headings} and to equation~\eqref{eq:norm}.
+
+Dashes: pages 3--5, a break---like this, and a hyphen-ated word. ``Quoted text'' and an apostrophe's use.
+
+Escaped characters: 50\% \& 20\_000, item \#3, \$5, a set \{1, 2\}, a tilde \textasciitilde{}, a caret \textasciicircum{}, a backslash \textbackslash{}, less and greater than \textless{} \textgreater{} and a bar \textbar{}.
+
+A hyphen next to a dash: -{}--, and two hyphens: -{}-.
+
+\section{Equations}
+
+A numbered equation:
+\begin{equation}
+  \braket{\psi|\psi} = |\alpha|^2 + |\beta|^2 = 1.
+  \label{eq:norm}
+\end{equation}
+An unnumbered one:
+\begin{equation*}
+  H = \frac{1}{\sqrt{2}} \begin{pmatrix} 1 & 1 \\ 1 & -1 \end{pmatrix}.
+\end{equation*}
+Aligned lines:
+\begin{align}
+  (a + b)^2 &= a^2 + 2ab + b^2 \\
+  (a - b)^2 &= a^2 - 2ab + b^2
+  \label{eq:squares}
+\end{align}
+and without numbers:
+\begin{align*}
+  x &= 1, \\
+  y &= 2.
+\end{align*}
+
+\section{Lists}
+
+\begin{itemize}
+  \item A bullet with $x$.
+  \item A bullet with a nested list:
+  \begin{enumerate}
+    \item First.
+    \item Second.
+  \end{enumerate}
+\end{itemize}
+
+\begin{enumerate}[label=(\alph*)]
+  \item Find the eigenvalues.
+  \item Find the eigenvectors.
+\end{enumerate}
+
+\end{document}

@@ -33,7 +33,7 @@ export function Home() {
           <i />
           <i />
         </div>
-        <div className="docname">quantum-latex</div>
+        <div className="docname">QuTeX</div>
       </header>
       <main className="home-main">
         <div className="home-col">

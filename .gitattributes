@@ -1,0 +1,2 @@
+# Test files must keep their exact bytes, line endings included.
+tests/fixtures/** -text

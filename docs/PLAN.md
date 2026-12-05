@@ -14,7 +14,7 @@ Ryan's brief from 2026-12-05, kept here so each phase's steps carry over between
   5. A QSound tie-in: link a circuit to the music it generates (`~/Documents/GitHub/qsound`).
 - Open source, like QSound. For students and researchers who find LaTeX and quantum notation painful.
 - First real user: Ryan, writing a ~4-page paper on quantum algorithms and music harmony, for now in VS Code with LaTeX Workshop. Typesetting its circuit figures with this app is a goal; the paper won't wait on the app.
-- Name shortlist, undecided: LaTeQ, Coherent, Superpose, Kettle, QuTeX.
+- Name: QuTeX (picked 2026-12-05 from the shortlist LaTeQ, Coherent, Superpose, Kettle, QuTeX).
 
 ## Phase 0: rules (done 2026-12-05)
 
@@ -52,7 +52,7 @@ v0.1 is built in small steps once Ryan approves. Each step ends with: tests run,
 
 The spec is `docs/SPEC.md`; the approved pictures are in `screens/phase2/round-2/`, and their code in `mockups/` is meant to be copied in. v0.1's steps, in the order Ryan approved on 2026-12-05:
 
-1. The Tauri 2 app (React and TypeScript), plus reading and writing `.tex` for the v0.1 blocks, with the byte-for-byte test on a folder of sample files. If that test can't pass, v0.1 falls back to the code editor with live preview (`docs/DECISIONS.md`): stop and tell Ryan.
+1. The Tauri 2 app (React and TypeScript), plus reading and writing `.tex` for the v0.1 blocks, with the byte-for-byte test on a folder of sample files. If that test can't pass, v0.1 falls back to the code editor with live preview (`docs/DECISIONS.md`): stop and tell Ryan. Built and committed 2026-12-05 on the branch `v0.1-step-1`; the test passes, so no fallback. Step 2 starts when Ryan says so.
 2. The editor in Page: title, abstract, heading, paragraph, equation (KaTeX to show, MathLive to type), list, and raw LaTeX (CodeMirror).
 3. Saving: autosave, the Save / Don't Save / Cancel dialog when autosave is off, reloading when the file changes on disk.
 4. Compiling with the installed TeX, the PDF pane (pdf.js), errors shown on their blocks, then Three panes and the toggle.

@@ -1,0 +1,26 @@
+% Sample file for the reader's tests: blocks that share lines, headings
+% followed straight by text, and headings that aren't alone on their line.
+\documentclass{article}
+\usepackage{amsmath}
+\begin{document}Text right after begin-document, on the same line.
+
+\section{Energy}
+A paragraph straight after a heading, with no blank line.
+\begin{equation} E = mc^2 \end{equation}
+\[ p = mv \]
+and the sentence goes on after the display.
+
+\section{A heading with a comment} % a comment after it
+
+\section*{A heading written
+  over two lines}
+
+\section[Short]{A heading with a short title}
+
+\subsection{A heading}\label{sec:labelled}
+\begin{itemize}\item One. \item Two.\end{itemize}
+\begin{equation}
+  a = b
+\end{equation}.
+
+The last line runs into the end.\end{document}

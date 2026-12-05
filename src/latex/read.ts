@@ -1,0 +1,386 @@
+// Reading a .tex file into blocks (docs/SPEC.md, "Reading a .tex back into
+// blocks"). The file is cut into the preamble, the body and the end; the body
+// is cut into blocks and the text between them. Every piece keeps its exact
+// text, so writing an unedited document gives back the same bytes.
+//
+// The body is read line by line. At each line that isn't blank, these are
+// tried in order:
+//   1. "% begin <kind> <id>" through "% end <kind> <id>": one raw block (a
+//      circuit block from v0.2). Other comment lines: a raw block.
+//   2. \begin{name} through its matching \end{name}: an equation, abstract or
+//      list block when its contents fit, else a raw block.
+//   3. \[ … \]: an equation block.
+//   4. \section{…} and the like, alone on a line: a heading block.
+//   5. \maketitle alone on a line: the title block.
+//   6. Other lines are grouped into paragraphs, ending at a blank line or at
+//      a line where one of the above starts. A paragraph of inline markup only
+//      is a paragraph block; anything else is a raw block.
+
+import { newId } from './model.ts';
+import type { Block, BlockData, Gap, List, ListItem, TexDocument } from './model.ts';
+import { parseInline } from './inline.ts';
+import {
+  findEnvEnd,
+  findToken,
+  isBlank,
+  isControlWord,
+  lineContentEnd,
+  matchBrace,
+  readEnvName,
+} from './scan.ts';
+
+interface Line {
+  start: number;
+  contentEnd: number; // before the line break
+}
+
+function splitLines(s: string): Line[] {
+  const lines: Line[] = [];
+  let start = 0;
+  while (start < s.length) {
+    const contentEnd = lineContentEnd(s, start);
+    lines.push({ start, contentEnd });
+    const nl = s.indexOf('\n', contentEnd);
+    if (nl < 0) break;
+    start = nl + 1;
+  }
+  return lines;
+}
+
+const lineBreaks = (s: string) => s.split('\n').length - 1;
+
+// How a gap read from the file joins its block to the one above.
+export function gapKind(gap: string, firstInFragment: boolean): Gap {
+  if (firstInFragment) return 'paragraph';
+  return lineBreaks(gap) >= 2 ? 'paragraph' : 'join';
+}
+
+// ---- Block contents --------------------------------------------------
+
+const EQUATION_ENVS: Record<string, { env: 'equation' | 'align'; numbered: boolean }> = {
+  equation: { env: 'equation', numbered: true },
+  'equation*': { env: 'equation', numbered: false },
+  align: { env: 'align', numbered: true },
+  'align*': { env: 'align', numbered: false },
+};
+
+const LABEL_LINE = /^\s*\\label\{([^{}\\%]*)\}\s*$/;
+
+// The lines of an environment's contents, without the rest of the \begin line
+// and the indent before \end when those are blank.
+function innerLines(inner: string): string[] {
+  const lines = inner.split(/\r?\n/);
+  if (lines.length > 1 && isBlank(lines[0])) lines.shift();
+  if (lines.length > 1 && isBlank(lines[lines.length - 1])) lines.pop();
+  return lines;
+}
+
+// Removes the indent all lines share, and spaces at line ends.
+function dedent(lines: string[]): string[] {
+  if (lines.length === 1) return [lines[0].trim()];
+  const indent = (l: string) => /^[ \t]*/.exec(l)![0].length;
+  const indents = lines.filter((l) => !isBlank(l)).map(indent);
+  const cut = indents.length ? Math.min(...indents) : 0;
+  return lines.map((l) => l.slice(Math.min(cut, indent(l))).trimEnd());
+}
+
+function equationData(envName: string, inner: string): BlockData | null {
+  const kind = EQUATION_ENVS[envName];
+  const lines = innerLines(inner);
+  let label: string | undefined;
+  const last = lines.length - 1;
+  const lastLabel = LABEL_LINE.exec(lines[last] ?? '');
+  // A label alone on the last line, as the app writes it. In align it labels
+  // the last row, so only when that row isn't ended by \\.
+  if (lastLabel && lines.length > 1 && (kind.env === 'equation' || !/\\\\\s*$/.test(lines[last - 1]))) {
+    label = lastLabel[1];
+    lines.pop();
+  } else if (kind.env === 'equation' && lines.length > 1) {
+    const firstLabel = LABEL_LINE.exec(lines[0]);
+    if (firstLabel) {
+      label = firstLabel[1];
+      lines.shift();
+    }
+  }
+  const latex = dedent(lines).join('\n');
+  if (isBlank(latex) || /\n[ \t]*\n/.test(latex)) return null;
+  return { kind: 'equation', env: kind.env, numbered: kind.numbered, latex, ...(label !== undefined && { label }) };
+}
+
+function abstractData(inner: string): BlockData | null {
+  const paragraphs = [];
+  for (const part of inner.split(/\r?\n(?:[ \t]*\r?\n)+/)) {
+    if (isBlank(part)) continue;
+    const content = parseInline(part);
+    if (!content) return null;
+    paragraphs.push(content);
+  }
+  return { kind: 'abstract', paragraphs };
+}
+
+const LETTERED = '[label=(\\alph*)]';
+
+// A list environment's contents: \item after \item, each holding inline
+// markup and, at its end, at most one nested list.
+function listData(envName: string, s: string, innerStart: number, innerEnd: number): List | null {
+  let pos = innerStart;
+  let style: List['style'] = envName === 'itemize' ? 'bullet' : 'numbered';
+  if (envName === 'enumerate' && s.startsWith(LETTERED, pos)) {
+    style = 'lettered';
+    pos += LETTERED.length;
+  }
+  if (s[pos] === '[') return null;
+  const items: ListItem[] = [];
+  pos = skipSpace(s, pos, innerEnd);
+  while (pos < innerEnd) {
+    if (!isControlWord(s, pos, 'item')) return null;
+    pos = skipSpace(s, pos + 5, innerEnd);
+    if (s[pos] === '[') return null;
+    const item = readItem(s, pos, innerEnd);
+    if (!item) return null;
+    items.push(item.item);
+    pos = item.next;
+  }
+  return { style, items };
+}
+
+function skipSpace(s: string, i: number, to: number): number {
+  while (i < to && /\s/.test(s[i])) i++;
+  return i;
+}
+
+function readItem(s: string, from: number, to: number): { item: ListItem; next: number } | null {
+  let depth = 0;
+  let i = from;
+  let textEnd = to;
+  let children: List | undefined;
+  let next = to;
+  while (i < to) {
+    const c = s[i];
+    if (c === '%') return null;
+    if (c === '{') depth++;
+    else if (c === '}') depth--;
+    else if (c === '\\') {
+      if (depth === 0 && isControlWord(s, i, 'item')) {
+        textEnd = next = i;
+        break;
+      }
+      if (s.startsWith('\\begin{', i)) {
+        const name = readEnvName(s, i + 7);
+        if (!name) return null;
+        const afterBegin = i + 8 + name.length;
+        const end = findEnvEnd(s, afterBegin, name, to);
+        if (!end) return null;
+        if (depth !== 0 || (name !== 'itemize' && name !== 'enumerate')) return null;
+        const nested = listData(name, s, afterBegin, end.start);
+        if (!nested) return null;
+        textEnd = i;
+        children = nested;
+        // Only spaces may follow the nested list, up to the next \item.
+        next = skipSpace(s, end.end, to);
+        if (next < to && !isControlWord(s, next, 'item')) return null;
+        break;
+      }
+      i += 2;
+      continue;
+    }
+    i++;
+  }
+  const content = parseInline(s.slice(from, textEnd));
+  if (!content) return null;
+  return { item: { content, ...(children && { children }) }, next };
+}
+
+// ---- Recognizing blocks ------------------------------------------------
+
+interface Found {
+  last: number; // index of the block's last line
+  data: BlockData;
+}
+
+const HEADING = /^\\(section|subsection|subsubsection)(\*?)\s*\{/;
+const SECTIONING = /^\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\b/;
+// The same command up to the "{" of its argument, on its own line.
+const SECTIONING_ARGS = /^\\(?:part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?\s*(?:\[[^\]\n]*\]\s*)?\{/;
+const MARKER = /^%\s*begin\s+([a-z]+)\s+(\S+)/;
+
+function escapeRe(s: string) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+class BodyReader {
+  private memo = new Map<number, Found | null>();
+  private s: string;
+  private lines: Line[];
+
+  constructor(s: string, lines: Line[]) {
+    this.s = s;
+    this.lines = lines;
+  }
+
+  text(i: number): string {
+    const l = this.lines[i];
+    return this.s.slice(l.start, l.contentEnd);
+  }
+
+  // The index of the line holding offset `at`.
+  lineAt(at: number, from: number): number {
+    let i = from;
+    while (i + 1 < this.lines.length && this.lines[i + 1].start <= at) i++;
+    return i;
+  }
+
+  raw(first: number, last: number): Found {
+    const latex = this.s.slice(this.lines[first].start, this.lines[last].contentEnd);
+    return { last, data: { kind: 'raw', latex } };
+  }
+
+  // Is the rest of line `i` after offset `at` blank?
+  restBlank(i: number, at: number): boolean {
+    return isBlank(this.s.slice(at, this.lines[i].contentEnd));
+  }
+
+  // The block starting at line `i`, if one of rules 1 to 5 starts there.
+  recognize(i: number): Found | null {
+    if (!this.memo.has(i)) this.memo.set(i, this.tryRules(i));
+    return this.memo.get(i)!;
+  }
+
+  private tryRules(i: number): Found | null {
+    const line = this.text(i);
+    const t = line.trimStart();
+    const at = this.lines[i].start + (line.length - t.length); // offset of t
+
+    // 1. Marked figures, then comment lines.
+    const marker = MARKER.exec(t);
+    if (marker) {
+      const end = new RegExp(`^\\s*%\\s*end\\s+${escapeRe(marker[1])}\\s+${escapeRe(marker[2])}\\s*$`);
+      for (let j = i + 1; j < this.lines.length; j++) if (end.test(this.text(j))) return this.raw(i, j);
+    }
+    if (t.startsWith('%')) {
+      let j = i;
+      while (j + 1 < this.lines.length && this.text(j + 1).trimStart().startsWith('%') && !MARKER.test(this.text(j + 1).trimStart()))
+        j++;
+      return this.raw(i, j);
+    }
+
+    // 2. Environments.
+    if (t.startsWith('\\begin{')) {
+      const name = readEnvName(this.s, at + 7);
+      if (!name || name === 'document') return null;
+      const afterBegin = at + 8 + name.length;
+      const end = findEnvEnd(this.s, afterBegin, name);
+      if (!end) return null;
+      const last = this.lineAt(end.start, i);
+      if (!this.restBlank(last, end.end)) return this.raw(i, last);
+      let data: BlockData | null = null;
+      if (name in EQUATION_ENVS) data = equationData(name, this.s.slice(afterBegin, end.start));
+      else if (name === 'abstract') data = abstractData(this.s.slice(afterBegin, end.start));
+      else if (name === 'itemize' || name === 'enumerate') {
+        const list = listData(name, this.s, afterBegin, end.start);
+        if (list) data = { kind: 'list', list };
+      }
+      return data ? { last, data } : this.raw(i, last);
+    }
+
+    // 3. \[ … \]
+    if (t.startsWith('\\[')) {
+      const close = findToken(this.s, '\\]', at + 2);
+      if (close === null) return null;
+      const last = this.lineAt(close, i);
+      if (!this.restBlank(last, close + 2)) return this.raw(i, last);
+      const data = equationData('equation*', this.s.slice(at + 2, close));
+      return data ? { last, data } : this.raw(i, last);
+    }
+
+    // 4. Headings. A sectioning command at the start of a line makes a block
+    // of its own, a heading when it fits and raw LaTeX otherwise.
+    if (SECTIONING.test(t)) {
+      const withBrace = SECTIONING_ARGS.exec(t);
+      if (!withBrace) return this.raw(i, i);
+      const open = at + withBrace[0].length - 1;
+      const close = matchBrace(this.s, open);
+      const last = close === null ? i : this.lineAt(close, i);
+      const m = HEADING.exec(t);
+      if (!m || close === null || last !== i) return this.raw(i, last);
+      const content = parseInline(this.s.slice(open + 1, close));
+      const rest = this.s.slice(close + 1, this.lines[i].contentEnd);
+      const label = /^\\label\{([^{}\\%]*)\}\s*$/.exec(rest);
+      if (!content || content.length === 0 || (!isBlank(rest) && !label)) return this.raw(i, last);
+      const level = (['section', 'subsection', 'subsubsection'].indexOf(m[1]) + 1) as 1 | 2 | 3;
+      return {
+        last,
+        data: { kind: 'heading', level, numbered: m[2] !== '*', content, ...(label && { label: label[1] }) },
+      };
+    }
+
+    // 5. The title.
+    if (t.trimEnd() === '\\maketitle') return { last: i, data: { kind: 'title' } };
+    return null;
+  }
+
+  // 6. A paragraph: lines up to a blank line or the start of another block.
+  paragraph(i: number): Found {
+    let j = i;
+    while (j + 1 < this.lines.length && !isBlank(this.text(j + 1)) && !this.recognize(j + 1)) j++;
+    const src = this.s.slice(this.lines[i].start, this.lines[j].contentEnd);
+    const content = parseInline(src);
+    return content && content.length ? { last: j, data: { kind: 'paragraph', content } } : this.raw(i, j);
+  }
+}
+
+function readBody(body: string, inFragment: boolean): { blocks: Block[]; trailing: string } {
+  const lines = splitLines(body);
+  const reader = new BodyReader(body, lines);
+  const blocks: Block[] = [];
+  let gapStart = 0;
+  let i = 0;
+  while (i < lines.length) {
+    if (isBlank(reader.text(i))) {
+      i++;
+      continue;
+    }
+    const found = reader.recognize(i) ?? reader.paragraph(i);
+    const start = lines[i].start;
+    const end = lines[found.last].contentEnd;
+    const sourceBefore = body.slice(gapStart, start);
+    blocks.push({
+      id: newId(),
+      before: gapKind(sourceBefore, inFragment && blocks.length === 0),
+      source: body.slice(start, end),
+      sourceBefore,
+      ...found.data,
+    } as Block);
+    gapStart = end;
+    i = found.last + 1;
+  }
+  return { blocks, trailing: body.slice(gapStart) };
+}
+
+// Reads a .tex file's text (already decoded from UTF-8) into a document.
+export function readDocument(input: string): TexDocument {
+  const bom = input.startsWith('﻿');
+  const text = bom ? input.slice(1) : input;
+  const firstBreak = text.indexOf('\n');
+  const newline = firstBreak > 0 && text[firstBreak - 1] === '\r' ? '\r\n' : '\n';
+
+  const begin = findToken(text, '\\begin{document}');
+  if (begin === null) {
+    const { blocks, trailing } = readBody(text, true);
+    return { bom, preamble: null, blocks, trailing, end: '', newline };
+  }
+  let preambleEnd = begin + '\\begin{document}'.length;
+  const lineEnd = lineContentEnd(text, preambleEnd);
+  if (/^[ \t]*(%.*)?$/.test(text.slice(preambleEnd, lineEnd))) preambleEnd = lineEnd;
+  const endDoc = findEnvEnd(text, preambleEnd, 'document');
+  const endStart = endDoc ? endDoc.start : text.length;
+  const { blocks, trailing } = readBody(text.slice(preambleEnd, endStart), false);
+  return {
+    bom,
+    preamble: text.slice(0, preambleEnd),
+    blocks,
+    trailing,
+    end: text.slice(endStart),
+    newline,
+  };
+}

@@ -1,0 +1,68 @@
+// The document as blocks, in the data model of docs/SPEC.md ("Blocks").
+//
+// A document read from a .tex file keeps, for every block, the exact text it
+// was read from (`source`) and the exact text between it and the block above
+// (`sourceBefore`: line breaks and blank lines). Saving writes an unedited
+// block from that text, so opening and saving without edits gives the same
+// bytes. Editing a block drops its `source`, and the block is then written
+// fresh from its data (write.ts).
+
+// How a block joins the one above it. 'paragraph': a blank line (a new LaTeX
+// paragraph). 'join': a single line break (the same LaTeX paragraph), as when
+// a sentence runs into an equation.
+export type Gap = 'paragraph' | 'join';
+
+// Text styles, outermost first. 'italic' is \textit{}, 'emph' is \emph{}.
+export type Mark = 'bold' | 'italic' | 'emph';
+
+// Inline content of paragraphs, headings, list items and the abstract.
+// Text holds what the reader sees: "--" in the file is "–" here, "~" is a
+// no-break space, "\%" is "%".
+export type Inline =
+  | { type: 'text'; text: string; marks: Mark[] }
+  | { type: 'math'; latex: string; delim: 'dollar' | 'paren'; marks: Mark[] }
+  | { type: 'ref'; command: 'ref' | 'eqref' | 'cite'; key: string; marks: Mark[] };
+
+export type ListStyle = 'bullet' | 'numbered' | 'lettered';
+export interface List {
+  style: ListStyle;
+  items: ListItem[];
+}
+export interface ListItem {
+  content: Inline[];
+  children?: List;
+}
+
+export interface BlockBase {
+  id: string; // for the app only, never written to the file
+  before: Gap;
+  source?: string; // exact text read from the file; dropped once the block is edited
+  sourceBefore?: string; // exact text between this block and the one above, as read
+}
+
+export type BlockData =
+  | { kind: 'title' }
+  | { kind: 'abstract'; paragraphs: Inline[][] }
+  | { kind: 'heading'; level: 1 | 2 | 3; numbered: boolean; content: Inline[]; label?: string }
+  | { kind: 'paragraph'; content: Inline[] }
+  | { kind: 'equation'; env: 'equation' | 'align'; numbered: boolean; latex: string; label?: string }
+  | { kind: 'list'; list: List }
+  | { kind: 'raw'; latex: string };
+
+export type Block = BlockBase & BlockData;
+export type BlockKind = Block['kind'];
+
+export interface TexDocument {
+  bom: boolean; // the file started with a UTF-8 byte order mark
+  // Everything up to and including \begin{document} (and the rest of its line
+  // when that is only spaces or a comment). null for a file without
+  // \begin{document}, such as a chapter meant for \input.
+  preamble: string | null;
+  blocks: Block[];
+  trailing: string; // exact text between the last block and `end`
+  end: string; // \end{document} and everything after it; '' when absent
+  newline: '\n' | '\r\n'; // used for text written fresh
+}
+
+let lastId = 0;
+export const newId = (): string => `b${++lastId}`;

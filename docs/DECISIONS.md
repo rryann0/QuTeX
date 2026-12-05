@@ -36,3 +36,6 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-05: A new document starts from a Paper or a Homework template (v0.1). The app has a home screen, mocked up before it's built.
 - 2026-12-05: Round 2 of the Phase 2 mockups approved: the home screen, the Page and Three panes toggle, the list block and its toolbar (`screens/phase2/round-2/`). Phase 2 is done.
 - 2026-12-05: v0.1 is built in five steps, in this order: (1) the Tauri app and the `.tex` reader and writer with the byte-for-byte test, (2) the editor in Page with the v0.1 blocks, (3) saving: autosave, the close dialog, reloading on outside changes, (4) compiling, the PDF pane, errors on blocks, then Three panes and the toggle, (5) the home screen, templates, Open and Recent, and the Document panel.
+- 2026-12-05: v0.1 step 1 is committed on the branch `v0.1-step-1`.
+- 2026-12-05: The app's window opens at 1280×820, centered on the screen.
+- 2026-12-05: The app is called QuTeX. Code, package names and the app id use `qutex` (app id `io.github.rryann0.qutex`).

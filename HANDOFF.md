@@ -4,10 +4,12 @@ Each Claude Code session writes this for the next one. `CLAUDE.md` says when and
 
 ## State right now (2026-12-05)
 
-- Phases 0 (rules), 1 (research) and 2 (spec and mockups) are done. Every decision is in `docs/DECISIONS.md`. The spec is `docs/SPEC.md`; the approved pictures are `screens/phase2/round-2/` (not in git) and their code is `mockups/`, meant to be copied into the app.
-- Next: Phase 3, step 1 of v0.1, in a fresh session. The five steps and their order are in `docs/PLAN.md`. Step 1 is the Tauri app plus the `.tex` reader and writer with the byte-for-byte test; if that test can't pass, v0.1 falls back to the code editor, so stop and tell Ryan.
-- Git: branch `phase-2-spec` has three commits on top of GitHub's initial commit (Phases 0 to 2). Nothing is pushed and `main` is untouched. Step 1 can branch off `phase-2-spec` (for example `v0.1-step-1`); merging into `main` or pushing waits for his word.
-- No app code exists yet; `mockups/` is mockup code only.
+- Phases 0 to 2 are done (decisions in `docs/DECISIONS.md`, spec in `docs/SPEC.md`, approved mockup code in `mockups/`).
+- The app is called QuTeX (`docs/DECISIONS.md`). Code, package names and the app id (`io.github.rryann0.qutex`) use `qutex`; the GitHub repo and its folder are still Quantum-LaTeX.
+- v0.1 step 1 is built and committed: the Tauri app at the repo root (`src/`, `src-tauri/`), the `.tex` reader and writer (`src/latex/`), tests (`tests/`, fixtures in `tests/fixtures/`), scripts (`scripts/`). The window shows a document read into blocks, read-only, in the approved Page look; File > Open… (⌘O) opens any `.tex`. Pictures, including the real window: `screens/v0.1-step-1/index.html`.
+- The byte-for-byte test passes on the 16 fixtures, on all 12,337 UTF-8 `.tex` files in TeX Live's documentation and on his own paper, so v0.1 stays the block editor (no fallback).
+- Next: his answers to the questions in "Open threads", then step 2 (the editor in Page) when he says so, in a fresh session.
+- Git: branch `v0.1-step-1` off `phase-2-spec`, step 1 committed there. Nothing pushed; `main` untouched.
 
 ## How Ryan works
 
@@ -33,7 +35,7 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
 
 ## What helps
 
-- His screen is 1470×956 points. Mockups: Playwright's Chromium at that size. Playwright is in `~/Documents/GitHub/personal-webs/node_modules` (checked 2026-12-05).
+- His screen is 1470×956 points. Pictures: Playwright's WebKit at that size. Playwright is in `~/Documents/GitHub/personal-webs/node_modules` (checked 2026-12-05).
 - TeX: TeX Live 2026 is installed (`/Library/TeX/texbin`: pdflatex, lualatex, latexmk, biber, bibtex), with `quantikz.sty` and `qcircuit.sty`. Tectonic and Typst are not installed (checked 2026-12-05).
 - Python: conda in `~/anaconda3`. Its `qiskit_jupyter` environment has Qiskit 2.2.1 and Qiskit Aer 0.17.2 on Python 3.10.4 (checked 2026-12-05). The system `python3` is also 3.10.4.
 - Node v25.1.0 through nvm (checked 2026-12-05). Homebrew is the Apple-chip one in `/opt/homebrew`; `gh` is signed in as rryann0.
@@ -46,22 +48,41 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
 - Commits here use his GitHub noreply address (git config). GitHub's own initial commit carries a personal address; he chose to leave it (docs/DECISIONS.md).
 - Fetching pages: tug.org and npmjs.com refuse the web-fetch helper (HTTP 403), and quantinuum.com's docs come back without their body. Use the search results' text or another copy (jsDelivr for npm READMEs). Auto mode refused `curl` with a browser user agent (2026-12-05).
 - Compile times for pdfLaTeX on this Mac (M4) are in `docs/RESEARCH.md`, section 2. Phase 2 added: the sample page 0.51 s per pass, the 2-qubit circuit as `standalone` 0.50 to 0.53 s, a page with one pgfplots histogram 0.42 to 0.47 s (pgfplots 1.18.2).
-- Rust 1.100.0 with cargo and clippy (rustup 1.29.3) and Xcode 27.2 are installed and working, so Tauri needs no setup (checked 2026-12-05).
+- Rust 1.100.0 with cargo (rustup 1.29.3) and Xcode 27.2 work with Tauri. Clippy was missing from the stable toolchain and was added on 2026-12-05 (`rustup component add clippy`).
 - Mockups: `mockups/` runs on Vite at port 5191 (`npm run dev`, then `?layout=a|b|c|c-pdf`). `node scripts/shoot.mjs` starts its own Vite server, takes the pictures in Playwright's WebKit (the engine Tauri uses on a Mac) at 1470×956 @2x into `screens/phase2/`, and stops the server. Library notes: pdf.js 6 wants `getDocument({ url })`, not a bare string; `npm i typescript` now gives TypeScript 7 (the Go one), whose `tsc --noEmit` works as before; Node 25 runs `.ts` scripts directly.
 - Ghostscript (`gs`, in `/usr/local/bin`) turns a PDF page into a PNG for a quick look: `gs -q -dNOPAUSE -dBATCH -sDEVICE=png16m -r110 -dTextAlphaBits=4 -dGraphicsAlphaBits=4 -sOutputFile=out.png in.pdf`.
-- A picture of the real Tauri window (from v0.1) will need `screencapture`, which needs Screen Recording permission for whatever runs it (VS Code). Only Ryan can grant that. The quantikz manual's source is at `$(kpsewhich -var-value TEXMFDIST)/doc/latex/quantikz/quantikz.tex`, easy to grep. There's no `pdftotext` here.
+- VS Code has Screen Recording permission (he granted it 2026-12-05), so `screencapture` works from this shell. Take only the app's own window (`-l <window number>`), never the whole screen. The quantikz manual's source is at `$(kpsewhich -var-value TEXMFDIST)/doc/latex/quantikz/quantikz.tex`, easy to grep. There's no `pdftotext` here.
 - pytket isn't installed. Phase 1 used a throwaway venv in the session scratchpad to check its output.
 - Related repos, read only as needed: `qsound` (Flask and Qiskit Aer, exports circuits as OpenQASM 2, MIT), `bloch-sphere-sim` (plain JavaScript with three.js 0.160; reuse its state math only), `personal-webs` (where the asset table and decision log formats came from). `oyl` is for ideas only.
 
+- The app's checks, from the repo root: `npm test` (Vitest, 93 tests, under 1 s), `npm run typecheck`, `npm run lint`, `npm run test:tex` (latexmk on every fixture, saved unchanged and written fresh, about 20 s), `npm run test:corpus` (TeX Live's 12,997 documentation `.tex` files, about 9 s), `npm run test:keyboard`, `npm run test:csp` (the built page under the app's security policy in WebKit), `npm run shoot -- <folder>` (pictures into `screens/<folder>/`). Rust: `cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings`. `npm run roundtrip -- file.tex` reports how any file reads; it never writes.
+- `npx tauri build` makes `src-tauri/target/release/bundle/macos/QuTeX.app` (11.4 MiB; 15 to 45 s after the first build). The app id is `io.github.rryann0.qutex`.
+- Starting the built app: run its binary (`…/QuTeX.app/Contents/MacOS/qutex`) in the background, list it with `ps`, then `kill` that exact ID in a separate command (auto mode refuses a kill whose ID is looked up in the same command). Launching puts it on macOS's app list; take it off with `lsregister -u` on the `.app`. The window's number comes from `CGWindowListCopyWindowInfo` through `osascript -l JavaScript` (the array needs `CFArrayGetCount` and `ObjC.castRefToObject`; `deepUnwrap` on the whole list fails). Then `screencapture -x -o -l <number> screens/<folder>/real-window.png`: 1280×821 pixels on his second screen, double that on the laptop's.
+- His paper is in `assets-inbox/paper.tex` (2026-12-05). Its `\thanks` holds his email, so never copy its text into the repo, a commit or a report; report counts and command names only.
+- TypeScript in the app is 6.0.3, not 7: typescript-eslint 8.74 takes TypeScript below 6.1 (or a 7.1 beta). The mockups keep TypeScript 7.
+- Playwright 1.64.1 is a dev dependency of the app and uses the WebKit already in `~/Library/Caches/ms-playwright`. A focus ring drawn outside an element that fills the window can't be seen; `npm run test:keyboard` checks that each ring falls inside the window.
+- pdfLaTeX's default fonts print a bare `<`, `>` and `|` in text as ¡, ¿ and — (checked 2026-12-05); the writer escapes them. braket's `\ket` works only in math (in text: "Missing $ inserted").
+- Literal no-break spaces can slip into source files when written through tools; `grep -rn $'\xc2\xa0' src tests scripts` finds them. Write `\u00a0` instead.
+
 ## Open threads
 
-- Phase 3, v0.1 step 1: next, in a fresh session.
+- Asked 2026-12-05, waiting for his answers (my picks in brackets): (1) his paper's title and author show as raw LaTeX (`\vspace`, `\textbf`, `\thanks`, `\texttt`) in the title block [step 2 draws those as the PDF does: styles shown, `\vspace` hidden, `\thanks` as a footnote mark, anything else as a code box]; (2) 6 `\paragraph{…}` run-in heads in his paper stay raw [step 2 reads them as a paragraph with a bold run-in title]; (3) 12 theorem, lemma, proposition, corollary and proof environments stay raw [keep them raw in v0.1; a theorem block goes on the roadmap after v0.1]; (4) the old name left 3 small entries in `~/Library` (Caches, WebKit, Preferences for `io.github.rryann0.quantum-latex`, about 300 KB) [delete them]; (5) the GitHub repo is still named Quantum-LaTeX [he renames it when the README is written; GitHub redirects the old address].
+- His paper read by step 1: byte for byte the same; 34 raw, 23 paragraph, 9 heading, 2 equation, 1 title block. Raw because of: 6 `\paragraph`, 12 theorem-like environments, 5 text paragraphs (`\dots`, `\ss`, `\textsuperscript`, `\textdagger`, `\todo`), 2 tables, 2 `figure*`, 2 `\vspace`, and one each of `\twocolumn[`, `onecolabstract`, `description`, `thebibliography`, `\ifdraftmarks`. His screen recording showed ⌘O, the file dialog and the window title working in the real app.
+- In TeX Live's manuals the commands that most often keep a text paragraph raw are `\texttt`, `\verb`, `\TeX`, `\LaTeX`, `\footnote` and `\url`. Manuals use far more macros than papers or homework, so this says little about Ryan's files; `npm run roundtrip` on his own files would.
+- The app icon is a plain gray placeholder (`docs/ASSETS.md`, row app-icon) until the Blender icon.
 - Lucide and KaTeX's fonts need a credit in the README when the README is written (rows in `docs/ASSETS.md`).
 - The circuit editing grid gets its own mockup round at the start of v0.2.
 - Sample content for mockups is a generic Grover's search page and a generic linear algebra homework, unless Ryan puts his own text in `assets-inbox/`.
-- The name is undecided; code and the home screen's title use `quantum-latex`. The file markers (`% begin circuit …`) don't name the app, so renaming breaks nothing.
 
 ## Session log
+
+### 2026-12-05: v0.1, step 1 answers and the name
+
+He said yes to committing, sent a screen recording and his paper (`assets-inbox/`), gave VS Code Screen Recording permission, asked to pick the name now and took my pick for the window size. Watched the recording: ⌘O opened his paper in the real app; the title block showed his title and author as raw LaTeX. Ran `npm run roundtrip` on his paper: byte for byte the same. Took a picture of the real window. Searched the five names for clashes (LaTeQ none; QuTeX two small unrelated code projects; SuperPose a protein tool; Pentaho Kettle; Coherent Corp.) and asked with the question dialog: he picked QuTeX. Renamed the app, the window, the app id, the packages and the mockups' home screen; logged three decisions. Reran every check under the new name: 93 Vitest tests, 6 cargo tests, clippy, tsc and ESLint clean, 30 latexmk compiles, 12,337 of 12,337 TeX Live files byte for byte, keyboard and security-policy checks. Rebuilt as `QuTeX.app`, took the window picture again, took both builds off macOS's app list. Committed step 1 on `v0.1-step-1`.
+
+### 2026-12-05: v0.1, step 1
+
+He asked to continue with the next phase. Branched `v0.1-step-1` off `phase-2-spec`. Built the Tauri 2 app at the repo root: React and TypeScript in `src/`, a thin Rust back end in `src-tauri/` (strict UTF-8 reading, saving through a temporary file, File > Open… in the standard menus), a plain gray placeholder icon instead of Tauri's logo. Wrote the reader and writer in `src/latex/` to the spec's rules, plus numbering and preamble fields for display. The window shows the approved Page sheet read-only. 16 fixtures in `tests/fixtures/` (the app's own output, hand-written files, CRLF, mixed line endings, a byte order mark, no final newline, a fragment, a broken file). Checked: 93 Vitest tests; byte for byte on all 12,337 UTF-8 files of TeX Live's documentation; 30 compiles with latexmk; 6 cargo tests, clippy, tsc and ESLint clean; the release app built and started; keyboard and security-policy checks in WebKit. Looked at five pictures and fixed two faults (an align row numbered by KaTeX on its own; a focus ring drawn outside the window), then a writer bug found while checking (bare `< > |` print as ¡ ¿ —). Clarified the spec's reading rules to match. Nothing committed.
 
 ### 2026-12-05: Phase 2 closed
 

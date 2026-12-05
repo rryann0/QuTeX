@@ -1,10 +1,10 @@
-# quantum-latex (working name)
+# QuTeX
 
 A Mac app that's Microsoft Word for LaTeX papers, plus quantum tools. You write in blocks (headings, paragraphs, equations, figures, citations, raw LaTeX), each block exports clean LaTeX, and the app compiles to PDF. The quantum tools are what make it different: a circuit block that exports to quantikz, ket notation helpers, running a circuit into a histogram figure, Bloch spheres from a state, and a link to QSound. It's open source (MIT) and meant for students and researchers who find LaTeX and quantum notation painful. The first user is Ryan, who wants to typeset the circuit figures of his ~4-page paper on quantum algorithms and music harmony with it. The paper won't wait on the app.
 
 Read `HANDOFF.md` before anything else. It says where the last session left off, how Ryan works, what helps and what's still open. `docs/PLAN.md` is Ryan's brief for every phase, `docs/DECISIONS.md` lists what he has decided, and `docs/ASSETS.md` tracks every graphic.
 
-The name isn't picked yet (shortlist: LaTeQ, Coherent, Superpose, Kettle, QuTeX). Code uses the neutral working name `quantum-latex` until he picks.
+The app is called QuTeX (picked 2026-12-05). Code, package names and the app id (`io.github.rryann0.qutex`) use `qutex`. The GitHub repo and its folder are still named Quantum-LaTeX.
 
 ## Phases and STOPs
 
