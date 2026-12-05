@@ -5,9 +5,9 @@ Each Claude Code session writes this for the next one. `CLAUDE.md` says when and
 ## State right now (2026-12-05)
 
 - Phases 0 (rules) and 1 (research) are done; every pick is in `docs/DECISIONS.md`.
-- Phase 2 (spec and mockups) is drafted and waiting for Ryan: `docs/SPEC.md`, three layouts in `screens/phase2/index.html` (pictures, not in git) built from `mockups/` (React, KaTeX, CodeMirror, pdf.js, Lucide), and the finished "done means" list in `CLAUDE.md`. Seven open questions went to him (layout, spec approval, title and abstract in v0.1, ket helpers in v0.2, pgfplots for histograms, pdf.js, committing on a branch). Log his answers in `docs/DECISIONS.md` before anything else.
-- Nothing is committed: the repo still has only GitHub's initial commit with the MIT `LICENSE`. No app code exists yet; `mockups/` is mockup code only.
-- Next, once he approves: Phase 3, v0.1 built in small steps. The first step should prove the round trip (open and save `.tex` byte for byte), since v0.1 falls back to the code editor if it can't.
+- Phase 2: Ryan approved `docs/SPEC.md` with changes, all logged in `docs/DECISIONS.md` and folded into the spec: layouts A (Page) and C (Three panes) behind a toggle, picked by document; autosave; title, abstract and list blocks in v0.1; Paper and Homework templates; a home screen; the app is for LaTeX in general, not only quantum papers. Round 2 of the mockups shows those (`screens/phase2/round-2/index.html`) and waits for his reaction. Phase 2 ends when he approves round 2.
+- Branch `phase-2-spec` has two commits: Phases 0 to 2 as of round 1, then round 2 and the spec changes. Nothing is pushed. No app code exists yet; `mockups/` is mockup code only.
+- Next, once he approves round 2: Phase 3, v0.1 built in small steps. The first step should prove the round trip (open and save `.tex` byte for byte), since v0.1 falls back to the code editor if it can't. v0.1 grew in Phase 2 (home screen, templates, lists, title, abstract, autosave, two layouts), so plan its steps with him first.
 
 ## How Ryan works
 
@@ -15,6 +15,7 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
 
 - He answers a numbered list in one message, by number. Often he takes the pick ("ill take your pick"), sometimes with a twist or his own idea (2026-12-05: "anything that is not SF Symbols"; "yes carry both over" plus a Wikipedia page to follow). Build what he said.
 - He sees only the last message of a turn, so every answer and question goes there.
+- He answers the question dialog too, and may tuck a new ask into a free-text answer (2026-12-05: "also, there is some version of a home screen right?"). Treat it as part of the step.
 - His messages are short and lowercase, often with a screenshot of what went wrong. Read the screenshot closely.
 - Anything visual is shown before it's built, even when he says "just make it": in cue, a look built straight in from guesses was "even worse". Expect rounds. His reactions are blunt and exact, and they're the brief for the next round.
 - A live demo settles what a picture can't. In cue he picked a waveform's timing by watching a page that played each option.
@@ -53,14 +54,17 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
 
 ## Open threads
 
-- Phase 2's seven questions (see the session log below): waiting for his answers.
-- Whether to commit Phase 0 to 2 (on a branch): asked again in Phase 2.
+- Round 2 of the Phase 2 mockups: waiting for his reaction.
 - Lucide and KaTeX's fonts need a credit in the README when the README is written (rows in `docs/ASSETS.md`).
 - The circuit editing grid gets its own mockup round at the start of v0.2.
-- Sample content for mockups is a generic Grover's search page unless Ryan puts his draft's text in `assets-inbox/`.
-- The name is undecided; code uses `quantum-latex`. The file markers (`% begin circuit …`) don't name the app, so renaming breaks nothing.
+- Sample content for mockups is a generic Grover's search page and a generic linear algebra homework, unless Ryan puts his own text in `assets-inbox/`.
+- The name is undecided; code and the home screen's title use `quantum-latex`. The file markers (`% begin circuit …`) don't name the app, so renaming breaks nothing.
 
 ## Session log
+
+### 2026-12-05: Phase 2, round 2
+
+He answered round 1: A and C behind a toggle or a smart setting; approve the spec, and asked whether autosave is possible (if not, a close dialog); yes to title and abstract in v0.1, pdf.js and committing; my picks for ket helpers (v0.2) and pgfplots; and a note that he'll use the app for most LaTeX, homework included, so not to overinvest in the quantum path. Asked him three things with the question dialog: he chose layout by document, lists in v0.1, and Paper or Homework templates, and asked whether there is a home screen (there wasn't). Logged 11 decision lines, committed Phases 0 to 2 on `phase-2-spec`. Built round 2 in `mockups/`: a homework sample (compiles to 1 page, 0.24 to 0.28 s per pass), a list block with its toolbar, the Page/Panes toggle, a home screen whose template tiles show the real compiled templates; dropped layout B from the mockup code. Looked at all five pictures and fixed the canvas wait in the picture script, unreadable template previews, crops cutting the left edge and a wrong compile time (0.4 s, measured 0.3 s). Folded his answers into `docs/SPEC.md` (two layouts, home screen, autosave, files named after the document, list block, templates, roadmap). Type check passes; no tests yet. Committed round 2.
 
 ### 2026-12-05: Phase 2, spec and mockups
 

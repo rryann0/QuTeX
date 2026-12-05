@@ -4,12 +4,14 @@ import {
   Braces,
   ChevronDown,
   CircleCheck,
+  Columns3,
   Copy,
   ExternalLink,
   FileDown,
   FileText,
   Heading,
   Italic,
+  List,
   Minus,
   PanelLeft,
   PanelRight,
@@ -20,14 +22,15 @@ import {
   Sigma,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { blocks, circuit, fileName } from './sample.ts';
-import { numbers } from './Blocks.tsx';
+import { pdfUrl } from './sample.ts';
+import { useDoc, useNumbers } from './Blocks.tsx';
 import { PdfPage, usePageCount } from './PdfCanvas.tsx';
 import { CodeBox } from './RawLatex.tsx';
 
-export const paperPdf = '/sample/grover-sample.pdf';
-// Measured on this Mac (2026-12-05): one pdfLaTeX pass over the sample page.
-export const compileSeconds = '0.5 s';
+// Measured on this Mac (2026-12-05): one pdfLaTeX pass over each sample.
+const compileSeconds: Record<string, string> = { grover: '0.5 s', homework: '0.3 s' };
+
+export type LayoutName = 'page' | 'panes';
 
 function IconButton({ label, children, pressed }: { label: string; children: ReactNode; pressed?: boolean }) {
   return (
@@ -37,15 +40,24 @@ function IconButton({ label, children, pressed }: { label: string; children: Rea
   );
 }
 
-export function TitleBar({
-  left,
-  right,
-  outlineMenu = false,
-}: {
-  left?: ReactNode;
-  right?: ReactNode;
-  outlineMenu?: boolean;
-}) {
+// Page or Three panes. The app picks one per document (Page unless the
+// document has a circuit); a click here overrides it, and the document
+// remembers that.
+export function LayoutToggle({ layout }: { layout: LayoutName }) {
+  return (
+    <div className="seg" role="radiogroup" aria-label="Layout">
+      <button type="button" role="radio" aria-checked={layout === 'page'} title="Page">
+        <FileText size={15} aria-hidden /> Page
+      </button>
+      <button type="button" role="radio" aria-checked={layout === 'panes'} title="Three panes">
+        <Columns3 size={15} aria-hidden /> Panes
+      </button>
+    </div>
+  );
+}
+
+export function TitleBar({ layout }: { layout: LayoutName }) {
+  const doc = useDoc();
   return (
     <header className="titlebar">
       <div className="lights" aria-hidden>
@@ -53,17 +65,14 @@ export function TitleBar({
         <i />
         <i />
       </div>
-      {left}
+      <IconButton label="Show sidebar" pressed>
+        <PanelLeft size={17} />
+      </IconButton>
       <div className="docname">
         <FileText size={15} aria-hidden />
-        <span>{fileName}</span>
+        <span>{doc.fileName}</span>
         <span className="tag">Sample</span>
       </div>
-      {outlineMenu && (
-        <button type="button" className="menu-btn" aria-haspopup="menu">
-          <span className="muted">2</span> One iteration <ChevronDown size={14} aria-hidden />
-        </button>
-      )}
       <div className="tb-group" role="toolbar" aria-label="Text">
         <button type="button" className="menu-btn" aria-haspopup="listbox">
           Paragraph <ChevronDown size={14} aria-hidden />
@@ -78,6 +87,9 @@ export function TitleBar({
       <div className="tb-group" role="toolbar" aria-label="Insert">
         <button type="button" className="text-btn">
           <Sigma size={15} aria-hidden /> Equation
+        </button>
+        <button type="button" className="text-btn">
+          <List size={15} aria-hidden /> List
         </button>
         <button type="button" className="text-btn">
           <Braces size={15} aria-hidden /> Raw LaTeX
@@ -96,58 +108,46 @@ export function TitleBar({
       <button type="button" className="text-btn">
         <Play size={15} aria-hidden /> Compile
       </button>
-      {right}
+      {layout === 'page' ? (
+        <button type="button" className="text-btn">
+          <ExternalLink size={15} aria-hidden /> Open PDF
+        </button>
+      ) : (
+        <IconButton label="Show right pane" pressed>
+          <PanelRight size={17} />
+        </IconButton>
+      )}
+      <LayoutToggle layout={layout} />
     </header>
   );
 }
 
-export function SidebarToggle() {
-  return (
-    <IconButton label="Show sidebar" pressed>
-      <PanelLeft size={17} />
-    </IconButton>
-  );
-}
-
-export function PdfToggle({ on }: { on: boolean }) {
-  return (
-    <IconButton label="Show PDF" pressed={on}>
-      <PanelRight size={17} />
-    </IconButton>
-  );
-}
-
-export function OpenPdfButton() {
-  return (
-    <button type="button" className="text-btn">
-      <ExternalLink size={15} aria-hidden /> Open PDF
-    </button>
-  );
-}
-
 export function StatusBar() {
-  const pages = usePageCount(paperPdf);
+  const doc = useDoc();
+  const pages = usePageCount(pdfUrl(doc));
   return (
     <footer className="statusbar">
-      <span>Saved</span>
+      <span>Saved automatically</span>
       <span>pdfLaTeX, TeX Live 2026</span>
-      <span>Last compile {compileSeconds}</span>
+      <span>Last compile {compileSeconds[doc.key]}</span>
       <div className="spacer" />
-      <span>{pages ? `${pages} pages` : ''}</span>
+      <span>{pages ? `${pages} ${pages === 1 ? 'page' : 'pages'}` : ''}</span>
     </footer>
   );
 }
 
 // Sections, figures and equations, in document order.
 export function Outline({ activeHeading }: { activeHeading: string }) {
+  const doc = useDoc();
+  const { per } = useNumbers();
   const items: { label: string; num?: string; depth: number; active?: boolean }[] = [];
-  blocks.forEach(({ block }, i) => {
-    const n = numbers.per[i];
+  doc.blocks.forEach(({ block }, i) => {
+    const n = per[i];
     if (block.kind === 'title') items.push({ label: 'Title', depth: 0 });
     if (block.kind === 'abstract') items.push({ label: 'Abstract', depth: 0 });
     if (block.kind === 'heading')
       items.push({ label: block.text, num: n, depth: block.level - 1, active: block.text === activeHeading });
-    if (block.kind === 'equation') items.push({ label: `Equation (${n})`, depth: 1 });
+    if (block.kind === 'equation' && block.numbered) items.push({ label: `Equation (${n})`, depth: 1 });
     if (block.kind === 'circuit') items.push({ label: `Figure ${n}, circuit`, depth: 1 });
   });
   return (
@@ -177,6 +177,7 @@ export function InsertList() {
     { label: 'Paragraph', icon: <Pilcrow size={15} /> },
     { label: 'Heading', icon: <Heading size={15} /> },
     { label: 'Equation', icon: <Sigma size={15} /> },
+    { label: 'List', icon: <List size={15} /> },
     { label: 'Raw LaTeX', icon: <Braces size={15} /> },
     { label: 'Circuit', icon: <Atom size={15} /> },
   ];
@@ -202,29 +203,34 @@ export function InsertList() {
 }
 
 export function FolderList() {
+  const doc = useDoc();
   return (
     <div className="folder">
-      <div className="side-h">Paper folder</div>
+      <div className="side-h">Folder</div>
       <ul>
         <li>
-          <FileText size={14} aria-hidden /> {fileName}
+          <FileText size={14} aria-hidden /> {doc.fileName}
         </li>
         <li className="muted">
-          <FileText size={14} aria-hidden /> grover-sample.pdf
+          <FileText size={14} aria-hidden /> {doc.fileName.replace(/\.tex$/, '.pdf')}
         </li>
       </ul>
     </div>
   );
 }
 
-export function PdfPane({ width, pdfRef }: { width: number; pdfRef?: React.Ref<HTMLDivElement> }) {
-  const pages = usePageCount(paperPdf);
+export function PdfPane({ width }: { width: number }) {
+  const doc = useDoc();
+  const url = pdfUrl(doc);
+  const pages = usePageCount(url);
   const pageWidth = width - 56;
   return (
     <section className="pdfpane" aria-label="PDF preview">
       <div className="pane-h">
-        <span className="pane-title">grover-sample.pdf</span>
-        <span className="muted">Page 2 of {pages ?? 2}</span>
+        <span className="pane-title">{doc.fileName.replace(/\.tex$/, '.pdf')}</span>
+        <span className="muted">
+          Page {pages ?? 1} of {pages ?? 1}
+        </span>
         <div className="spacer" />
         <IconButton label="Zoom out">
           <Minus size={15} />
@@ -236,10 +242,10 @@ export function PdfPane({ width, pdfRef }: { width: number; pdfRef?: React.Ref<H
           <Plus size={15} />
         </IconButton>
       </div>
-      <div className="pdf-scroll" ref={pdfRef}>
+      <div className="pdf-scroll">
         {Array.from({ length: pages ?? 0 }, (_, i) => (
           <div className="pdf-sheet" key={i} data-page={i + 1}>
-            <PdfPage url={paperPdf} page={i + 1} width={pageWidth} label={`Page ${i + 1} of the compiled PDF`} />
+            <PdfPage url={url} page={i + 1} width={pageWidth} label={`Page ${i + 1} of the compiled PDF`} />
           </div>
         ))}
       </div>
@@ -248,14 +254,16 @@ export function PdfPane({ width, pdfRef }: { width: number; pdfRef?: React.Ref<H
 }
 
 export function Inspector() {
-  const c = blocks.find((p) => p.block.kind === 'circuit')!.block;
-  if (c.kind !== 'circuit') return null;
+  const doc = useDoc();
+  const { labels } = useNumbers();
+  const c = doc.blocks.find((p) => p.block.kind === 'circuit')?.block;
+  if (!c || c.kind !== 'circuit') return null;
   return (
     <section className="inspector" aria-label="Selected block">
       <div className="insp-h">
         <Atom size={16} aria-hidden />
         <span className="pane-title">Circuit</span>
-        <span className="muted">Figure {numbers.labels.get(c.label)}</span>
+        <span className="muted">Figure {labels.get(c.label)}</span>
       </div>
       <div className="insp-actions">
         <button type="button" className="text-btn primary">
@@ -289,11 +297,11 @@ export function Inspector() {
       </div>
       <div className="field">
         <span>Circuit, as OpenQASM 2</span>
-        <CodeBox source={circuit.qasm} label="Circuit as OpenQASM 2" numbers plain />
+        <CodeBox source={c.qasm} label="Circuit as OpenQASM 2" numbers plain />
       </div>
       <div className="field">
         <span>LaTeX it writes</span>
-        <CodeBox source={circuit.quantikz} label="quantikz the circuit writes" />
+        <CodeBox source={c.quantikz} label="quantikz the circuit writes" />
       </div>
       <div className="insp-foot">
         <button type="button" className="text-btn" disabled title="Arrives in v0.3">

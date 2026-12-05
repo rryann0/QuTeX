@@ -1,28 +1,92 @@
 # Spec
 
-Phase 2, written 2026-12-05. A draft for Ryan to approve: nothing is built until he does. The stack and earlier choices are in `docs/DECISIONS.md`, the reasons behind them in `docs/RESEARCH.md`. Proposals that still need his word are marked "proposed".
+Phase 2, written 2026-12-05. Ryan approved it the same day, with changes (`docs/DECISIONS.md`); they are folded in below. The reasons behind the stack are in `docs/RESEARCH.md`.
 
 ## Who it's for
 
 - Students and researchers who write papers with quantum circuits and Dirac notation, and who find LaTeX's syntax and hand-written quantikz slow.
+- Anyone writing LaTeX at all: homework, notes, reports. Ryan will use it for most of his LaTeX, so the general editor comes first and the quantum tools sit on top of it. A document that doesn't use a quantum tool gets nothing from it: no packages, no buttons in its way beyond the toolbar's Circuit and ket.
 - First user: Ryan, with a ~4-page paper on quantum algorithms and music harmony, written now in VS Code with LaTeX Workshop. The app's circuit tools ("copy as quantikz", "save as `.tex` figure") are meant to help that paper before the app can hold the whole of it.
 - What they have: a Mac first (Windows and Linux kept possible, tested after v0.1). v0.1 needs TeX installed; a bundled Tectonic comes before anyone without TeX tries the app.
 
 ## The main window
 
-Three layouts are mocked up in `screens/phase2/index.html`, with the code in `mockups/`. The pick is Ryan's (my pick there is B, side by side). What all three share:
+Two layouts from the mockups, switched by a toggle at the top right of the toolbar (Page, Panes). Pictures: `screens/phase2/round-2/index.html`, code in `mockups/`.
 
-- A toolbar in the title bar: the file name, a style menu (Paragraph, Heading 1 to 3), bold and italic, buttons to insert an equation, a raw LaTeX block, a circuit and a ket, whether the PDF is up to date, and Compile.
+- Page (layout A): the outline on the left, the document as one white page in the middle, like Word. The PDF opens in its own window, which can go on another screen. A selected block's tools sit on the block.
+- Three panes (layout C): the outline and an insert list on the left, blocks in the middle, and a right pane with two tabs: the PDF, and the selected block's settings (for a circuit: caption, label, placement, its OpenQASM and the quantikz it writes).
+
+Which one a document opens in: a document without a circuit opens as a Page, a document with a circuit in Three panes. Clicking the toggle switches at once, and that document then remembers the choice; the app keeps it in its own settings, never in the `.tex`. Adding a circuit doesn't switch the layout while you work. Settings has "Layout for documents: by document (default), always Page, always Three panes".
+
+What both share:
+
+- A toolbar in the title bar: the file name, a style menu (Paragraph, Heading 1 to 3), bold and italic, buttons to insert an equation, a list, a raw LaTeX block, a circuit and a ket, whether the PDF is up to date, Compile, and the layout toggle.
 - A status bar: saved or not, which TeX is used, how long the last compile took, the PDF's page count.
-- Typing `/` at the start of an empty line opens the same insert list, as in Notion.
-- A selected block gets a thin blue outline and its type in the left margin. Its own tools (for a circuit: Edit circuit, Copy as quantikz, Save as `.tex` figure, Run) sit at its top.
-- The paper's text uses KaTeX's Computer Modern-style font, so text, math and the PDF look alike. The interface uses the system font. Icons are Lucide.
+- Typing `/` at the start of an empty line opens the insert list, as in Notion.
+- A selected block gets a thin blue outline and its type in the left margin.
+- The document's text uses KaTeX's Computer Modern-style font, so text, math and the PDF look alike. The interface uses the system font. Icons are Lucide. The PDF is drawn by pdf.js.
 
-Keyboard (proposed):
+## Home screen
+
+What the app opens to when no document is open, and what ⌘N shows (`screens/phase2/round-2/home.png`):
+
+- New document: one tile per template (Paper, Homework), each showing the top of the template's first page as compiled. Picking one asks for a name and a place, then opens the new document.
+- Open… (⌘O), for any `.tex` file.
+- Recent: the documents opened last, with their folder and when they were edited. Clicking one opens it.
+
+The templates (`mockups/public/sample/template-paper.tex` and `template-homework.tex`):
+
+```latex
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+
+\title{[Title]}
+\author{[Author]}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+[Abstract]
+\end{abstract}
+
+\section{Introduction}
+
+\end{document}
+```
+
+```latex
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage[margin=1in]{geometry}
+
+\title{[Course]: homework [number]}
+\author{[Your name]}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section*{Problem 1}
+
+\section*{Problem 2}
+
+\end{document}
+```
+
+More templates (arXiv, IEEE, APS) stay "later".
+
+Keyboard:
 
 | Keys | Does |
 | --- | --- |
-| ⌘S | Save |
+| ⌘N | Home screen, to start a new document |
+| ⌘O | Open a `.tex` file |
+| ⌘S | Save now (autosave also saves on its own) |
 | ⌘B, ⌘I | Bold, italic |
 | `$` | Starts inline math; the closing `$` ends it |
 | ⌘⇧E | New equation block |
@@ -35,19 +99,20 @@ Every button is reachable with Tab and shows a visible focus ring.
 
 ## Files
 
-A paper is a folder with plain files in it:
+A document is a `.tex` file, and the app writes only what belongs next to it:
 
 ```
-my-paper/
-  my-paper.tex      the paper, plain LaTeX
-  my-paper.pdf      written by Compile
-  references.bib    from v0.3
-  figures/          from v0.3: histograms, Bloch spheres, images
+my-paper.tex      the document, plain LaTeX
+my-paper.pdf      written by Compile
+my-paper.bib      from v0.3, when it cites something
+figures/          from v0.3, when it has histograms, Bloch spheres or images
 ```
 
-- Nothing else is written there. LaTeX's build files (`.aux`, `.log`, `.synctex.gz`) go to the app's cache folder (`~/Library/Caches/<app id>/builds/`), and a recovery copy of unsaved work goes to `~/Library/Application Support/<app id>/recovery/`.
+- Each file is named after the document, so a paper can have a folder to itself and a course's homework can share one.
+- LaTeX's build files (`.aux`, `.log`, `.synctex.gz`) go to the app's cache folder (`~/Library/Caches/<app id>/builds/`), not next to the document.
 - The app opens any UTF-8 `.tex` file. Other encodings get a message, not a guess.
-- ⌘S writes the file. There is no autosave, because the same file is often open in VS Code and Git; a recovery copy is kept after each pause in typing.
+- Autosave is on: the app writes the file a moment after typing stops, and when you switch to another app or close the window. Because unedited blocks are written back exactly as read (below), an autosave changes only the blocks you edited. Settings can turn autosave off; then ⌘S saves, and a recovery copy of unsaved work is kept in `~/Library/Application Support/<app id>/recovery/`.
+- Closing a window with unsaved changes (autosave off, or a save that failed) asks: Save, Don't Save, or Cancel.
 - When the file changes on disk (VS Code, `git pull`): with no unsaved edits the app reloads it and keeps the scroll position; with unsaved edits it asks which version to keep.
 
 ### Why plain `.tex` works, and what it costs
@@ -67,6 +132,7 @@ This is risk 1 in `docs/RESEARCH.md`. The file is split into the preamble (up to
 2. `\begin{name}` through its matching `\end{name}`, nested environments counted:
    - `equation`, `equation*`, `align`, `align*`: an equation block;
    - `abstract`: an abstract block;
+   - `itemize` or `enumerate`, with no options or exactly `[label=(\alph*)]`, whose items hold only the inline markup below and nested lists: a list block;
    - `figure` in exactly the shape the app writes: a figure block (v0.3);
    - anything else: a raw LaTeX block.
 3. `\[ … \]`: an equation block (kept as `\[ \]` until edited).
@@ -88,28 +154,12 @@ The preamble is edited in a Document panel, opened from the file name in the too
 | --- | --- |
 | Equations | `\usepackage{amsmath}` |
 | Kets and bras | `\usepackage{braket}` |
+| Lettered lists, (a), (b), (c) | `\usepackage{enumitem}` |
 | Circuits | `\usepackage{tikz}` and `\usetikzlibrary{quantikz2}` |
 | Image figures, Bloch spheres | `\usepackage{graphicx}` |
 | Histograms | `\usepackage{pgfplots}` and `\pgfplotsset{compat=1.18}` |
 
-A new paper starts as:
-
-```latex
-\documentclass[11pt]{article}
-\usepackage{amsmath}
-
-\title{[Title]}
-\author{[Author]}
-\date{}
-
-\begin{document}
-
-\maketitle
-
-\section{Introduction}
-
-\end{document}
-```
+A new document starts from a template (see "Home screen").
 
 ## Blocks
 
@@ -127,13 +177,13 @@ interface BlockBase {
 }
 ```
 
-The sample page in `mockups/src/sample.ts` uses this model, and its `toLatex()` writes the LaTeX shown below. Its output, `mockups/public/sample/grover-sample.tex`, compiles with pdfLaTeX.
+The samples in `mockups/src/sample.ts` use this model, and its `toLatex()` writes the LaTeX shown below. Its output (`mockups/public/sample/grover-sample.tex`, `homework-sample.tex` and the two templates) compiles with pdfLaTeX.
 
-### Title (v0.1, proposed)
+### Title (v0.1)
 
 Shows the title and author as the PDF will. Its fields live in the preamble (see above). Writes `\maketitle`.
 
-### Abstract (v0.1, proposed)
+### Abstract (v0.1)
 
 Inline text, one or more paragraphs.
 
@@ -175,9 +225,22 @@ Start from the uniform superposition
 
 Unnumbered equations use `equation*` or `align*`. A new equation block joins the paragraph above it (`before: 'join'`), as above, because that is what a sentence that runs into an equation needs.
 
+### List (v0.1)
+
+`style` (bullets; 1, 2, 3; or (a), (b), (c)) and `items`, each holding inline content and, if indented, a list of its own. The list's toolbar switches the style; Tab and Shift-Tab indent and outdent an item.
+
+```latex
+\begin{enumerate}[label=(\alph*)]
+  \item Find the eigenvalues of $A$.
+  \item Find an eigenvector for each eigenvalue.
+\end{enumerate}
+```
+
+Bullets write `itemize`, numbers `enumerate`, letters `enumerate` with `[label=(\alph*)]` (and `\usepackage{enumitem}` in the preamble). A list item holding a paragraph break or anything beyond the inline markup makes the whole list a raw LaTeX block when read back.
+
 ### Raw LaTeX (v0.1)
 
-`source`, edited in CodeMirror with LaTeX colors. Written exactly as typed; the app never changes it. Everything the app doesn't know becomes one of these, so nothing in a file is lost.
+`source`, edited in CodeMirror with LaTeX colors. Written exactly as typed; the app never changes it. Everything the app doesn't know becomes one of these (tables, for now), so nothing in a file is lost.
 
 ### Circuit (v0.2)
 
@@ -229,7 +292,7 @@ Reading back: the app reads the OpenQASM from the comments and the caption, labe
 - Save as `.tex` figure: writes the whole marked figure to a file he names, for `\input{}` in a paper written elsewhere.
 - Paste OpenQASM: makes a circuit block from QSound's export. Pasting Qiskit code needs Python, so it waits for v0.3.
 
-### Notation helpers (v0.2, proposed)
+### Notation helpers (v0.2)
 
 - Typing `|psi>` becomes `$\ket{\psi}$` in text, or `\ket{\psi}` in math; `<psi|` becomes `\bra{\psi}`. Greek letter names become the letter.
 - A short insert list of common states (`|0>`, `|1>`, `|+>`, `|->`, the four Bell states) and gate matrices (H, X, Y, Z, CNOT).
@@ -250,9 +313,9 @@ An image in `figures/`, with `width` (part of the line width), caption, label, p
 
 ### Citations (v0.3)
 
-- `references.bib` sits next to the paper and is edited in a References panel: paste BibTeX entries or import a `.bib` file. Looking entries up by DOI would need the internet, which the app doesn't use.
+- `<name>.bib` sits next to the document and is edited in a References panel: paste BibTeX entries or import a `.bib` file. Looking entries up by DOI would need the internet, which the app doesn't use.
 - Typing `[@` or the toolbar's cite button searches the keys and inserts `\cite{key}`.
-- A References block at the end writes `\bibliographystyle{plain}` and `\bibliography{references}`. latexmk runs BibTeX by itself.
+- A References block at the end writes `\bibliographystyle{plain}` and `\bibliography{<name>}`. latexmk runs BibTeX by itself.
 
 ### Histogram (v0.3)
 
@@ -274,7 +337,7 @@ Run on a circuit block runs our TypeScript simulator (`shots`, `seed`) and adds 
 % end histogram fig:grover-2q-counts
 ```
 
-Why pgfplots and not matplotlib (proposed):
+Why pgfplots and not matplotlib (decided 2026-12-05):
 
 - No Python: the counts come from the TypeScript simulator, so histograms work in v0.3 without the user's Python.
 - The fonts and sizes match the paper's, because TeX draws it.
@@ -301,26 +364,26 @@ Needs the user's own Python with Qiskit or QuTiP (decision of 2026-12-05). Input
 
 v0.1, the block editor:
 
-- Open, edit and save `.tex`, byte for byte the same when nothing changed; reload when the file changes on disk.
-- Blocks: heading, paragraph, equation, raw LaTeX, plus title and abstract (proposed).
+- The home screen, with the Paper and Homework templates, Open and Recent.
+- Open, edit and save `.tex`, byte for byte the same when nothing changed; autosave, with the close dialog when it's off; reload when the file changes on disk.
+- Blocks: title, abstract, heading, paragraph, equation, list, raw LaTeX.
 - The Document panel for the preamble.
-- Compile with the installed TeX, the PDF in view, errors on their blocks.
-- The main window in the layout he picks; keyboard use with visible focus.
-- New paper from the template.
+- Compile with the installed TeX, the PDF in view (pdf.js), errors on their blocks.
+- The main window in Page and Three panes, with the toggle; keyboard use with visible focus.
 - Not in v0.1: circuits (they show as raw LaTeX), notation helpers, figures, citation editing.
 
 v0.2, circuits:
 
 - The circuit block: editing grid (mocked up first), OpenQASM stored in the file, the `quantikz2` writer, its own compile for the picture, hand-edit check, copy as quantikz, save as `.tex` figure, paste OpenQASM.
-- Notation helpers (proposed to join v0.2).
+- Notation helpers.
 
 v0.3, the rest of a paper:
 
-- Citations with `references.bib`, image figures, histograms (pgfplots), Bloch spheres and pasting Qiskit code (the user's Python).
+- Citations with a `.bib` file, image figures, histograms (pgfplots), Bloch spheres and pasting Qiskit code (the user's Python).
 
 Before anyone else tries it: Tectonic bundled, whatever version that falls in.
 
-Later, not scheduled: templates (arXiv, IEEE, APS), Git sync, importing existing `.tex` (more of other people's LaTeX read as blocks: v0.1 already opens any `.tex`, but much of it lands in raw LaTeX blocks), the QSound link, lists and tables as blocks, clicking in the PDF to jump to the block, shipping Python inside the app, Windows and Linux.
+Later, not scheduled: templates (arXiv, IEEE, APS), Git sync, importing existing `.tex` (more of other people's LaTeX read as blocks: v0.1 already opens any `.tex`, but much of it lands in raw LaTeX blocks), the QSound link, tables as blocks, clicking in the PDF to jump to the block, shipping Python inside the app, Windows and Linux.
 
 ## Not planned
 

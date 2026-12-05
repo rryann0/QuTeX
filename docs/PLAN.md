@@ -35,7 +35,7 @@ End with a recommended stack, a clear call on WYSIWYG blocks vs code editor with
 
 Also settled in Phase 1, from Phase 0's decisions: the icon set (not SF Symbols), and whether the app itself may go online (Tectonic downloads TeX packages the first time they're used).
 
-## Phase 2: spec and mockups (drafted 2026-12-05, waiting for Ryan)
+## Phase 2: spec and mockups (spec approved 2026-12-05; round 2 of the mockups waiting for Ryan)
 
 1. Write `docs/SPEC.md`: who it's for, the block types and their data model, the LaTeX each block exports, the file format (Ryan wants papers to stay plain `.tex` + `.bib` he can open anywhere, or to be told why not), and a scoped roadmap:
    - v0.1: paragraphs, headings, equations, raw LaTeX block, export to `.tex`, compile to PDF
