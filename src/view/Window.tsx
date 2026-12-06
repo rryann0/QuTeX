@@ -135,7 +135,9 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
       <section className="inspector" aria-label="Selected block">
         <div className="insp-h">
           <Atom size={16} aria-hidden />
-          <span className="pane-title">Circuit</span>
+          <span className="pane-title" data-kind="Circuit">
+            Circuit
+          </span>
           <span className="muted">Figure {figure}</span>
         </div>
         <div className="insp-actions">
@@ -158,7 +160,9 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
   return (
     <section className="inspector" aria-label="Selected block">
       <div className="insp-h">
-        <span className="pane-title">{shown.kind}</span>
+        <span className="pane-title" data-kind={shown.kind}>
+          {shown.kind}
+        </span>
       </div>
       {shown.handEdited && (
         <HandEditOffer onKeep={() => keepMyLatex(editor.view, shown.id)} onRewrite={() => rewriteFromCircuit(editor.view, shown.id)} />

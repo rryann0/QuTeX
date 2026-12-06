@@ -23,7 +23,13 @@ export function InsertList({ editor }: { editor: Editor }) {
       <ul>
         {ITEMS.map((it) => (
           <li key={it.label}>
-            <button type="button" tabIndex={0} onMouseDown={(e) => e.preventDefault()} onClick={() => insertBlock(editor, it.kind)}>
+            <button
+              type="button"
+              tabIndex={0}
+              data-kind={it.kind}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => insertBlock(editor, it.kind)}
+            >
               <span aria-hidden>{it.icon}</span>
               {it.label}
               <Plus size={14} className="plus" aria-hidden />

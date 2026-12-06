@@ -19,6 +19,26 @@
   --danger: #b91c1c;
   --pdf-bg: #e6e6e9;
   --code-bg: #f7f7f8;
+  /* Colour (his pick of 2026-12-06: looks A and B of screens/colour-1/).
+     The icon's blue owns the title bar; white sits on it. */
+  --brand: #2563eb;
+  --brand-hover: #3b74ee;
+  --brand-deep: #1a46c0;
+  --brand-edge: #1e54d4;
+  --brand-line: #5b8cf1;
+  --on-brand: #ffffff;
+  --on-brand-soft: #dbe6fd;
+  --on-brand-faint: #8eb0f6;
+  /* Each kind of block that is more than text has a colour, the same wherever
+     it shows. Text, headings, the title and the abstract stay ink. */
+  --k-eq: #7c3aed;
+  --k-eq-soft: #f3eefe;
+  --k-list: #0f766e;
+  --k-list-soft: #e6f4f1;
+  --k-raw: #b45309;
+  --k-raw-soft: #fdf1e3;
+  --k-circuit: #2563eb;
+  --k-circuit-soft: #eaf0fe;
 }
 
 * {
@@ -78,8 +98,9 @@ body,
   align-items: center;
   gap: 6px;
   padding: 0 12px 0 0;
-  background: var(--chrome);
-  border-bottom: 1px solid var(--line);
+  background: var(--brand);
+  border-bottom: 1px solid var(--brand-edge);
+  color: var(--on-brand);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -1945,4 +1966,173 @@ kbd {
 }
 .text-btn.primary:hover {
   background: #1d4ed8;
+}
+
+/* ---- Colour: the blue band and the kinds' colours ------------------------
+   His pick of 2026-12-06 (looks A and B of screens/colour-1/). These rules
+   come last so they win over each part's own grey. Text on colour is at
+   least 4.5:1, icons 3:1. */
+
+/* The title bar's buttons, white on the icon's blue. */
+.titlebar :focus-visible {
+  outline-color: var(--on-brand);
+}
+.titlebar .icon-btn:hover,
+.titlebar .text-btn:hover,
+.titlebar button.docname:hover,
+.titlebar button.compile-state:hover {
+  background: var(--brand-hover);
+}
+.titlebar .icon-btn[aria-pressed='true'],
+.titlebar button.docname[aria-expanded='true'] {
+  background: var(--brand-deep);
+}
+.titlebar .icon-btn:disabled,
+.titlebar .text-btn:disabled {
+  color: var(--on-brand-faint);
+  background: transparent;
+}
+.titlebar .tb-group {
+  border-left-color: var(--brand-line);
+}
+.titlebar .docname-more {
+  color: var(--on-brand-soft);
+}
+.titlebar .tag {
+  color: var(--on-brand);
+  border-color: var(--on-brand-faint);
+}
+.titlebar .style-menu select {
+  background: var(--bg);
+  color: var(--text);
+  border-color: var(--brand-edge);
+}
+.titlebar .style-menu select:disabled {
+  color: var(--muted);
+}
+.titlebar .style-menu svg {
+  color: var(--text);
+}
+.titlebar .compile-state {
+  color: var(--on-brand-soft);
+}
+.titlebar .compile-state.ok {
+  color: #dcfce7;
+}
+.titlebar .compile-state.bad,
+.titlebar button.compile-state.bad:hover {
+  color: var(--danger);
+  background: #fef2f2;
+}
+.titlebar button.compile-state.bad:hover {
+  background: #fee2e2;
+}
+.titlebar .seg {
+  background: var(--brand-deep);
+  border-color: var(--brand-deep);
+}
+.titlebar .seg button {
+  color: var(--on-brand-soft);
+}
+.titlebar .seg button[aria-checked='true'] {
+  background: var(--bg);
+  color: #1d4ed8;
+}
+/* The error list opens from the title bar but is a white card. */
+.titlebar .popover {
+  color: var(--text);
+}
+.titlebar .popover :focus-visible {
+  outline-color: var(--accent);
+}
+/* The home screen's band: the wordmark in white. */
+.home .wordmark {
+  filter: brightness(0) invert(1);
+}
+
+/* The kinds' colours: the insert list, the / menu, the outline, the selected
+   block, the Selected block pane and the circuit editor's bar. */
+.insert button > span,
+.pop-icon {
+  color: var(--text);
+}
+.insert button[data-kind='equation'] > span,
+.pop-item[data-kind='equation'] .pop-icon,
+.pane-title[data-kind='Equation'] {
+  color: var(--k-eq);
+}
+.insert button[data-kind='list'] > span,
+.pop-item[data-kind='list'] .pop-icon,
+.pane-title[data-kind='List'] {
+  color: var(--k-list);
+}
+.insert button[data-kind='raw'] > span,
+.pop-item[data-kind='raw'] .pop-icon,
+.pane-title[data-kind='Raw LaTeX'] {
+  color: var(--k-raw);
+}
+.insert button[data-kind='circuit'] > span,
+.pop-item[data-kind='circuit'] .pop-icon,
+.pane-title[data-kind='Circuit'],
+.ce-bar .pane-title {
+  color: var(--k-circuit);
+}
+/* The outline: a dot of its kind's colour before each equation and figure
+   (the row's words already say which it is). */
+.outline button[data-kind='equation']::before,
+.outline button[data-kind='circuit']::before {
+  content: '';
+  flex: none;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  margin-left: -13px;
+  margin-right: -2px;
+  border-radius: 50%;
+}
+.outline button[data-kind='equation']::before {
+  background: var(--k-eq);
+}
+.outline button[data-kind='circuit']::before {
+  background: var(--k-circuit);
+}
+/* The selected block: its name in a tinted tag beside it, and for the kinds
+   with a colour, its outline in that colour too (red stays red when the
+   block has an error). */
+.ProseMirror > .block.selected::after {
+  top: 0;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: #3f3f46;
+  background: var(--chrome);
+}
+.ProseMirror > .block.selected[data-kind='Equation']:not(.has-error) {
+  outline-color: var(--k-eq);
+}
+.ProseMirror > .block.selected[data-kind='Equation']::after {
+  color: var(--k-eq);
+  background: var(--k-eq-soft);
+}
+.ProseMirror > .block.selected[data-kind='List']:not(.has-error) {
+  outline-color: var(--k-list);
+}
+.ProseMirror > .block.selected[data-kind='List']::after {
+  color: var(--k-list);
+  background: var(--k-list-soft);
+}
+.ProseMirror > .block.selected[data-kind='Raw LaTeX']:not(.has-error) {
+  outline-color: var(--k-raw);
+}
+.ProseMirror > .block.selected[data-kind='Raw LaTeX']::after {
+  color: var(--k-raw);
+  background: var(--k-raw-soft);
+}
+.ProseMirror > .block.selected[data-kind='Circuit']::after {
+  color: var(--k-circuit);
+  background: var(--k-circuit-soft);
+}
+/* Raw LaTeX's box on the page is warm, so code stands apart from the paper. */
+.b-raw .codebox {
+  background: #fdf8f1;
+  border-color: #f0dcc0;
 }

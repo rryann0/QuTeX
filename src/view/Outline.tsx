@@ -11,6 +11,7 @@ import { currentTopPos, numbersKey } from '../editor/plugins.ts';
 import { nodeData } from '../editor/convert.ts';
 
 interface Item {
+  kind: string; // the block's type, for styling
   label: string;
   num: string;
   depth: number;
@@ -26,17 +27,17 @@ function outlineItems(state: EditorState): Item[] {
   state.doc.forEach((node, pos) => {
     const id = node.attrs.id as string;
     const name = node.type.name;
-    if (name === 'title') items.push({ label: 'Title', num: '', depth: 0, pos, active: false });
-    else if (name === 'abstract') items.push({ label: 'Abstract', num: '', depth: 0, pos, active: false });
+    if (name === 'title') items.push({ kind: name, label: 'Title', num: '', depth: 0, pos, active: false });
+    else if (name === 'abstract') items.push({ kind: name, label: 'Abstract', num: '', depth: 0, pos, active: false });
     else if (name === 'heading') {
       const data = nodeData(node);
       const label = data?.kind === 'heading' ? plainText(data.content) : '';
-      items.push({ label: label || 'Heading', num: numbers.heading.get(id) ?? '', depth: node.attrs.level - 1, pos, active: false });
+      items.push({ kind: name, label: label || 'Heading', num: numbers.heading.get(id) ?? '', depth: node.attrs.level - 1, pos, active: false });
     } else if (name === 'equation' && node.attrs.numbered) {
       const nums = (numbers.equation.get(id) ?? []).filter(Boolean);
-      if (nums.length) items.push({ label: `Equation (${nums.join(', ')})`, num: '', depth: 1, pos, active: false });
+      if (nums.length) items.push({ kind: name, label: `Equation (${nums.join(', ')})`, num: '', depth: 1, pos, active: false });
     } else if (name === 'circuit') {
-      items.push({ label: `Figure ${numbers.figure.get(id) ?? ''}, circuit`, num: '', depth: 1, pos, active: false });
+      items.push({ kind: name, label: `Figure ${numbers.figure.get(id) ?? ''}, circuit`, num: '', depth: 1, pos, active: false });
     } else return;
     if (here !== null && pos <= here) activeAt = items.length - 1;
   });
@@ -68,6 +69,7 @@ export function Outline({ editor }: { editor: Editor }) {
               type="button"
               tabIndex={0}
               className={it.active ? 'active' : undefined}
+              data-kind={it.kind}
               style={{ paddingLeft: 12 + it.depth * 14 }}
               aria-current={it.active ? 'location' : undefined}
               onClick={() => go(it.pos)}

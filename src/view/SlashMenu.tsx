@@ -98,6 +98,7 @@ export function SlashMenu({ editor, sheet }: { editor: Editor; sheet: HTMLElemen
           role="option"
           aria-selected={i === index}
           className={i === index ? 'pop-item on' : 'pop-item'}
+          data-kind={it.kind}
           onMouseDown={(e) => e.preventDefault()}
           onMouseEnter={() => setPicked(i)}
           onClick={() => choose(it.kind)}

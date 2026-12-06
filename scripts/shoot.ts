@@ -9,6 +9,7 @@
 //   node scripts/shoot.ts v0.2-step-3 editor           v0.2 step 3's: the circuit editor
 //   node scripts/shoot.ts notices notices              the notices at the bottom of the window
 //   node scripts/shoot.ts reach reach                  Home, Save and Inline math: every main feature in reach
+//   node scripts/shoot.ts colour colour                the colours he picked: the blue band and the kinds' colours
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -24,7 +25,7 @@ import type { DevHooks } from '../src/App.tsx';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices' or 'reach': one set of pictures alone
+const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach' or 'colour': one set of pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -834,9 +835,74 @@ const reach: CompileShot[] = [
   },
 ];
 
+// Colour, as he picked it (looks A and B of screens/colour-1/): the blue band
+// and the kinds' colours, in five places.
+// Selects the first block of a kind, as a click on its edge would.
+async function selectFirst(page: Page, type: string) {
+  await page.evaluate((t) => {
+    const ed = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor;
+    let pos = -1;
+    ed.state.doc.descendants((node, p) => {
+      if (pos < 0 && node.type.name === t) pos = p;
+      return pos < 0;
+    });
+    ed.chain().focus().setNodeSelection(pos).scrollIntoView().run();
+  }, type);
+  await page.waitForTimeout(300);
+}
+const colour: CompileShot[] = [
+  {
+    png: 'page.png',
+    about: 'Page, on the sample: the title bar in the icon’s blue, white on it. The first equation selected: its outline and its name in violet, as its dot in the outline.',
+    run: async (page: Page) => {
+      await openSample(page);
+      await selectFirst(page, 'equation');
+      await page.waitForTimeout(400);
+    },
+  },
+  {
+    png: 'editor.png',
+    about: 'The circuit editor open on the sample’s figure: Circuit in its bar in the circuits’ blue.',
+    run: async (page: Page) => {
+      await openSample(page);
+      await editFigure(page);
+      await pictureSaid(page);
+    },
+  },
+  {
+    png: 'panes.png',
+    about: 'Three panes: the insert list and the / menu with each kind’s colour (equation violet, list teal, raw LaTeX amber, circuit blue); text and headings stay ink.',
+    run: async (page: Page) => {
+      await openSample(page);
+      await toPanes(page);
+      await pdfDrawn(page).catch(() => {});
+      await cursorAt(page, 'queries.');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('/');
+      await page.waitForTimeout(500);
+    },
+  },
+  {
+    png: 'home.png',
+    about: 'The home screen: the band with the wordmark in white.',
+    run: async (page: Page) => {
+      await tilesDrawn(page);
+    },
+  },
+  {
+    png: 'error-list.png',
+    about: 'A file with errors: the error count on the band is a pale red tag; pressed, the error list opens as a white card. A raw LaTeX block with an error keeps its red outline.',
+    run: async (page: Page) => {
+      await showFile(page, 'errors.tex');
+      await page.locator('.titlebar .compile-state').click();
+      await page.waitForTimeout(150);
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();
@@ -902,6 +968,7 @@ const real = [
   { png: 'real-reloaded-note.png', about: 'The real app: the file put back and changed from outside. The problem leaves by itself, the file is reloaded ("any two"), and a note says so.' },
   { png: 'real-editor.png', about: 'The real app (Tauri, macOS), driven by script once VS Code had Accessibility permission: the Bell pair opened with a double click on its picture, → → → H X typed, then CNOT dragged from the list onto the bottom wire (its control there, its target above). The figure above was compiled again by the installed TeX.' },
   { png: 'real-new.png', about: 'The real app: Circuit in the toolbar opens the editor on the new figure, the keys in its grid; H, C and M typed make the usual Bell pair.' },
+  { png: 'real-colour.png', about: 'The real app (Tauri, macOS): the title bar in the icon’s blue around the window’s own buttons, and the outline’s dots for equations (violet) and the figure (blue).' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)
