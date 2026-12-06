@@ -1,0 +1,101 @@
+// Drives the real QuTeX app through System Events (Accessibility), for
+// trying a build in the real window (HANDOFF.md, "What helps"). Needs
+// Accessibility permission for the app running it (VS Code has it).
+// osascript -l JavaScript scripts/drive-app.js <pid> <action> [arg]
+//   front                 bring the app forward
+//   keys <text>           type text as real keystrokes
+//   key <code> [mods]     one key code, mods like "command,shift"
+//   clickat <x,y>         click at a point on the screen
+//   click <name>          click the first element whose description or name is <name>
+//   find <name>           say whether such an element exists, and its role
+//   pos <name>            the element's position and size on the screen
+//   names <role>          list descriptions of elements with that role (AXButton, AXCheckBox, AXMenuItem)
+//   windows               list the app's on-screen windows: number, title, bounds
+/* global Application, ObjC, $, delay */
+/* eslint-disable no-empty -- an element without a description or name throws; it is skipped */
+ObjC.import('CoreGraphics');
+
+// osascript calls run with the arguments.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+function run(argv) {
+  const [pidText, action, arg, mods] = argv;
+  const pid = Number(pidText);
+  const se = Application('System Events');
+  const p = se.processes.whose({ unixId: pid })[0];
+  const label = (e) => {
+    let d = '';
+    let n = '';
+    try { d = e.description(); } catch {}
+    try { n = e.name(); } catch {}
+    if (!n) try { n = String(e.value()); } catch {}
+    return [d, n];
+  };
+  const all = () => {
+    const out = [];
+    for (const w of p.windows()) for (const e of w.entireContents()) out.push(e);
+    return out;
+  };
+  if (action === 'clickat') {
+    const [x, y] = arg.split(',').map(Number);
+    p.frontmost = true;
+    const pt = $.CGPointMake(x, y);
+    for (const type of [$.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
+      $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, type, pt, $.kCGMouseButtonLeft));
+      delay(0.05);
+    }
+    return 'ok';
+  }
+  if (action === 'front') {
+    p.frontmost = true;
+    return 'ok';
+  }
+  if (action === 'keys') {
+    se.keystroke(arg);
+    return 'ok';
+  }
+  if (action === 'key') {
+    const using = (mods || '').split(',').filter(Boolean).map((m) => `${m} down`);
+    se.keyCode(Number(arg), using.length ? { using } : {});
+    return 'ok';
+  }
+  if (action === 'click' || action === 'find') {
+    for (const e of all()) {
+      const [d, n] = label(e);
+      if (d === arg || n === arg) {
+        if (action === 'click') e.click();
+        let role = '';
+        try { role = e.role(); } catch {}
+        return `${action === 'click' ? 'clicked' : 'found'} ${role}`;
+      }
+    }
+    return 'not found';
+  }
+  if (action === 'pos') {
+    for (const e of all()) {
+      const [d, n] = label(e);
+      if (d === arg || n === arg) {
+        const [x, y] = e.position();
+        const [w, h] = e.size();
+        return `${x},${y} ${w}x${h}`;
+      }
+    }
+    return 'not found';
+  }
+  if (action === 'names') {
+    const out = [];
+    for (const e of all()) {
+      let role = '';
+      try { role = e.role(); } catch {}
+      if (role === arg) out.push(label(e).filter(Boolean).join(' / '));
+    }
+    return out.join('\n');
+  }
+  if (action === 'windows') {
+    const list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)));
+    return list
+      .filter((w) => w.kCGWindowOwnerPID === pid && w.kCGWindowLayer === 0)
+      .map((w) => `${w.kCGWindowNumber} ${w.kCGWindowName || ''} ${JSON.stringify(w.kCGWindowBounds)}`)
+      .join('\n');
+  }
+  return 'unknown action';
+}

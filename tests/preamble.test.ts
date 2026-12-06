@@ -200,4 +200,14 @@ describe('lines added for blocks', () => {
     expect(nodeNeeds(s.nodes.list.create({ style: 'lettered' }, [item]))).toEqual(['enumitem']);
     expect(nodeNeeds(s.nodes.list.create({ style: 'bullet' }, [item]))).toEqual([]);
   });
+
+  it("counts amsmath's matrices and commands in inline math", () => {
+    const inline = (latex: string) => nodeNeeds(schema.nodes.paragraph.create(null, [schema.nodes.math.create({ latex })])).sort();
+    expect(inline('H = \\frac{1}{\\sqrt{2}}\\begin{pmatrix} 1 & 1 \\\\ 1 & -1 \\end{pmatrix}')).toEqual(['amsmath']);
+    expect(inline('\\ket{0} = \\begin{pmatrix} 1 \\\\ 0 \\end{pmatrix}')).toEqual(['amsmath', 'braket']);
+    expect(inline('f(x) = \\begin{cases} 1 \\end{cases}')).toEqual(['amsmath']);
+    expect(inline('x \\text{ if } y')).toEqual(['amsmath']);
+    expect(inline('\\binom{n}{k}')).toEqual(['amsmath']);
+    expect(inline('\\textstyle x + \\frac{1}{2}')).toEqual([]);
+  });
 });

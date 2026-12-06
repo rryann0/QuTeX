@@ -2,8 +2,9 @@
 //! (`~/Library/Application Support/<app id>/`): whether autosave is on (File >
 //! Autosave, decision of 2026-12-05), the layout each document was last
 //! switched to with the toggle (Page or Three panes; docs/SPEC.md, "The main
-//! window"), Settings' "Layout for documents", and the documents opened last,
-//! for the home screen's Recent (step 5). Never in the `.tex`.
+//! window"), Settings' "Layout for documents", the documents opened last, for
+//! the home screen's Recent (step 5), and whether the |ψ⟩ menu puts in a
+//! state's or gate's symbol alone (v0.2 step 4). Never in the `.tex`.
 
 use crate::files;
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,10 @@ pub struct Settings {
     /// The documents opened last, newest first.
     #[serde(default)]
     pub recent: Vec<Recent>,
+    /// Settings' "Put in the symbol alone": the |ψ⟩ menu puts in |+⟩ or a
+    /// gate's matrix instead of the definition.
+    #[serde(default)]
+    pub ket_symbols: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
@@ -51,7 +56,7 @@ fn by_document() -> String {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new() }
+        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false }
     }
 }
 
@@ -119,6 +124,10 @@ mod tests {
         fs::write(dir.join(FILE), "{\"autosave\": false}").unwrap();
         assert_eq!(load(&dir), Settings { autosave: false, ..Settings::default() });
         assert_eq!(load(&dir).layout_mode, "document");
+        assert!(!load(&dir).ket_symbols);
+        change(&dir, |s| s.ket_symbols = true).unwrap();
+        assert!(load(&dir).ket_symbols);
+        assert!(!load(&dir).autosave);
     }
 
     #[test]

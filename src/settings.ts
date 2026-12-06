@@ -1,8 +1,10 @@
-// The Settings window's two settings (built in step 5). "Layout for
-// documents" (docs/SPEC.md, "The main window"): by document (each opens as it
-// was last switched to, or else as a Page), always Page, or always Three
-// panes. The toggle still switches a document that is open, and the document
-// still remembers it. Autosave (docs/SPEC.md, "Files"), also in the File menu.
+// The Settings window's settings (built in step 5). "Layout for documents"
+// (docs/SPEC.md, "The main window"): by document (each opens as it was last
+// switched to, or else as a Page), always Page, or always Three panes. The
+// toggle still switches a document that is open, and the document still
+// remembers it. Autosave (docs/SPEC.md, "Files"), also in the File menu. And
+// since v0.2 step 4, "Put in the symbol alone" for the |ψ⟩ menu's states and
+// gates (docs/SPEC.md, "Notation helpers"), which the menu reads as it opens.
 //
 // The app keeps both in its settings file (src-tauri/src/settings.rs); in a
 // plain browser, for the checks in scripts/, the page keeps them in
@@ -63,9 +65,20 @@ export function onAutosaveChange(then: (on: boolean) => void): () => void {
   return () => removeEventListener('storage', changed);
 }
 
+const KET_SYMBOLS_KEY = 'qutex-ket-symbols';
+
+export async function ketSymbolsSetting(): Promise<boolean> {
+  return isTauri() ? invoke<boolean>('ket_symbols_setting').catch(() => false) : localStorage.getItem(KET_SYMBOLS_KEY) === 'on';
+}
+
+export async function setKetSymbolsSetting(on: boolean): Promise<void> {
+  if (isTauri()) await invoke('set_ket_symbols_setting', { on });
+  else localStorage.setItem(KET_SYMBOLS_KEY, on ? 'on' : 'off');
+}
+
 // Opens the Settings window, or brings it forward, as QuTeX > Settings…
 // does. In a plain browser, a page of its own.
 export function openSettings(): void {
   if (isTauri()) void invoke('open_settings').catch(() => {});
-  else window.open('/?window=settings', 'qutex-settings', 'width=460,height=350');
+  else window.open('/?window=settings', 'qutex-settings', 'width=460,height=460');
 }

@@ -232,6 +232,23 @@ try {
   console.log(`error list: first item focused ${first}, Tab to the next ${second}, Esc back to the button ${back}`);
   if (!first || !second || !back) failures++;
 
+  // The toolbar's |ψ⟩ menu: Return on its button opens it with the keyboard
+  // on Ket; the arrow keys move through it; Esc closes it and gives the focus
+  // back to the button.
+  await page.getByRole('button', { name: 'Kets, states and gates' }).focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.ket-menu');
+  const name = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
+  const onKet = (await name()).startsWith('Ket:');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  const moved = (await name()) === 'Ket 1';
+  await page.keyboard.press('Escape');
+  const ketBack = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Kets, states and gates' && !document.querySelector('.ket-menu'));
+  console.log(`|ψ⟩ menu: opens on Ket ${onKet}, arrows to Ket 1 ${moved}, Esc back to the button ${ketBack}`);
+  if (!onKet || !moved || !ketBack) failures++;
+
   // A problem notice at the bottom (it stays until closed): its × takes the
   // keyboard.
   await page.evaluate(() =>

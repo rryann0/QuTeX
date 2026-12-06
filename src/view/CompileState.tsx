@@ -112,10 +112,10 @@ export function CompileState({ editor, status, onNoTex, onFailure }: { editor: E
           className="compile-state bad"
           aria-haspopup={state.kind === 'errors' ? 'dialog' : undefined}
           aria-expanded={state.kind === 'errors' ? open : undefined}
-          title={state.kind === 'errors' ? 'Show the errors' : undefined}
+          title={state.kind === 'errors' ? `${state.text}: show them` : state.text}
           onClick={click}
         >
-          {icon} {state.text}
+          {icon} <span className="lbl">{state.text}</span>
         </button>
         {open && (
           <ErrorList
@@ -131,8 +131,8 @@ export function CompileState({ editor, status, onNoTex, onFailure }: { editor: E
     );
   }
   return (
-    <div className={`compile-state ${state.kind}`} role="status">
-      {icon} {state.text}
+    <div className={`compile-state ${state.kind}`} role="status" title={state.text}>
+      {icon} <span className="lbl">{state.text}</span>
     </div>
   );
 }

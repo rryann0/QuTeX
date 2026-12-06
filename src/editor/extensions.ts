@@ -28,17 +28,18 @@ import { CircuitView } from './views/CircuitView.tsx';
 import { leaveCaption, selectFigure } from './circuits.ts';
 
 // A block view's outer element carries what the CSS and the outline need:
-// the block's id, how it joins the block above, and its kind.
-function blockView(component: ComponentType<ReactNodeViewProps>, className: string, circuit = false) {
+// the block's id, how it joins the block above, and its kind. Tiptap's React
+// views don't draw again when only their decorations change, and a
+// circuit's toolbar (shown when it is selected) and an equation's and a
+// figure's numbers are decorations: those two are drawn again then too, or
+// an equation put in above another left both numbered (1).
+function blockView(component: ComponentType<ReactNodeViewProps>, className: string, kind: 'circuit' | 'equation' | null = null) {
+  const redraw = { update: ({ updateProps }: { updateProps: () => void }) => (updateProps(), true) };
   return ReactNodeViewRenderer(component, {
     className: `block ${className}`,
-    ...(circuit && {
-      // The caption follows "Figure n:" on its line.
-      contentDOMElementTag: 'span',
-      // Drawn again when only its decorations change, too: being selected
-      // shows its toolbar in Page.
-      update: ({ updateProps }: { updateProps: () => void }) => (updateProps(), true),
-    }),
+    // The caption follows "Figure n:" on its line.
+    ...(kind === 'circuit' && { contentDOMElementTag: 'span' }),
+    ...(kind !== null && redraw),
     attrs: ({ node }) => ({
       'data-id': String(node.attrs.id ?? ''),
       'data-before': String(node.attrs.before),
@@ -48,10 +49,10 @@ function blockView(component: ComponentType<ReactNodeViewProps>, className: stri
 }
 
 const VIEWS: Record<string, () => ReturnType<typeof ReactNodeViewRenderer>> = {
-  equation: () => blockView(EquationView, 'b-eqblock'),
+  equation: () => blockView(EquationView, 'b-eqblock', 'equation'),
   raw: () => blockView(RawView, 'b-raw'),
   title: () => blockView(TitleView, 'b-title'),
-  circuit: () => blockView(CircuitView, 'b-circuit', true),
+  circuit: () => blockView(CircuitView, 'b-circuit', 'circuit'),
   math: () => ReactNodeViewRenderer(MathView, { as: 'span', className: 'math' }),
 };
 

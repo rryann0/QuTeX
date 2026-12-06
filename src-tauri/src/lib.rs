@@ -89,6 +89,18 @@ fn set_layout_setting<R: Runtime>(app: AppHandle<R>, mode: String) -> Result<(),
     settings::change(&settings_dir(&app)?, |s| s.layout_mode = mode)
 }
 
+/// Settings' "Put in the symbol alone", for the |ψ⟩ menu (v0.2 step 4). The
+/// menu reads it each time it opens.
+#[tauri::command]
+fn ket_symbols_setting<R: Runtime>(app: AppHandle<R>) -> bool {
+    settings_dir(&app).map(|d| settings::load(&d).ket_symbols).unwrap_or(false)
+}
+
+#[tauri::command]
+fn set_ket_symbols_setting<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<(), String> {
+    settings::change(&settings_dir(&app)?, |s| s.ket_symbols = on)
+}
+
 /// A document in the home screen's Recent: its folder (with `~` for the home
 /// folder) and when it was last changed.
 #[derive(serde::Serialize)]
@@ -271,7 +283,7 @@ fn open_settings_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     }
     WebviewWindowBuilder::new(app, SETTINGS_WINDOW, WebviewUrl::App("index.html".into()))
         .title("Settings")
-        .inner_size(460.0, 350.0)
+        .inner_size(460.0, 460.0)
         .resizable(false)
         .minimizable(false)
         .maximizable(false)
@@ -462,6 +474,8 @@ pub fn run() {
             open_settings,
             layout_setting,
             set_layout_setting,
+            ket_symbols_setting,
+            set_ket_symbols_setting,
             recent_files,
             remember_recent,
             layout_for,

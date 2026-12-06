@@ -75,9 +75,9 @@ export function setStyle(editor: Editor, style: Style) {
 export type InsertKind = 'paragraph' | 'equation' | 'list' | 'raw' | 'circuit' | 1 | 2 | 3;
 
 // Inserts a new block after the block holding the cursor, or in place of an
-// empty paragraph, and puts the cursor in it. An equation opens for typing; a
-// circuit takes the cursor in its caption.
-export function insertBlock(editor: Editor, kind: InsertKind) {
+// empty paragraph, and puts the cursor in it. An equation opens for typing
+// (holding `latex`, from the |ψ⟩ menu); a circuit opens the circuit editor.
+export function insertBlock(editor: Editor, kind: InsertKind, latex = '') {
   if (kind === 'circuit') return insertCircuit(editor.view);
   const { state, view } = editor;
   const { schema } = state;
@@ -100,6 +100,7 @@ export function insertBlock(editor: Editor, kind: InsertKind) {
       id,
       before: above?.type.name === 'paragraph' ? 'join' : 'paragraph',
       numbered: numberedLike(state.doc, from, 'equation'),
+      latex,
     });
   } else if (kind === 'raw') node = schema.nodes.raw.create({ id });
   else if (kind === 'paragraph') node = schema.nodes.paragraph.create({ id });

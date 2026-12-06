@@ -579,7 +579,7 @@ export function Window(props: {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => void session.save('user')}
           >
-            <Save size={15} aria-hidden /> {status.path === null ? 'Save…' : 'Save'}
+            <Save size={15} aria-hidden /> <span className="lbl">{status.path === null ? 'Save…' : 'Save'}</span>
           </button>
         )}
         <CompileBar

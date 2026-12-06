@@ -8,11 +8,13 @@ import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from '@tip
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorView } from '@tiptap/pm/view';
+import { closeHistory } from '@tiptap/pm/history';
 import { newId } from '../latex/model.ts';
 import type { Block } from '../latex/model.ts';
 import { numbering } from '../latex/numbering.ts';
 import type { Numbers } from '../latex/numbering.ts';
 import { enterCaption, pasteQasm } from './circuits.ts';
+import { braketInText, typedInText } from './notation.ts';
 
 // ---- Shared between the plugins and the block views ---------------------------
 
@@ -26,6 +28,9 @@ export interface QutexStorage {
   handles: WeakMap<Element, ViewHandle>; // by the view's DOM element
   openOnMount: Set<string>; // ids of new blocks whose editor opens at once
   openInlineAt: number | null; // position of a new inline math node
+  // LaTeX the next math field to open puts in at its caret: the |ψ⟩ menu's
+  // empty ket or bra.
+  openSlot: string | null;
   slashKeys: ((e: KeyboardEvent) => boolean) | null; // the / menu, when open
   // Opens the Document panel at a field (the window sets it): Enter on the
   // selected title block, or a double click on it.
@@ -221,18 +226,51 @@ const currentPlugin = new Plugin<Current>({
 const BLOCK_ATOMS = new Set(['title', 'equation', 'raw', 'circuit']);
 const OPENS_QUOTE = /[\s([{\u00a0\u201c\u2018\u2014\u2013/]/; // space, brackets, opening quotes, dashes
 
+// Inline math holding `latex`, for putting in at `from`: it takes the text's
+// bold or italic there, not a run-in title.
+export function inlineMath(state: EditorState, from: number, latex: string): PMNode {
+  const marks = state.storedMarks ?? state.doc.resolve(from).marks();
+  return state.schema.nodes.math.create({ latex, delim: 'dollar' }, null, marks.filter((m) => m.type.name !== 'runIn'));
+}
+
 // Empty inline math in place of from–to, opened at once: `$` typed, or the
 // toolbar's Inline math button.
 export function startInlineMath(view: EditorView, storage: QutexStorage, from: number, to: number) {
   const { state } = view;
-  const marks = state.storedMarks ?? state.doc.resolve(from).marks();
-  const math = state.schema.nodes.math.create({ latex: '', delim: 'dollar' }, null, marks.filter((m) => m.type.name !== 'runIn'));
   storage.openInlineAt = from;
-  view.dispatch(state.tr.replaceWith(from, to, math));
+  view.dispatch(state.tr.replaceWith(from, to, inlineMath(state, from, '')));
 }
 
-// `$` starts inline math; quotes become LaTeX's curly quotes; -- and ---
-// become dashes, as they print in LaTeX.
+// |psi> typed in text becomes the inline math \ket{\psi}, <psi| becomes
+// \bra{\psi}, and <a|b> becomes \braket{a|b} (notation.ts; docs/SPEC.md,
+// "Notation helpers"). The character goes in as typed first and the ket
+// comes as an undo step of its own, so ⌘Z gives back what was typed.
+function typeNotation(view: EditorView, from: number, to: number, text: string): boolean {
+  if ((text !== '>' && text !== '|') || from !== to) return false;
+  const { state } = view;
+  const start = state.doc.resolve(from).start();
+  // Inline math and other inline nodes count as one U+FFFC, as they take one place.
+  const before = state.doc.textBetween(start, from, undefined, '\ufffc');
+  let made: { at: number; latex: string } | null = null;
+  const hit = typedInText(before, text);
+  if (hit) made = { at: start + hit.start, latex: hit.latex };
+  else if (text === '>') {
+    // <a| is already \bra{a}: the bra, then a name, then >.
+    const m = /\ufffc([^\ufffc]*)$/.exec(before);
+    const node = m ? state.doc.nodeAt(start + m.index) : null;
+    const latex = node?.type.name === 'math' ? braketInText(node.attrs.latex as string, m![1]) : null;
+    if (latex) made = { at: start + m!.index, latex };
+  }
+  if (!made) return false;
+  view.dispatch(state.tr.insertText(text, from, to));
+  const typed = view.state;
+  view.dispatch(closeHistory(typed.tr.replaceWith(made.at, from + text.length, inlineMath(typed, made.at, made.latex))));
+  return true;
+}
+
+// `$` starts inline math; |psi> and <psi| become a ket and a bra; quotes
+// become LaTeX's curly quotes; -- and --- become dashes, as they print in
+// LaTeX.
 function textInputPlugin(storage: () => QutexStorage) {
   return new Plugin({
     key: new PluginKey('textInput'),
@@ -249,6 +287,7 @@ function textInputPlugin(storage: () => QutexStorage) {
           startInlineMath(view, storage(), from, to);
           return true;
         }
+        if (typeNotation(view, from, to, text)) return true;
         let out: string | null = null;
         let start = from;
         if (text === '"') out = before === '' || OPENS_QUOTE.test(before) ? '“' : '”';
@@ -314,6 +353,35 @@ function keysPlugin(storage: () => QutexStorage) {
   });
 }
 
+// ---- Opening math with the pointer -----------------------------------------------
+
+// An equation or inline math opens on the press of a click, before the
+// document's selection moves. Moving it can move the page: an equation that
+// joins the paragraph above stands apart from it while either is selected
+// (styles.css), so a block lower down moved by the time the button came up,
+// and the click that opens it landed beside it.
+function openOnPress(storage: () => QutexStorage) {
+  return new Plugin({
+    key: new PluginKey('openOnPress'),
+    props: {
+      handleDOMEvents: {
+        mousedown(view, event) {
+          if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
+          const target = event.target as HTMLElement | null;
+          if (!target || target.closest('.editing, .block-toolbar')) return false;
+          const math = target.closest<HTMLElement>('.b-eq-view, .m-inline');
+          const dom = math?.closest<HTMLElement>('.react-renderer');
+          const handle = dom && view.dom.contains(dom) ? storage().handles.get(dom) : undefined;
+          if (!handle) return false;
+          event.preventDefault();
+          handle.enter('end');
+          return true;
+        },
+      },
+    },
+  });
+}
+
 // ---- Pasting ------------------------------------------------------------------
 
 // OpenQASM pasted into the document becomes circuit blocks (circuits.ts).
@@ -331,10 +399,10 @@ function pastePlugin(storage: () => QutexStorage) {
 
 export const QutexPlugins = Extension.create<object, QutexStorage>({
   name: 'qutex',
-  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, slashKeys: null, openDocument: null, note: null }),
+  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, openSlot: null, slashKeys: null, openDocument: null, note: null }),
   addProseMirrorPlugins() {
     const storage = () => this.storage;
-    return [uniqueIds, numbersPlugin, currentPlugin, textInputPlugin(storage), keysPlugin(storage), pastePlugin(storage)];
+    return [uniqueIds, numbersPlugin, currentPlugin, textInputPlugin(storage), keysPlugin(storage), openOnPress(storage), pastePlugin(storage)];
   },
 });
 

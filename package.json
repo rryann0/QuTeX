@@ -17,6 +17,7 @@
     "test:home": "node scripts/home-check.ts",
     "test:circuit": "node scripts/circuit-check.ts",
     "test:circuit-editor": "node scripts/circuit-editor-check.ts",
+    "test:notation": "node scripts/notation-check.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "roundtrip": "node scripts/roundtrip.ts",

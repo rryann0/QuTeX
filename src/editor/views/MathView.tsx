@@ -8,7 +8,8 @@ import { NodeViewWrapper } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import type { MoveOutEvent } from 'mathlive';
 import { mathHtml } from '../katex.ts';
-import { createMathField, fieldLatex, mathFieldTakes, whenMounted } from '../mathfield.ts';
+import { createMathField, fieldLatex, insertInField, mathFieldTakes, typeNotation, whenMounted } from '../mathfield.ts';
+import { isEmptyMath } from '../notation.ts';
 import { opened, storageOf } from '../plugins.ts';
 import { cursorBeside, removeNode } from './blockView.ts';
 
@@ -33,7 +34,7 @@ export function MathView({ node, editor, getPos, selected }: ReactNodeViewProps)
     const pos = getPos();
     const cur = pos === undefined ? null : pm.state.doc.nodeAt(pos);
     if (!cur) return;
-    if ((cur.attrs.latex as string).trim() === '') return removeNode(pm, pos);
+    if (isEmptyMath(cur.attrs.latex as string)) return removeNode(pm, pos);
     if (where !== 'none') cursorBeside(pm, pos, where);
   };
   // A `$` typed into empty math: a dollar sign in the text instead.
@@ -70,6 +71,7 @@ export function MathView({ node, editor, getPos, selected }: ReactNodeViewProps)
         field = input;
       }
       const value = () => (input ? input.value : fieldLatex(mf));
+      if (!input) mf.addEventListener('input', (e) => typeNotation(mf, e));
       field.addEventListener('input', () => {
         if (input) input.size = Math.max(4, input.value.length + 1);
         onText(value());
@@ -103,6 +105,9 @@ export function MathView({ node, editor, getPos, selected }: ReactNodeViewProps)
       });
       field.focus();
       if (!input) mf.position = mf.lastOffset;
+      // An empty ket from the |ψ⟩ menu, with the caret in it.
+      if (!input && storage.openSlot) insertInField(mf, storage.openSlot, true);
+      storage.openSlot = null;
     });
     return () => {
       cancel();

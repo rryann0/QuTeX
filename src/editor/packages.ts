@@ -11,14 +11,18 @@ import type { Package } from '../latex/preamble.ts';
 import { CIRCUIT_PACKAGES } from '../latex/circuit.ts';
 
 const KET = /\\(ket|bra|braket|Ket|Bra|Braket)(?![A-Za-z])/;
+// amsmath's in inline math: its matrices and cases (the |ψ⟩ menu puts a
+// gate's pmatrix at the caret), and the commands MathLive writes.
+const AMS = /\\begin\{(pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|matrix|smallmatrix|cases|aligned|gathered)\}|\\(text|dfrac|tfrac|binom|operatorname)(?![A-Za-z])/;
 
-// What a top-level block needs: amsmath for an equation (equation*, align)
-// and \eqref, braket for \ket and \bra in math, enumitem for a lettered list,
-// TikZ, quantikz2 and adjustbox for a circuit.
+// What a top-level block needs: amsmath for an equation (equation*, align),
+// \eqref and amsmath's own in inline math, braket for \ket and \bra in math,
+// enumitem for a lettered list, TikZ, quantikz2 and adjustbox for a circuit.
 export function nodeNeeds(node: PMNode): Package[] {
   const needs = new Set<Package>();
   const math = (latex: unknown) => {
     if (typeof latex === 'string' && KET.test(latex)) needs.add('braket');
+    if (typeof latex === 'string' && AMS.test(latex)) needs.add('amsmath');
   };
   const visit = (n: PMNode) => {
     const a = n.attrs;

@@ -1,0 +1,34 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{braket}
+
+\title{Kets, states and gates}
+\author{[Author]}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Typed}
+The state $\ket{\psi}$, the Bell state $\ket{\Phi^+}$, the bra $\bra{\phi}$ and $\braket{a|b}$ are typed as \textbar{}psi\textgreater{}, \textbar{}Phi+\textgreater{}, \textless{}phi\textbar{} and \textless{}a\textbar{}b\textgreater{}.
+
+\section{From the menu}
+Start from
+\begin{equation}
+  \ket{+} = \frac{1}{\sqrt{2}}(\ket{0} + \ket{1})
+\end{equation}
+and the Bell state
+\begin{equation*}
+  \ket{\Phi^+} = \frac{1}{\sqrt{2}}(\ket{00} + \ket{11})
+\end{equation*}
+The Hadamard gate and CNOT are
+\begin{equation}
+  H = \frac{1}{\sqrt{2}}\begin{pmatrix} 1 & 1 \\ 1 & -1 \end{pmatrix}
+\end{equation}
+\begin{equation}
+  \mathrm{CNOT} = \begin{pmatrix} 1 & 0 & 0 & 0 \\ 0 & 1 & 0 & 0 \\ 0 & 0 & 0 & 1 \\ 0 & 0 & 1 & 0 \end{pmatrix}
+\end{equation}
+and $\ket{0} = \begin{pmatrix} 1 \\ 0 \end{pmatrix}$ in a sentence.
+
+\end{document}

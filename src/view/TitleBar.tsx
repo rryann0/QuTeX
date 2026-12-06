@@ -4,8 +4,9 @@
 // style menu, bold and italic, the buttons that insert an equation, a list or
 // a raw LaTeX block, then (step 4) whether the PDF is up to date, Compile,
 // Open PDF or the right pane's button, and the layout toggle. Circuit came
-// with v0.2 step 2; the ket comes in step 4. Home and Inline math came with
-// his rule that a main feature has a button (2026-12-05).
+// with v0.2 step 2, and the |ψ⟩ menu with step 4 (KetMenu.tsx). Home and
+// Inline math came with his rule that a main feature has a button
+// (2026-12-05).
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
@@ -16,6 +17,7 @@ import { currentStyle, inText, insertBlock, insertInlineMath, isItalic, setStyle
 import type { InsertKind, Style } from '../editor/commands.ts';
 import { currentTopPos } from '../editor/plugins.ts';
 import { kindLabel } from '../editor/schema.ts';
+import { KetButton } from './KetMenu.tsx';
 
 // Buttons that act on the document keep the cursor where it is. Every
 // button says tabIndex={0}: WebKit's Tab skips a button without one unless
@@ -76,7 +78,8 @@ function StyleMenu({ editor }: { editor: Editor }) {
   );
 }
 
-// In a narrow window the insert buttons show their icons only (styles.css).
+// In a narrow window the insert buttons show their icons only (styles.css);
+// with less room still, so do the buttons on the right (useTight).
 function InsertButton({ editor, kind, icon, label, keys }: { editor: Editor; kind: InsertKind; icon: ReactNode; label: string; keys?: string }) {
   return (
     <button
@@ -100,10 +103,10 @@ export function LayoutToggle({ layout, onLayout }: { layout: LayoutName; onLayou
   return (
     <div className="seg" role="radiogroup" aria-label="Layout">
       <button type="button" tabIndex={0} role="radio" aria-checked={layout === 'page'} title="Page" onClick={() => onLayout('page')}>
-        <FileText size={15} aria-hidden /> Page
+        <FileText size={15} aria-hidden /> <span className="lbl">Page</span>
       </button>
       <button type="button" tabIndex={0} role="radio" aria-checked={layout === 'panes'} title="Three panes" onClick={() => onLayout('panes')}>
-        <Columns3 size={15} aria-hidden /> Panes
+        <Columns3 size={15} aria-hidden /> <span className="lbl">Panes</span>
       </button>
     </div>
   );
@@ -124,11 +127,11 @@ export function CompileBar(props: {
     <>
       {props.state}
       <button type="button" tabIndex={0} className="text-btn" title="Compile now (⌘↩)" onMouseDown={keepFocus} onClick={props.onCompile}>
-        <Play size={15} aria-hidden /> Compile
+        <Play size={15} aria-hidden /> <span className="lbl">Compile</span>
       </button>
       {props.layout === 'page' ? (
         <button type="button" tabIndex={0} className="text-btn" title="Open the PDF in its own window" onClick={props.onOpenPdf}>
-          <ExternalLink size={15} aria-hidden /> Open PDF
+          <ExternalLink size={15} aria-hidden /> <span className="lbl">Open PDF</span>
         </button>
       ) : (
         <IconButton label={props.rightPane ? 'Hide right pane' : 'Show right pane'} pressed={props.rightPane} onClick={props.onRightPane}>
@@ -140,31 +143,52 @@ export function CompileBar(props: {
   );
 }
 
-// When the toolbar doesn't fit (a long file name, Save and the PDF's state
-// at once), the insert buttons show their icons only, as in a narrow window;
-// their labels come back once there is room for them.
-function useTight(header: RefObject<HTMLElement | null>): boolean {
-  const [tight, setTight] = useState(false);
-  const wide = useRef(0); // the toolbar's content with the labels, when it overflowed
-  const labels = useRef(0); // the room the labels took, measured once they were hidden
+// When the toolbar doesn't fit, it makes room in two steps, and takes each
+// back once there is room for it again: first the insert buttons show their
+// icons only, as in a narrow window (a long file name, Save and the PDF's
+// state at once); then the buttons on the right do too, keeping their
+// tooltips, and the file name is cut short. The real window opens 1280 wide,
+// where the sample, with Save…, needs the second step. Returns 0, 1 or 2.
+function useTight(header: RefObject<HTMLElement | null>): number {
+  const [level, setLevel] = useState(0);
+  const short = useRef<number[]>([]); // the room at each level when it ran short (negative)
+  const gave = useRef<number[]>([]); // the room each level made, measured once in it
   useLayoutEffect(() => {
     const el = header.current;
     if (!el) return;
+    const spacer = el.querySelector<HTMLElement>(':scope > .spacer');
+    const name = el.querySelector<HTMLElement>('.docname-text');
+    // The room left at the right end: the spacer's width, or less than
+    // nothing when the last button runs past the toolbar's padding.
+    const room = () => {
+      const last = el.lastElementChild as HTMLElement | null;
+      if (!spacer || !last) return 0;
+      const end = el.getBoundingClientRect().left + el.clientWidth - parseFloat(getComputedStyle(el).paddingRight);
+      return spacer.offsetWidth + Math.min(0, end - last.getBoundingClientRect().right);
+    };
     const measure = () => {
-      const spacer = el.querySelector<HTMLElement>(':scope > .spacer');
       if (!spacer) return;
-      const content = el.scrollWidth - spacer.offsetWidth;
-      if (!tight) {
-        if (el.scrollWidth > el.clientWidth + 1) {
-          wide.current = content;
-          setTight(true);
+      // In the second step the file name is cut by as much as the toolbar
+      // runs short, to no less than 40px, and grows back as room comes.
+      if (name && level < 2) name.style.maxWidth = '';
+      else if (name)
+        for (let i = 0; i < 3; i++) {
+          const want = Math.min(name.scrollWidth, Math.max(40, name.clientWidth + room()));
+          if (Math.abs(want - name.clientWidth) <= 0.5) break;
+          name.style.maxWidth = `${want}px`;
         }
+      // The room there would be with the file name uncut.
+      const free = room() - (name ? name.scrollWidth - name.clientWidth : 0);
+      if (room() < -1 && level < 2) {
+        short.current[level] = free;
+        setLevel(level + 1);
         return;
       }
-      if (labels.current === 0) labels.current = Math.max(1, wide.current - content);
-      if (spacer.offsetWidth > labels.current + 8) {
-        labels.current = 0;
-        setTight(false);
+      if (level === 0) return;
+      if (!gave.current[level]) gave.current[level] = Math.max(1, free - short.current[level - 1]);
+      if (free > gave.current[level] + 8) {
+        gave.current[level] = 0;
+        setLevel(level - 1);
       }
     };
     measure();
@@ -172,7 +196,7 @@ function useTight(header: RefObject<HTMLElement | null>): boolean {
     watch.observe(el);
     return () => watch.disconnect();
   });
-  return tight;
+  return level;
 }
 
 export function TitleBar(props: {
@@ -195,7 +219,7 @@ export function TitleBar(props: {
     selector: ({ editor: e }) => ({ bold: e.isActive('bold'), italic: isItalic(e), text: inText(e.state) }),
   });
   return (
-    <header className={tight ? 'titlebar tight' : 'titlebar'} ref={header} data-tauri-drag-region>
+    <header className={['titlebar', 'titlebar tight', 'titlebar tight tight-2'][tight]} ref={header} data-tauri-drag-region>
       <div className="lights-space" data-tauri-drag-region />
       <IconButton label="Home" keys="⌘N" onClick={props.onHome}>
         <House size={17} aria-hidden />
@@ -214,7 +238,7 @@ export function TitleBar(props: {
         onClick={props.onDocument}
       >
         <FileText size={15} aria-hidden />
-        <span>{props.name}</span>
+        <span className="docname-text">{props.name}</span>
         {props.sample && <span className="tag">Sample</span>}
         <ChevronDown size={14} aria-hidden className="docname-more" />
       </button>
@@ -235,6 +259,7 @@ export function TitleBar(props: {
         <InsertButton editor={editor} kind="list" icon={<List size={15} aria-hidden />} label="List" />
         <InsertButton editor={editor} kind="raw" icon={<Braces size={15} aria-hidden />} label="Raw LaTeX" keys="⇧⌘L" />
         <InsertButton editor={editor} kind="circuit" icon={<Atom size={15} aria-hidden />} label="Circuit" />
+        <KetButton editor={editor} />
       </div>
       <div className="spacer" data-tauri-drag-region />
       {props.children}

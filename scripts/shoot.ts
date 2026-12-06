@@ -10,6 +10,7 @@
 //   node scripts/shoot.ts notices notices              the notices at the bottom of the window
 //   node scripts/shoot.ts reach reach                  Home, Save and Inline math: every main feature in reach
 //   node scripts/shoot.ts colour colour                the colours he picked: the blue band and the kinds' colours
+//   node scripts/shoot.ts v0.2-step-4 notation         v0.2 step 4's: kets typed, the |ψ⟩ menu, its Settings switch
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -25,7 +26,7 @@ import type { DevHooks } from '../src/App.tsx';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach' or 'colour': one set of pictures alone
+const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour' or 'notation': one set of pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -417,9 +418,9 @@ const home: CompileShot[] = [
   {
     png: 'settings.png',
     width: 460,
-    height: 350,
+    height: 460,
     url: '?window=settings',
-    about: 'QuTeX > Settings… (⌘,): its own small window (460×350). Layout for documents: by document (the toggle’s last choice for each file), always Page, or always Three panes. Autosave, the same switch as File > Autosave.',
+    about: 'QuTeX > Settings… (⌘,): its own small window (460×460). Layout for documents: by document (the toggle’s last choice for each file), always Page, or always Three panes. Autosave, the same switch as File > Autosave. The |ψ⟩ menu’s “Put in the symbol alone” (v0.2 step 4).',
     run: async (page) => {
       await page.waitForSelector('.settings-window input:checked');
     },
@@ -900,9 +901,133 @@ const colour: CompileShot[] = [
   },
 ];
 
+// v0.2 step 4: the notation helpers.
+const ketMenu = async (page: Page, point?: string) => {
+  await page.getByRole('button', { name: 'Kets, states and gates' }).click();
+  await page.waitForSelector('.ket-menu');
+  if (point) await page.getByRole('menuitem', { name: point }).hover();
+  await page.waitForTimeout(200);
+};
+const typeIn = async (page: Page, text: string) => {
+  for (const ch of text) {
+    if (ch === '|' && (await page.evaluate(() => document.activeElement?.tagName === 'MATH-FIELD'))) await page.keyboard.press('Shift+Backslash');
+    else await page.keyboard.type(ch);
+  }
+  await page.waitForTimeout(300);
+};
+const notation: CompileShot[] = [
+  {
+    png: 'menu.png',
+    about: 'The toolbar’s |ψ⟩ button opens its menu (opened with the pointer, so the cursor stays in the text). Ket and Bra, each with what to type for it; the eight states; the five gates. Pointing at the Bell state |Φ⁺⟩ shows at the foot what it puts in: its definition.',
+    run: async (page) => {
+      await openSample(page);
+      await cursorAt(page, 'queries.');
+      await ketMenu(page, 'Bell state Phi plus');
+    },
+  },
+  {
+    png: 'menu-cnot.png',
+    about: 'The same menu pointing at CNOT: its matrix with its name. The foot keeps one height, so the menu doesn’t jump while pointing.',
+    run: async (page) => {
+      await openSample(page);
+      await cursorAt(page, 'queries.');
+      await ketMenu(page, 'CNOT gate');
+    },
+  },
+  {
+    png: 'menu-alone.png',
+    about: 'With Settings’ “Put in the symbol alone” ticked: pointing at |+⟩ shows the symbol alone, and the foot says so, with Settings… to change it.',
+    run: async (page) => {
+      await page.evaluate(() => localStorage.setItem('qutex-ket-symbols', 'on'));
+      await openSample(page);
+      await cursorAt(page, 'queries.');
+      await ketMenu(page, 'Plus state');
+      await page.evaluate(() => localStorage.removeItem('qutex-ket-symbols'));
+    },
+  },
+  {
+    png: 'typed.png',
+    about: 'Typed into the Homework template as plain keys: “Show that |Phi+> is entangled, and find <Phi+|Psi->. Start from |0> and |1>.” Each ket, the bra and the braket turned into math as its closing character was typed; ⌘Z right after one gives back what was typed. The template had no braket package, so the app added the line and says so.',
+    run: async (page) => {
+      await showFile(page, 'template-homework.tex');
+      await cursorAt(page, 'Problem 1');
+      await page.keyboard.press('Enter');
+      await typeIn(page, 'Show that |Phi+> is entangled, and find <Phi+|Psi->. Start from |0> and |1>.');
+    },
+  },
+  {
+    png: 'definition.png',
+    about: 'Then |Φ⁺⟩ picked from the menu: its definition goes in as a new equation under the paragraph, open for typing.',
+    run: async (page) => {
+      await showFile(page, 'template-homework.tex');
+      await cursorAt(page, 'Problem 1');
+      await page.keyboard.press('Enter');
+      await typeIn(page, 'Show that |Phi+> is entangled.');
+      await ketMenu(page);
+      await page.getByRole('menuitem', { name: 'Bell state Phi plus' }).click();
+      await page.waitForTimeout(500);
+    },
+  },
+  {
+    png: 'empty-ket.png',
+    about: 'Ket picked from the menu with the cursor in text: an empty ket in inline math, the caret in it for its name. (A typed Greek name becomes the letter once the ket is closed.)',
+    run: async (page) => {
+      await showFile(page, 'template-homework.tex');
+      await cursorAt(page, 'Problem 1');
+      await page.keyboard.press('Enter');
+      await typeIn(page, 'Let ');
+      await ketMenu(page);
+      await page.getByRole('menuitem', { name: /^Ket:/ }).click();
+      await page.waitForTimeout(500);
+    },
+  },
+  {
+    png: 'panes.png',
+    about: 'Three panes, the menu open from the toolbar over the column.',
+    run: async (page) => {
+      await openSample(page);
+      await toPanes(page);
+      await pdfDrawn(page).catch(() => {});
+      await cursorAt(page, 'queries.');
+      await ketMenu(page, 'Hadamard gate');
+    },
+  },
+  {
+    png: 'menu-1280.png',
+    width: 1280,
+    height: 821,
+    about: 'At the real window’s size (1280×821), with the sample (its Sample tag and Save…). The toolbar didn’t fit here even before the |ψ⟩ button: the Page/Panes toggle ran past the window’s edge. Now it makes room in a second step: the buttons on the right show their icons only, each with its tooltip (VoiceOver still reads their words).',
+    run: async (page) => {
+      await openSample(page);
+      await cursorAt(page, 'queries.');
+      await ketMenu(page, 'Bell state Psi minus');
+    },
+  },
+  {
+    png: 'toolbar-1000.png',
+    width: 1000,
+    height: 640,
+    about: 'A 1000-wide window with a long file name: in the second step the name is cut short (…) by as much as the toolbar needs, and grows back as the window widens. Below about 890 wide (990 with the sample) the toggle still runs past the edge; the window can be made as narrow as 720.',
+    run: async (page) => {
+      await showFile(page, 'homework-3-entanglement-and-bell-states.tex', fixture('notation.tex'));
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'settings.png',
+    width: 460,
+    height: 460,
+    url: '?window=settings',
+    about: 'The Settings window, now 460×460: “The |ψ⟩ menu”, with “Put in the symbol alone” (off by default).',
+    run: async (page) => {
+      await page.waitForSelector('.settings-window input:checked');
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();
@@ -969,6 +1094,10 @@ const real = [
   { png: 'real-editor.png', about: 'The real app (Tauri, macOS), driven by script once VS Code had Accessibility permission: the Bell pair opened with a double click on its picture, → → → H X typed, then CNOT dragged from the list onto the bottom wire (its control there, its target above). The figure above was compiled again by the installed TeX.' },
   { png: 'real-new.png', about: 'The real app: Circuit in the toolbar opens the editor on the new figure, the keys in its grid; H, C and M typed make the usual Bell pair.' },
   { png: 'real-colour.png', about: 'The real app (Tauri, macOS): the title bar in the icon’s blue around the window’s own buttons, and the outline’s dots for equations (violet) and the figure (blue).' },
+  { png: 'real-menu.png', about: 'The real app (Tauri, macOS), driven by script with real keys and clicks: “ The state |psi> and <phi| and <a|b>.” typed into the first paragraph, and “+|Phi->” into the equation (one click opened it). The |ψ⟩ menu opened with a click, the caret still in “End here.”; |+⟩ picked next went in as a new equation under it.' },
+  { png: 'real-menu-alone.png', about: 'The real app after “Put in the symbol alone” was ticked in its Settings window: the menu’s foot says so. |Ψ⁻⟩ picked here went into the sentence as $\\ket{\\Psi^-}$.' },
+  { png: 'real-settings.png', about: 'The real Settings window. Asked for 460 high, macOS 27 counted the title bar in it and cut the new setting’s last line off; the page now grows its window to fit.' },
+  { png: 'real-900.png', about: 'The real window made 900 wide: the toolbar’s second step, the buttons on the right as icons and the file name cut short. (The page itself runs past the window’s edge at this width, as before this step.)' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

@@ -13,7 +13,8 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import type { MoveOutEvent } from 'mathlive';
 import { equationShown, mathHtml } from '../katex.ts';
 import { latexLanguage } from '../codemirror.ts';
-import { createMathField, fieldLatex, mathFieldTakes, whenMounted } from '../mathfield.ts';
+import { createMathField, fieldLatex, insertInField, mathFieldTakes, typeNotation, whenMounted } from '../mathfield.ts';
+import { isEmptyMath } from '../notation.ts';
 import { needsAlign, unwrapAlign, wrapAlign } from '../mathText.ts';
 import { leaveNode, setFocusBlock, storageOf } from '../plugins.ts';
 import { removeNode, selectBlock } from './blockView.ts';
@@ -69,7 +70,7 @@ export function EquationView({ node, editor, getPos, decorations }: ReactNodeVie
     // Already finished: an empty equation closed with Esc is gone, and the
     // field's blur that follows finds another block there.
     if (!cur || cur.type.name !== 'equation') return;
-    if ((cur.attrs.latex as string).trim() === '') return removeNode(pm, pos);
+    if (isEmptyMath(cur.attrs.latex as string)) return removeNode(pm, pos);
     if (then === 'block') selectBlock(pm, pos);
     else if (then !== 'none') leaveNode(pm, pos!, then, storage);
   };
@@ -90,8 +91,10 @@ export function EquationView({ node, editor, getPos, decorations }: ReactNodeVie
         mf.remove();
         setVisualRefused(true);
         setAsLatex(true);
+        storage.openSlot = null;
         return;
       }
+      mf.addEventListener('input', (e) => typeNotation(mf, e));
       mf.addEventListener('input', () => onField(fieldLatex(mf)));
       mf.addEventListener(
         'keydown',
@@ -112,6 +115,9 @@ export function EquationView({ node, editor, getPos, decorations }: ReactNodeVie
       mf.addEventListener('focus', () => setFocusBlock(pm, id));
       mf.focus();
       mf.position = mf.lastOffset;
+      // An empty ket from the |ψ⟩ menu, with the caret in it.
+      if (storage.openSlot) insertInField(mf, storage.openSlot, true);
+      storage.openSlot = null;
     });
     return () => {
       cancel();

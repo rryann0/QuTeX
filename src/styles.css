@@ -938,6 +938,25 @@ button.compile-state:hover {
 .titlebar.tight .tb-group .text-btn {
   padding: 0 7px;
 }
+/* Less room still: the buttons on the right show their icons only (their
+   words stay for VoiceOver, and in their tooltips), and the file name is cut
+   short. */
+.titlebar.tight-2 .lbl {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.titlebar.tight-2 .text-btn,
+.titlebar.tight-2 .seg button {
+  padding: 0 7px;
+}
+.titlebar.tight-2 .docname-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 /* Three panes: the blocks in a column on white, the right pane beside. */
 .plain-bg {
@@ -1968,6 +1987,116 @@ kbd {
   background: #1d4ed8;
 }
 
+/* ---- The |ψ⟩ menu (src/view/KetMenu.tsx; v0.2 step 4) ----------------------
+   A white card under the toolbar's |ψ⟩ button: Ket and Bra, the states and
+   gates as math drawn by KaTeX, and at its foot what the item pointed at puts
+   in. The foot keeps one height so the menu doesn't jump while pointing. */
+.ket-menu-box {
+  position: relative;
+  display: inline-flex;
+}
+.text-btn.ket {
+  gap: 3px;
+  padding: 0 6px 0 9px;
+}
+.text-btn.ket .katex {
+  font-size: 15px;
+}
+.ket-menu {
+  top: calc(100% + 6px);
+  left: 0;
+  width: 304px;
+  padding: 6px;
+}
+.ket-menu .ket-math .katex {
+  font-size: 15px;
+}
+.pop-sep {
+  height: 1px;
+  margin: 6px 2px;
+  background: var(--line);
+}
+.pop-h {
+  padding: 4px 8px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ket-slot {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.ket-slot-name {
+  width: 30px;
+}
+.ket-typed {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ket-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  padding: 2px 0 4px;
+}
+.ket-grid.gates {
+  grid-template-columns: 1fr 1fr 1fr 1fr 1.6fr;
+}
+.ket-cell {
+  height: 34px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+.ket-cell.on,
+.ket-settings.on {
+  background: var(--hover);
+}
+.ket-foot {
+  padding: 0 2px;
+}
+.ket-preview {
+  height: 86px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--code-bg);
+}
+.ket-preview .katex {
+  font-size: 14px;
+}
+.ket-preview-empty {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.ket-settings {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: default;
+}
+.ket-settings-link {
+  color: var(--accent);
+}
+
 /* ---- Colour: the blue band and the kinds' colours ------------------------
    His pick of 2026-12-06 (looks A and B of screens/colour-1/). These rules
    come last so they win over each part's own grey. Text on colour is at
@@ -1984,7 +2113,8 @@ kbd {
   background: var(--brand-hover);
 }
 .titlebar .icon-btn[aria-pressed='true'],
-.titlebar button.docname[aria-expanded='true'] {
+.titlebar button.docname[aria-expanded='true'],
+.titlebar .text-btn.ket[aria-expanded='true'] {
   background: var(--brand-deep);
 }
 .titlebar .icon-btn:disabled,
@@ -1995,7 +2125,8 @@ kbd {
 .titlebar .tb-group {
   border-left-color: var(--brand-line);
 }
-.titlebar .docname-more {
+.titlebar .docname-more,
+.titlebar .ket-more {
   color: var(--on-brand-soft);
 }
 .titlebar .tag {
