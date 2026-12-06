@@ -4,8 +4,8 @@
 // sample and 970 for a saved file), every control still there and inside the window, by pointer and
 // by Tab; Page's white page narrowed to fit, its equation numbers in view and
 // the selected block's name on its outline; Three panes starting with the
-// sidebar hidden under 1000 wide, and the sidebar coming back; a comma or
-// full stop after inline math staying on the math's line. Starts its own
+// sidebar hidden under 1000 wide, and the sidebar coming back; closing
+// punctuation after inline math staying on the math's line. Starts its own
 // Vite server.
 //
 //   node scripts/narrow-check.ts
@@ -258,44 +258,99 @@ try {
   check('Three panes at 1470: the sidebar shows', await sidebar());
   await pageLayout();
 
-  // ---- A comma or full stop after inline math -----------------------------------------------
-  // The paragraph is narrowed a pixel at a time, so the math ends some line
-  // exactly at its edge; the punctuation must stay on the math's line.
-  const PUNCT = '\\documentclass{article}\n\\begin{document}\n\nWe are given the value $x^2+y^2$, so a single line. And so on $a+b$. Then more.\n\n\\end{document}\n';
+  // ---- Closing punctuation after inline math ------------------------------------------------
+  // The editor is narrowed a pixel at a time, so each piece of math ends some
+  // line exactly at its edge; the punctuation after it must stay on the
+  // math's line (a comma or full stop by CSS, the rest by src/editor/hang.ts),
+  // and punctuation that hangs must end its line, never sit over the next word.
+  const PUNCT =
+    '\\documentclass{article}\n\\begin{document}\n\nWe are given the value $x^2+y^2$, so a single line. And so on $a+b$. Then more $c_1$; and $d$: then the state $e$) with $f$? Yes $g$! And $h+1$). Then $k$] on.\n\n\\end{document}\n';
   await open(page, 'punct.tex', PUNCT);
+  const MARKS = [',', '.', ';', ':', ')', '?', '!', ').', ']'];
   const sweep = () =>
-    page.evaluate(() => {
-      const p = document.querySelector<HTMLElement>('.ProseMirror p')!;
-      const result: Record<string, number> = {};
-      for (const math of p.querySelectorAll<HTMLElement>('.node-math')) {
-        const after = math.nextSibling as Text;
-        const ch = after.textContent![0];
-        let off = 0;
-        let ends = 0;
-        for (let w = 120; w <= 460; w++) {
-          p.style.width = `${w}px`;
-          const m = math.getBoundingClientRect();
-          const range = document.createRange();
-          range.setStart(after, 0);
-          range.setEnd(after, 1);
-          const c = range.getBoundingClientRect();
-          if (c.top > m.bottom - 2) off++;
-          if (m.right > p.getBoundingClientRect().right - 12) ends++;
+    page.evaluate(async (marks) => {
+      const view = (window as unknown as { qutexEditor: Editor }).qutexEditor.view;
+      const p = view.dom.querySelector<HTMLElement>('p')!;
+      const inset = view.dom.getBoundingClientRect().width - p.getBoundingClientRect().width;
+      // Each piece of math and the punctuation after it, by position.
+      const runs: { mark: string; math: number; from: number; to: number }[] = [];
+      view.state.doc.descendants((node, pos) => {
+        if (!node.isTextblock) return true;
+        node.forEach((child, off, i) => {
+          if (child.type.name !== 'math' || i + 1 >= node.childCount) return;
+          const text = node.child(i + 1).text ?? '';
+          const mark = marks.find((m) => text.startsWith(m) && !marks.some((n) => n.length > m.length && text.startsWith(n)));
+          if (mark) runs.push({ mark, math: pos + 1 + off, from: pos + 1 + off + child.nodeSize, to: pos + 1 + off + child.nodeSize + mark.length });
+        });
+        return false;
+      });
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const result: Record<string, { below: number; ends: number; hung: number; over: number }> = {};
+      for (const r of runs) result[r.mark] = { below: 0, ends: 0, hung: 0, over: 0 };
+      let hungAt: { width: number; to: number } | null = null;
+      for (let w = 120; w <= 460; w++) {
+        view.dom.style.width = `${w + inset}px`;
+        await frame();
+        for (const r of runs) {
+          const m = (view.nodeDOM(r.math) as HTMLElement).getBoundingClientRect();
+          const c = view.coordsAtPos(r.from, 1);
+          const row = result[r.mark];
+          if (c.top > m.bottom - 2) row.below++;
+          if (m.right > p.getBoundingClientRect().right - 12) row.ends++;
+          const after = (view.nodeDOM(r.math) as HTMLElement).nextSibling;
+          if (after instanceof HTMLElement && after.classList.contains('hang')) {
+            row.hung++;
+            if (r.mark === ')' && !hungAt) hungAt = { width: w, to: r.to };
+            // The next word after it starts a new line.
+            const text = view.state.doc.textBetween(r.to, view.state.doc.resolve(r.to).end());
+            const skip = text.length - text.trimStart().length;
+            if (skip < text.length && view.coordsAtPos(r.to + skip, 1).top < m.bottom - 2) {
+              row.over++;
+              const n = view.coordsAtPos(r.to + skip, 1);
+              const e = view.coordsAtPos(r.to, -1);
+              (row as unknown as { at: string[] }).at = [...((row as unknown as { at?: string[] }).at ?? []), `w${w} math ${m.left.toFixed(1)}-${m.right.toFixed(1)} top ${m.top.toFixed(1)} bottom ${m.bottom.toFixed(1)}; run ${c.left.toFixed(1)}-${e.left.toFixed(1)} top ${c.top.toFixed(1)}; next ${n.left.toFixed(1)} top ${n.top.toFixed(1)}; p right ${p.getBoundingClientRect().right.toFixed(1)}; style ${after.getAttribute('style')}`];
+            }
+          }
         }
-        result[ch] = off;
-        result[`${ch} at a line's end`] = ends;
       }
-      p.style.width = '';
-      return result;
-    });
-  const sw = await sweep();
-  check('a comma after inline math never starts a line', sw[','] === 0 && sw[", at a line's end"] > 0, JSON.stringify(sw));
-  check('nor does a full stop', sw['.'] === 0 && sw[". at a line's end"] > 0, JSON.stringify(sw));
+      view.dom.style.width = '';
+      await frame();
+      return { result, hungAt };
+    }, MARKS);
+  const { result: sw, hungAt } = await sweep();
+  const all = JSON.stringify(sw);
+  console.log(`punctuation after math, of 341 widths (at a line's end / hung): ${MARKS.map((m) => `${m} ${sw[m]?.ends}/${sw[m]?.hung}`).join('  ')}`);
+  for (const mark of MARKS) {
+    const r = sw[mark];
+    check(`“${mark}” after inline math never starts a line (341 widths)`, !!r && r.below === 0 && r.ends > 0, all);
+  }
+  check('marks other than a comma or full stop hang into the margin when they have to', MARKS.slice(2).every((m) => sw[m]?.hung > 0), all);
+  check('and one that hangs always ends its line (never drawn over the next word)', MARKS.every((m) => sw[m]?.over === 0), all);
   check(
     'a space at a line’s end hangs past it (not pushed to the next line)',
     await page.evaluate(() => getComputedStyle(document.querySelector('.ProseMirror p')!).whiteSpace === 'pre-wrap'),
   );
   check('and the file is unchanged', (await tex(page)) === PUNCT);
+  // Typing right after punctuation that hangs.
+  if (hungAt) {
+    await page.evaluate(
+      ([w, to]) => {
+        const ed = (window as unknown as { qutexEditor: Editor }).qutexEditor;
+        const p = ed.view.dom.querySelector<HTMLElement>('p')!;
+        ed.view.dom.style.width = `${w + ed.view.dom.getBoundingClientRect().width - p.getBoundingClientRect().width}px`;
+        ed.chain().focus().setTextSelection(to).run();
+      },
+      [hungAt.width, hungAt.to],
+    );
+    await settle(page, 150);
+    await page.keyboard.type('Z');
+    await settle(page, 150);
+    check('typing right after a “)” that hangs puts the letter after it', (await tex(page)).includes('$e$)Z with'));
+    await page.keyboard.press('Meta+z');
+    await settle(page, 150);
+    check('and ⌘Z takes it back', (await tex(page)) === PUNCT);
+    await page.evaluate(() => ((window as unknown as { qutexEditor: Editor }).qutexEditor.view.dom.style.width = ''));
+  } else check('a “)” hung at some width, to type after', false, all);
 } finally {
   await browser.close();
   await server.close();

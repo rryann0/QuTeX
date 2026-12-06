@@ -2340,7 +2340,9 @@ kbd {
    WebKit's after-white-space), so ", so" after math that ends a line went
    to the next line as one piece, the comma first. Here a space at a line's
    end hangs past it, as in the PDF, and a comma or full stop that is just
-   too wide hangs into the margin. */
+   too wide hangs into the margin. Other closing punctuation can't hang by
+   CSS: src/editor/hang.ts gives it a negative margin (class .hang) when it
+   would start a line. */
 .blocks .ProseMirror {
   white-space: pre-wrap;
   line-break: auto;

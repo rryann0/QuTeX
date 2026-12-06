@@ -15,6 +15,7 @@ import { numbering } from '../latex/numbering.ts';
 import type { Numbers } from '../latex/numbering.ts';
 import { enterCaption, pasteQasm } from './circuits.ts';
 import { braketInText, typedInText } from './notation.ts';
+import { hangPlugin } from './hang.ts';
 
 // ---- Shared between the plugins and the block views ---------------------------
 
@@ -402,7 +403,7 @@ export const QutexPlugins = Extension.create<object, QutexStorage>({
   addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, openSlot: null, slashKeys: null, openDocument: null, note: null }),
   addProseMirrorPlugins() {
     const storage = () => this.storage;
-    return [uniqueIds, numbersPlugin, currentPlugin, textInputPlugin(storage), keysPlugin(storage), openOnPress(storage), pastePlugin(storage)];
+    return [uniqueIds, numbersPlugin, currentPlugin, textInputPlugin(storage), keysPlugin(storage), openOnPress(storage), pastePlugin(storage), hangPlugin];
   },
 });
 

@@ -1109,7 +1109,52 @@ const narrow: CompileShot[] = [
     about: 'At 1280, the size the window opens at: one row, as before this step (the buttons on the right as icons). The page has its full width.',
     run: narrowSample,
   },
+  {
+    png: 'punct-before.png',
+    ...HALF,
+    about: 'Before (src/editor/hang.ts turned off for this picture), at 735 with the sidebar hidden and the text narrowed by script to 372px: |s⟩ ends the second line, and the “).” after it starts the third.',
+    run: (page) => punctuation(page, false),
+  },
+  {
+    png: 'punct.png',
+    ...HALF,
+    about: 'As built, the same width: “).” stays beside |s⟩ and hangs past the text’s edge into the margin, as a comma or full stop does. The file is the same either way.',
+    run: (page) => punctuation(page, true),
+  },
 ];
+
+// A paragraph narrowed to the width, between 300 and 600px, where the most
+// runs of punctuation after math hang (narrow-check.ts sweeps every width);
+// `on` false takes the plugin out at that width, to show what it fixes.
+const PUNCT =
+  '\\documentclass{article}\n\\usepackage{braket}\n\\begin{document}\n\nEach iteration applies the oracle $O$; then the diffusion step reflects about the start (the state $\\ket{s}$). Is the result $\\ket{w}$? After one step, yes: for two qubits the state is $\\ket{11}$! The chance is $\\sin^2(3\\theta)$, which is $1$.\n\n\\end{document}\n';
+async function punctuation(page: Page, on: boolean) {
+  await page.evaluate(([n, t]) => (window as unknown as Required<DevHooks>).showTex(n, t), ['punctuation.tex', PUNCT]);
+  await page.waitForFunction((t) => (window as unknown as { currentTex?: () => string }).currentTex?.() === t, PUNCT);
+  await hideSidebar(page);
+  await page.waitForTimeout(300);
+  const found = await page.evaluate(async (on) => {
+    const view = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor.view;
+    const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
+    let best = { w: 0, n: 0 };
+    for (let w = 300; w <= 600; w++) {
+      view.dom.style.width = `${w}px`;
+      await frame();
+      const n = view.dom.querySelectorAll('.hang').length;
+      if (n > best.n) best = { w, n };
+    }
+    if (!best.n) return 0;
+    view.dom.style.width = `${best.w}px`;
+    await frame();
+    if (!on) {
+      view.updateState(view.state.reconfigure({ plugins: view.state.plugins.filter((p) => !(p as unknown as { key: string }).key.startsWith('hangAfterMath')) }));
+      await frame();
+    }
+    return best.w;
+  }, on);
+  if (!found) throw new Error('no width where punctuation after math hangs');
+  console.log(`punctuation picture: the text ${found}px wide`);
+}
 
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
@@ -1187,6 +1232,7 @@ const real = [
   { png: 'real-735.png', about: 'The real app (Tauri, macOS) on a copy of the sample, its window made 735 wide by script: the text and insert buttons in a second row under the band, the file name whole, and the page narrowed to fit at the same type size, equation (1) inside it.' },
   { png: 'real-735-panes.png', about: 'The same window after a click on Panes: Three panes under 1000 wide starts with the sidebar hidden, so the column keeps room to read; the sidebar button brings it back.' },
   { png: 'real-1280-panes.png', about: 'The same window made 1280 wide again: the sidebar it hid comes back by itself, and the toolbar is back in one row.' },
+  { png: 'real-punct-750.png', about: 'The real app (Tauri, macOS) on a copy of punct.png’s text, its window made 750 wide by script, a width where Playwright’s WebKit hangs the “!” after |11⟩ (746 to 755): the real window does the same, the “!” beside |11⟩ at the end of the third line.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

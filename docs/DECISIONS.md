@@ -128,3 +128,4 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-06: A comma or other closing punctuation right after inline math stays on the math's line (his pick; there before). As built, commas and full stops always do; `;`, `:`, `)`, `?` and `!` can still start the next line when the line has no room, as WebKit hangs only commas and full stops into the margin.
 - 2026-12-06: Narrow windows are committed on `narrow-windows` (his word).
 - 2026-12-06: `;`, `:`, `)`, `?` and `!` right after inline math stay on the math's line too, like commas and full stops (his pick, against mine of leaving them).
+- 2026-12-06: Keeping all closing punctuation with the math (`src/editor/hang.ts`) is committed on `narrow-windows` (his word).
