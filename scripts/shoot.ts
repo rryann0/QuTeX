@@ -11,6 +11,7 @@
 //   node scripts/shoot.ts reach reach                  Home, Save and Inline math: every main feature in reach
 //   node scripts/shoot.ts colour colour                the colours he picked: the blue band and the kinds' colours
 //   node scripts/shoot.ts v0.2-step-4 notation         v0.2 step 4's: kets typed, the |ψ⟩ menu, its Settings switch
+//   node scripts/shoot.ts narrow narrow                narrow windows: the second row, the page fitted, Three panes
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -26,7 +27,7 @@ import type { DevHooks } from '../src/App.tsx';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour' or 'notation': one set of pictures alone
+const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation' or 'narrow': one set of pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -1025,9 +1026,94 @@ const notation: CompileShot[] = [
   },
 ];
 
+// Narrow windows as built (his picks of 2026-12-06; round 1's looks were in
+// screens/narrow-1/): half his screen is 735 wide, and the window can be
+// made 720. The toolbar takes a second row, the page narrows to fit, and
+// Three panes starts with the sidebar hidden.
+const hideSidebar = (page: Page) => page.getByRole('button', { name: 'Hide sidebar' }).click();
+async function narrowSample(page: Page) {
+  await openSample(page);
+  await page.waitForTimeout(300);
+  await bringUp(page, '.b-eq-view');
+}
+const HALF = { width: 735, height: 956 };
+
+const narrow: CompileShot[] = [
+  {
+    png: '735.png',
+    ...HALF,
+    about: 'At 735 wide (half your screen), with the sample: the text and insert buttons are in the light row under the blue band, with their words; the file name shows whole. The page narrows to fit beside the sidebar, at the same type size, its equation numbers in view.',
+    run: narrowSample,
+  },
+  {
+    png: '720.png',
+    width: 720,
+    height: 956,
+    about: 'At 720, the narrowest the window goes: the same, with 94px to spare in the band and 52px in the second row.',
+    run: narrowSample,
+  },
+  {
+    png: '735-kets.png',
+    ...HALF,
+    about: 'The |ψ⟩ menu from the second row, moved left to stay inside the window.',
+    run: async (page) => {
+      await narrowSample(page);
+      await cursorAt(page, 'queries.');
+      await page.locator('.toolrow .text-btn.ket').click();
+      await page.getByRole('menuitem', { name: 'Bell state Phi plus' }).hover();
+    },
+  },
+  {
+    png: '735-selected.png',
+    ...HALF,
+    about: 'A paragraph selected: the margin is too narrow for the block’s name, so it sits on the outline’s top edge.',
+    run: async (page) => {
+      await narrowSample(page);
+      await cursorAt(page, 'diffusion operator');
+    },
+  },
+  {
+    png: '735-nosidebar.png',
+    ...HALF,
+    about: 'The sidebar hidden with its button: the page takes the room, its lines longer, the type the same size.',
+    run: async (page) => {
+      await narrowSample(page);
+      await hideSidebar(page);
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'panes-735.png',
+    ...HALF,
+    about: 'Three panes at 735: the sidebar starts hidden (its button at the top brings it back), and the column’s margins narrow as the page’s do. Made 1000 wide or more, or back in Page, the sidebar comes back.',
+    run: async (page) => {
+      await narrowSample(page);
+      await toPanes(page);
+      await compiledNow(page);
+      await pdfDrawn(page);
+      await cursorAt(page, 'queries.');
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: '1000.png',
+    width: 1000,
+    height: 956,
+    about: 'At 1000 with the sample: still two rows. With its Sample tag and Save… the sample needs about 1070 for one row; a saved file about 970. Before the second row, the file name may be cut short, but to no less than 120px.',
+    run: narrowSample,
+  },
+  {
+    png: '1280.png',
+    width: 1280,
+    height: 821,
+    about: 'At 1280, the size the window opens at: one row, as before this step (the buttons on the right as icons). The page has its full width.',
+    run: narrowSample,
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();
@@ -1098,16 +1184,19 @@ const real = [
   { png: 'real-menu-alone.png', about: 'The real app after “Put in the symbol alone” was ticked in its Settings window: the menu’s foot says so. |Ψ⁻⟩ picked here went into the sentence as $\\ket{\\Psi^-}$.' },
   { png: 'real-settings.png', about: 'The real Settings window. Asked for 460 high, macOS 27 counted the title bar in it and cut the new setting’s last line off; the page now grows its window to fit.' },
   { png: 'real-900.png', about: 'The real window made 900 wide: the toolbar’s second step, the buttons on the right as icons and the file name cut short. (The page itself runs past the window’s edge at this width, as before this step.)' },
+  { png: 'real-735.png', about: 'The real app (Tauri, macOS) on a copy of the sample, its window made 735 wide by script: the text and insert buttons in a second row under the band, the file name whole, and the page narrowed to fit at the same type size, equation (1) inside it.' },
+  { png: 'real-735-panes.png', about: 'The same window after a click on Panes: Three panes under 1000 wide starts with the sidebar hidden, so the column keeps room to read; the sidebar button brings it back.' },
+  { png: 'real-1280-panes.png', about: 'The same window made 1280 wide again: the sidebar it hid comes back by itself, and the toolbar is back in one row.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
-  .map((s) => `<figure><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)
+  .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)
   .join('\n');
 writeFileSync(
   out + 'index.html',
   `<!doctype html><meta charset="utf-8"><title>${folder}</title>
-<style>body{font:14px/1.5 -apple-system,sans-serif;margin:24px;color:#18181b}img{width:1470px;max-width:100%;border:1px solid #d4d4d8}figure{margin:0 0 32px}</style>
+<style>body{font:14px/1.5 -apple-system,sans-serif;margin:24px;color:#18181b}img{width:100%;border:1px solid #d4d4d8}figure{display:inline-block;vertical-align:top;max-width:100%;margin:0 24px 32px 0}</style>
 <h1>${folder}</h1>
-<p>Playwright's WebKit at 1470&times;956 (unless the caption says otherwise). Sample content, except his-paper.png.</p>
+<p>Playwright's WebKit at 1470&times;956 unless the caption says otherwise; each picture is shown at its own size. Sample content, except his-paper.png.</p>
 ${figures}
 `,
 );

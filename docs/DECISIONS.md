@@ -122,3 +122,9 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-06: Narrow windows get a picture round after step 4: one Insert menu in place of the insert buttons when the toolbar doesn't fit, and Page's white page shrunk to fit the window (his pick).
 - 2026-12-06: The |ψ⟩ menu keeps Ket and Bra only, no Braket row; typing `<a|b>` makes a braket (his pick).
 - 2026-12-06: Step 4 is committed on `v0.2-step-4` now; it is merged into `main` and pushed once he has used it (his pick).
+- 2026-12-06: Narrow windows, look B of `screens/narrow-1/` (his pick): when the toolbar doesn't fit even with the right-hand buttons as icons and the file name cut, the text and insert buttons move to a second, light row under the blue band, keeping their words while that row has room. Look A (the Insert menu) is out.
+- 2026-12-06: In a window too narrow for Page's white page, the page narrows to fit, its side margins first, keeping the type's size (his pick; drawing it smaller as a whole is out). Three panes' column margins narrow the same way.
+- 2026-12-06: Three panes in a window under 1000 wide starts with the sidebar hidden; its button brings it back (his pick).
+- 2026-12-06: A comma or other closing punctuation right after inline math stays on the math's line (his pick; there before). As built, commas and full stops always do; `;`, `:`, `)`, `?` and `!` can still start the next line when the line has no room, as WebKit hangs only commas and full stops into the margin.
+- 2026-12-06: Narrow windows are committed on `narrow-windows` (his word).
+- 2026-12-06: `;`, `:`, `)`, `?` and `!` right after inline math stay on the math's line too, like commas and full stops (his pick, against mine of leaving them).

@@ -6,7 +6,8 @@
 // Open PDF or the right pane's button, and the layout toggle. Circuit came
 // with v0.2 step 2, and the |ψ⟩ menu with step 4 (KetMenu.tsx). Home and
 // Inline math came with his rule that a main feature has a button
-// (2026-12-05).
+// (2026-12-05). In a narrow window the text and insert buttons move to a
+// second row (his pick of look B, 2026-12-06; useTight below).
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
@@ -55,7 +56,10 @@ function StyleMenu({ editor }: { editor: Editor }) {
     selector: ({ editor: e }) => {
       const pos = currentTopPos(e.state);
       const node = pos === null ? null : e.state.doc.nodeAt(pos);
-      return { style: currentStyle(e.state), kind: node ? kindLabel(node.type.name, node.attrs) : '' };
+      return {
+        style: currentStyle(e.state),
+        kind: node ? kindLabel(node.type.name, node.attrs) : '',
+      };
     },
   });
   return (
@@ -143,12 +147,18 @@ export function CompileBar(props: {
   );
 }
 
-// When the toolbar doesn't fit, it makes room in two steps, and takes each
+// When the toolbar doesn't fit, it makes room in three steps, and takes each
 // back once there is room for it again: first the insert buttons show their
 // icons only, as in a narrow window (a long file name, Save and the PDF's
 // state at once); then the buttons on the right do too, keeping their
-// tooltips, and the file name is cut short. The real window opens 1280 wide,
-// where the sample, with Save…, needs the second step. Returns 0, 1 or 2.
+// tooltips, and the file name is cut short, to no less than 120px (about 14
+// letters); then the text and insert buttons move to a second row under the
+// band, where they keep their words while there is room, and the file name
+// grows back (cut to no less than 40px only if the band alone can't hold
+// it). The real window opens 1280 wide, where the sample, with Save…, needs
+// the second step. Returns 0 to 3.
+const ROWS = 3;
+const NAME_KEPT = 120;
 function useTight(header: RefObject<HTMLElement | null>): number {
   const [level, setLevel] = useState(0);
   const short = useRef<number[]>([]); // the room at each level when it ran short (negative)
@@ -168,18 +178,18 @@ function useTight(header: RefObject<HTMLElement | null>): number {
     };
     const measure = () => {
       if (!spacer) return;
-      // In the second step the file name is cut by as much as the toolbar
-      // runs short, to no less than 40px, and grows back as room comes.
+      // From the second step the file name is cut by as much as the toolbar
+      // runs short, and grows back as room comes.
       if (name && level < 2) name.style.maxWidth = '';
       else if (name)
         for (let i = 0; i < 3; i++) {
-          const want = Math.min(name.scrollWidth, Math.max(40, name.clientWidth + room()));
+          const want = Math.min(name.scrollWidth, Math.max(level < ROWS ? NAME_KEPT : 40, name.clientWidth + room()));
           if (Math.abs(want - name.clientWidth) <= 0.5) break;
           name.style.maxWidth = `${want}px`;
         }
       // The room there would be with the file name uncut.
       const free = room() - (name ? name.scrollWidth - name.clientWidth : 0);
-      if (room() < -1 && level < 2) {
+      if (room() < -1 && level < ROWS) {
         short.current[level] = free;
         setLevel(level + 1);
         return;
@@ -216,32 +226,15 @@ export function TitleBar(props: {
   const tight = useTight(header);
   const { bold, italic, text } = useEditorState({
     editor,
-    selector: ({ editor: e }) => ({ bold: e.isActive('bold'), italic: isItalic(e), text: inText(e.state) }),
+    selector: ({ editor: e }) => ({
+      bold: e.isActive('bold'),
+      italic: isItalic(e),
+      text: inText(e.state),
+    }),
   });
-  return (
-    <header className={['titlebar', 'titlebar tight', 'titlebar tight tight-2'][tight]} ref={header} data-tauri-drag-region>
-      <div className="lights-space" data-tauri-drag-region />
-      <IconButton label="Home" keys="⌘N" onClick={props.onHome}>
-        <House size={17} aria-hidden />
-      </IconButton>
-      <IconButton label={props.sidebar ? 'Hide sidebar' : 'Show sidebar'} pressed={props.sidebar} onClick={props.onSidebar}>
-        <PanelLeft size={17} aria-hidden />
-      </IconButton>
-      <button
-        ref={documentButton}
-        type="button"
-        tabIndex={0}
-        className="docname"
-        aria-haspopup="dialog"
-        aria-expanded={props.documentOpen}
-        title="Document: title, author and preamble"
-        onClick={props.onDocument}
-      >
-        <FileText size={15} aria-hidden />
-        <span className="docname-text">{props.name}</span>
-        {props.sample && <span className="tag">Sample</span>}
-        <ChevronDown size={14} aria-hidden className="docname-more" />
-      </button>
+  const rows = tight >= ROWS;
+  const groups = (
+    <>
       <div className="tb-group" role="toolbar" aria-label="Text">
         <StyleMenu editor={editor} />
         <IconButton label="Bold" keys="⌘B" pressed={bold} disabled={!text} onClick={() => editor.chain().focus().toggleMark('bold').run()}>
@@ -261,8 +254,39 @@ export function TitleBar(props: {
         <InsertButton editor={editor} kind="circuit" icon={<Atom size={15} aria-hidden />} label="Circuit" />
         <KetButton editor={editor} />
       </div>
-      <div className="spacer" data-tauri-drag-region />
-      {props.children}
-    </header>
+    </>
+  );
+  const classes = ['titlebar', tight >= 1 && 'tight', tight >= 2 && 'tight-2', rows && 'rows'];
+  return (
+    <>
+      <header className={classes.filter(Boolean).join(' ')} ref={header} data-tauri-drag-region>
+        <div className="lights-space" data-tauri-drag-region />
+        <IconButton label="Home" keys="⌘N" onClick={props.onHome}>
+          <House size={17} aria-hidden />
+        </IconButton>
+        <IconButton label={props.sidebar ? 'Hide sidebar' : 'Show sidebar'} pressed={props.sidebar} onClick={props.onSidebar}>
+          <PanelLeft size={17} aria-hidden />
+        </IconButton>
+        <button
+          ref={documentButton}
+          type="button"
+          tabIndex={0}
+          className="docname"
+          aria-haspopup="dialog"
+          aria-expanded={props.documentOpen}
+          title={`${props.name}: title, author and preamble`}
+          onClick={props.onDocument}
+        >
+          <FileText size={15} aria-hidden />
+          <span className="docname-text">{props.name}</span>
+          {props.sample && <span className="tag">Sample</span>}
+          <ChevronDown size={14} aria-hidden className="docname-more" />
+        </button>
+        {!rows && groups}
+        <div className="spacer" data-tauri-drag-region />
+        {props.children}
+      </header>
+      {rows && <div className="toolrow">{groups}</div>}
+    </>
   );
 }

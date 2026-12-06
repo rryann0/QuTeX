@@ -11,6 +11,7 @@
 //   pos <name>            the element's position and size on the screen
 //   names <role>          list descriptions of elements with that role (AXButton, AXCheckBox, AXMenuItem)
 //   windows               list the app's on-screen windows: number, title, bounds
+//   resize <w,h>          make the app's first window w by h points (title bar included)
 /* global Application, ObjC, $, delay */
 /* eslint-disable no-empty -- an element without a description or name throws; it is skipped */
 ObjC.import('CoreGraphics');
@@ -89,6 +90,12 @@ function run(argv) {
       if (role === arg) out.push(label(e).filter(Boolean).join(' / '));
     }
     return out.join('\n');
+  }
+  if (action === 'resize') {
+    const [w, h] = arg.split(',').map(Number);
+    const win = p.windows()[0];
+    win.size = [w, h];
+    return `${win.size().join('x')} at ${win.position().join(',')}`;
   }
   if (action === 'windows') {
     const list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)));

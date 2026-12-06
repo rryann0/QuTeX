@@ -40,14 +40,23 @@ const SLOTS = {
   bra: { name: 'Bra', shown: '\\bra{\\dots}', typed: '<psi|', example: '\\bra{\\psi}' },
 };
 
-function Menu(props: { alone: boolean; fromKeyboard: boolean; onPick: (put: Put) => void; onClose: (back: boolean) => void }) {
+function KetCard(props: { alone: boolean; fromKeyboard: boolean; onPick: (put: Put) => void; onClose: (back: boolean) => void }) {
   const { alone } = props;
   const [active, setActive] = useState<string | null>(props.fromKeyboard ? 'ket' : null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const card = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     if (props.fromKeyboard) buttons.current.get('ket')?.focus();
   }, [props.fromKeyboard]);
+
+  // In a narrow window the card moves left to stay inside it.
+  useLayoutEffect(() => {
+    const el = card.current;
+    if (!el) return;
+    const over = el.getBoundingClientRect().right - (innerWidth - 8);
+    if (over > 0) el.style.left = `${el.offsetLeft - Math.min(over, el.getBoundingClientRect().left - 8)}px`;
+  }, []);
 
   const go = (key: string) => {
     setActive(key);
@@ -136,7 +145,7 @@ function Menu(props: { alone: boolean; fromKeyboard: boolean; onPick: (put: Put)
     );
 
   return (
-    <div className="popover ket-menu" role="menu" aria-label="Kets, states and gates" onKeyDown={move}>
+    <div className="popover ket-menu" role="menu" aria-label="Kets, states and gates" onKeyDown={move} ref={card}>
       {slotRow(ENTRIES[0] as Entry & { kind: 'slot' })}
       {slotRow(ENTRIES[1] as Entry & { kind: 'slot' })}
       <div className="pop-sep" role="separator" />
@@ -233,7 +242,7 @@ export function KetButton({ editor }: { editor: Editor }) {
         <ChevronDown size={13} aria-hidden className="ket-more" />
       </button>
       {open && (
-        <Menu
+        <KetCard
           alone={alone}
           fromKeyboard={open.fromKeyboard}
           onClose={close}

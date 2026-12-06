@@ -10,7 +10,7 @@
 // the same editor on screen (only class names change around it), so the
 // cursor, the scroll and undo carry over.
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '@tiptap/core';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { Save, Settings } from 'lucide-react';
@@ -69,6 +69,18 @@ import type { Notice } from './Notices.tsx';
 const NOTES_SHOWN = 3; // the newest notes, when several are up at once
 const NOTICE_GAP = 12; // between the line being typed and the notices over the page
 const FOLLOW_MS = 15_000; // how long the cursor is kept in view as pictures draw after an edit
+const NARROW_PANES = 1000; // below this window width, Three panes starts with the sidebar hidden
+
+// Whether the window is narrower than `width`, kept up to date as it is resized.
+function useNarrow(width: number): boolean {
+  const [narrow, setNarrow] = useState(() => innerWidth < width);
+  useEffect(() => {
+    const check = () => setNarrow(innerWidth < width);
+    addEventListener('resize', check);
+    return () => removeEventListener('resize', check);
+  }, [width]);
+  return narrow;
+}
 
 // "A, B and C"
 const listed = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
@@ -224,6 +236,24 @@ export function Window(props: {
   );
   const pdfDoc = usePdf(compile.pdf, actions.readPdf);
   const [sidebar, setSidebar] = useState(true);
+  // Three panes in a window under 1000 wide starts with the sidebar hidden
+  // (his pick, 2026-12-06): on switching to it, on opening a file in it, and
+  // when the window is made that narrow. The sidebar's button brings it back.
+  // It comes back by itself once the window is wide again or the layout is
+  // Page, unless it was hidden or shown by hand in between.
+  const narrow = useNarrow(NARROW_PANES);
+  const hiddenForRoom = useRef(false);
+  useLayoutEffect(() => {
+    if (layout === 'panes' && narrow)
+      setSidebar((shown) => {
+        if (shown) hiddenForRoom.current = true;
+        return false;
+      });
+    else if (hiddenForRoom.current) {
+      hiddenForRoom.current = false;
+      setSidebar(true);
+    }
+  }, [layout, narrow]);
   const [rightPane, setRightPane] = useState(true);
   const [tab, setTab] = useState<'pdf' | 'block'>('pdf');
   const [sheet, setSheet] = useState<HTMLElement | null>(null);
@@ -562,7 +592,10 @@ export function Window(props: {
         name={status.name}
         sample={status.path === null}
         sidebar={sidebar}
-        onSidebar={() => setSidebar(!sidebar)}
+        onSidebar={() => {
+          hiddenForRoom.current = false;
+          setSidebar(!sidebar);
+        }}
         onHome={props.onHome}
         documentOpen={docPanel !== null}
         onDocument={() => setDocPanel(docPanel ? null : { field: null, fromPage: false })}

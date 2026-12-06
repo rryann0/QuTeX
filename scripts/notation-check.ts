@@ -6,7 +6,7 @@
 // LaTeX and with a block selected, a state and a gate as their definitions
 // and, with Settings' "Put in the symbol alone", as their symbols; the
 // braket line added to the preamble; the toolbar, wider by the |ψ⟩ button,
-// at 1280 and 1000. What the app wrote is read back byte for byte and
+// at 1280 and 1000 (narrower windows: scripts/narrow-check.ts). What the app wrote is read back byte for byte and
 // compiled with latexmk at the end.
 // Starts its own Vite server.
 //
@@ -423,6 +423,8 @@ try {
         fits: h.querySelector('.seg')!.getBoundingClientRect().right <= end + 0.5,
         spills: d.scrollWidth > d.clientWidth + 1,
         cut: n.scrollWidth > n.clientWidth + 1,
+        rows: !!document.querySelector('.toolrow'),
+        name: Math.round(n.clientWidth),
       };
     });
   await page.evaluate(() => (window as unknown as Required<DevHooks>).qutex.showSample());
@@ -448,7 +450,9 @@ try {
   await page.setViewportSize({ width: 1000, height: 700 });
   await settle(page, 300);
   b = await bar();
-  check('at 1000 a long file name is cut short, and nothing spills', b.fits && b.cut && !b.spills, JSON.stringify(b));
+  // It is cut to no less than 120px before the toolbar takes a second row
+  // (scripts/narrow-check.ts has the narrower windows).
+  check('at 1000 a long file name is cut short, to 120px or more, in one row, and nothing spills', b.fits && b.cut && !b.rows && b.name >= 119 && !b.spills, JSON.stringify(b));
   await page.setViewportSize({ width: 1470, height: 956 });
   await settle(page, 300);
   b = await bar();
