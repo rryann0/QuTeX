@@ -118,6 +118,23 @@ const cases: Case[] = [
     expect: (t) => t.replace('\\section{Introduction}\n', '\\section{Introduction}\n\nLet $x^n$ be it.\n'),
   },
   {
+    name: 'the toolbar’s Inline math button starts inline math, as $ does',
+    file: 'template-paper.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Introduction');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Let ');
+      await page.getByRole('toolbar', { name: 'Text' }).getByRole('button', { name: 'Inline math' }).click();
+      await page.waitForTimeout(150);
+      await page.keyboard.type('x^n');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.type('$');
+      await page.waitForTimeout(100);
+      await page.keyboard.type(' be it.');
+    },
+    expect: (t) => t.replace('\\section{Introduction}\n', '\\section{Introduction}\n\nLet $x^n$ be it.\n'),
+  },
+  {
     name: 'quotes and dashes typed become LaTeX’s',
     file: 'template-paper.tex',
     run: async (page) => {

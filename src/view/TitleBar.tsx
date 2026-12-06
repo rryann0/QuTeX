@@ -4,13 +4,15 @@
 // style menu, bold and italic, the buttons that insert an equation, a list or
 // a raw LaTeX block, then (step 4) whether the PDF is up to date, Compile,
 // Open PDF or the right pane's button, and the layout toggle. Circuit came
-// with v0.2 step 2; the ket comes in step 4.
+// with v0.2 step 2; the ket comes in step 4. Home and Inline math came with
+// his rule that a main feature has a button (2026-12-05).
 
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
-import { Atom, Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, Italic, List, PanelLeft, PanelRight, Play, Sigma } from 'lucide-react';
-import { currentStyle, inText, insertBlock, isItalic, setStyle, toggleItalic } from '../editor/commands.ts';
+import { Atom, Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, House, Italic, List, PanelLeft, PanelRight, Play, Radical, Sigma } from 'lucide-react';
+import { currentStyle, inText, insertBlock, insertInlineMath, isItalic, setStyle, toggleItalic } from '../editor/commands.ts';
 import type { InsertKind, Style } from '../editor/commands.ts';
 import { currentTopPos } from '../editor/plugins.ts';
 import { kindLabel } from '../editor/schema.ts';
@@ -138,25 +140,66 @@ export function CompileBar(props: {
   );
 }
 
+// When the toolbar doesn't fit (a long file name, Save and the PDF's state
+// at once), the insert buttons show their icons only, as in a narrow window;
+// their labels come back once there is room for them.
+function useTight(header: RefObject<HTMLElement | null>): boolean {
+  const [tight, setTight] = useState(false);
+  const wide = useRef(0); // the toolbar's content with the labels, when it overflowed
+  const labels = useRef(0); // the room the labels took, measured once they were hidden
+  useLayoutEffect(() => {
+    const el = header.current;
+    if (!el) return;
+    const measure = () => {
+      const spacer = el.querySelector<HTMLElement>(':scope > .spacer');
+      if (!spacer) return;
+      const content = el.scrollWidth - spacer.offsetWidth;
+      if (!tight) {
+        if (el.scrollWidth > el.clientWidth + 1) {
+          wide.current = content;
+          setTight(true);
+        }
+        return;
+      }
+      if (labels.current === 0) labels.current = Math.max(1, wide.current - content);
+      if (spacer.offsetWidth > labels.current + 8) {
+        labels.current = 0;
+        setTight(false);
+      }
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  });
+  return tight;
+}
+
 export function TitleBar(props: {
   editor: Editor;
   name: string;
   sample: boolean;
   sidebar: boolean;
   onSidebar: () => void;
+  onHome: () => void;
   documentOpen: boolean;
   onDocument: () => void;
   documentButton: (el: HTMLButtonElement | null) => void;
   children?: ReactNode;
 }) {
   const { editor, documentButton } = props;
+  const header = useRef<HTMLElement>(null);
+  const tight = useTight(header);
   const { bold, italic, text } = useEditorState({
     editor,
     selector: ({ editor: e }) => ({ bold: e.isActive('bold'), italic: isItalic(e), text: inText(e.state) }),
   });
   return (
-    <header className="titlebar" data-tauri-drag-region>
+    <header className={tight ? 'titlebar tight' : 'titlebar'} ref={header} data-tauri-drag-region>
       <div className="lights-space" data-tauri-drag-region />
+      <IconButton label="Home" keys="⌘N" onClick={props.onHome}>
+        <House size={17} aria-hidden />
+      </IconButton>
       <IconButton label={props.sidebar ? 'Hide sidebar' : 'Show sidebar'} pressed={props.sidebar} onClick={props.onSidebar}>
         <PanelLeft size={17} aria-hidden />
       </IconButton>
@@ -182,6 +225,9 @@ export function TitleBar(props: {
         </IconButton>
         <IconButton label="Italic" keys="⌘I" pressed={italic} disabled={!text} onClick={() => toggleItalic(editor)}>
           <Italic size={16} aria-hidden />
+        </IconButton>
+        <IconButton label="Inline math" keys="$" disabled={!text} onClick={() => insertInlineMath(editor)}>
+          <Radical size={16} aria-hidden />
         </IconButton>
       </div>
       <div className="tb-group" role="toolbar" aria-label="Insert">

@@ -36,7 +36,8 @@ try {
   async function pass(label: string) {
     const all: string[] = await page.$$eval(FOCUSABLE, (els) =>
       els
-        .filter((el) => !el.matches(':disabled'))
+        // A control that isn't shown can't take focus.
+        .filter((el) => !el.matches(':disabled') && el.getClientRects().length > 0)
         .map((el) => {
           // Named with the part of the window it is in: the toolbar and the
           // insert list both have an Equation button.

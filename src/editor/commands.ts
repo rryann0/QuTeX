@@ -8,7 +8,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import { liftListItem, sinkListItem, splitListItem } from '@tiptap/pm/schema-list';
 import { newId } from '../latex/model.ts';
 import type { ListStyle } from '../latex/model.ts';
-import { currentKey, currentTopPos, storageOf } from './plugins.ts';
+import { currentKey, currentTopPos, startInlineMath, storageOf } from './plugins.ts';
 import { insertCircuit } from './circuits.ts';
 
 export type Style = 'paragraph' | 1 | 2 | 3;
@@ -30,6 +30,14 @@ export function currentStyle(state: EditorState): Style | null {
 // equation or raw LaTeX block that has the keyboard)?
 export function inText(state: EditorState): boolean {
   return state.selection.$from.parent.isTextblock && !currentKey.getState(state)?.focusId;
+}
+
+// Inline math at the cursor, as `$` typed makes it: the toolbar's Inline
+// math button (his rule of 2026-12-05, a main feature has a button).
+export function insertInlineMath(editor: Editor) {
+  if (!inText(editor.state)) return;
+  const { from, to } = editor.state.selection;
+  startInlineMath(editor.view, storageOf(editor.storage), from, to);
 }
 
 // New headings and equations are numbered like the nearest one above (or,

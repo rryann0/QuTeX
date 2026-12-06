@@ -221,6 +221,16 @@ const currentPlugin = new Plugin<Current>({
 const BLOCK_ATOMS = new Set(['title', 'equation', 'raw', 'circuit']);
 const OPENS_QUOTE = /[\s([{\u00a0\u201c\u2018\u2014\u2013/]/; // space, brackets, opening quotes, dashes
 
+// Empty inline math in place of from–to, opened at once: `$` typed, or the
+// toolbar's Inline math button.
+export function startInlineMath(view: EditorView, storage: QutexStorage, from: number, to: number) {
+  const { state } = view;
+  const marks = state.storedMarks ?? state.doc.resolve(from).marks();
+  const math = state.schema.nodes.math.create({ latex: '', delim: 'dollar' }, null, marks.filter((m) => m.type.name !== 'runIn'));
+  storage.openInlineAt = from;
+  view.dispatch(state.tr.replaceWith(from, to, math));
+}
+
 // `$` starts inline math; quotes become LaTeX's curly quotes; -- and ---
 // become dashes, as they print in LaTeX.
 function textInputPlugin(storage: () => QutexStorage) {
@@ -235,11 +245,8 @@ function textInputPlugin(storage: () => QutexStorage) {
         const $from = state.doc.resolve(from);
         if (!$from.parent.isTextblock) return false;
         const before = from > $from.start() ? state.doc.textBetween(from - 1, from, '\0', '\0') : '';
-        const marks = state.storedMarks ?? $from.marks();
         if (text === '$') {
-          const math = state.schema.nodes.math.create({ latex: '', delim: 'dollar' }, null, marks.filter((m) => m.type.name !== 'runIn'));
-          storage().openInlineAt = from;
-          view.dispatch(state.tr.replaceWith(from, to, math));
+          startInlineMath(view, storage(), from, to);
           return true;
         }
         let out: string | null = null;

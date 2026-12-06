@@ -890,7 +890,8 @@ button.compile-state:hover {
   font-weight: 600;
 }
 
-/* A narrow window: the insert buttons show their icons only. */
+/* A narrow window, or a toolbar that doesn't fit (TitleBar.tsx, useTight):
+   the insert buttons show their icons only. */
 @media (max-width: 1360px) {
   .titlebar .tb-group .text-btn .lbl {
     display: none;
@@ -898,6 +899,12 @@ button.compile-state:hover {
   .titlebar .tb-group .text-btn {
     padding: 0 7px;
   }
+}
+.titlebar.tight .tb-group .text-btn .lbl {
+  display: none;
+}
+.titlebar.tight .tb-group .text-btn {
+  padding: 0 7px;
 }
 
 /* Three panes: the blocks in a column on white, the right pane beside. */

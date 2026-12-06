@@ -13,7 +13,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '@tiptap/core';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
-import { Settings } from 'lucide-react';
+import { Save, Settings } from 'lucide-react';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { mapPosition } from '../editor/place.ts';
@@ -46,7 +46,7 @@ import type { FieldName } from '../latex/preamble.ts';
 import { storageOf } from '../editor/plugins.ts';
 import { missingAfter } from '../editor/packages.ts';
 import { addPackages, packageLine, twoColumn } from '../latex/preamble.ts';
-import type { Transaction } from '@tiptap/pm/state';
+import type { Selection, Transaction } from '@tiptap/pm/state';
 import { Atom } from 'lucide-react';
 import type { Pictures } from '../circuit/picture.ts';
 import { CircuitContext } from '../editor/views/circuitContext.ts';
@@ -63,6 +63,7 @@ import type { Notice } from './Notices.tsx';
 
 const NOTES_SHOWN = 3; // the newest notes, when several are up at once
 const NOTICE_GAP = 12; // between the line being typed and the notices over the page
+const FOLLOW_MS = 15_000; // how long the cursor is kept in view as pictures draw after an edit
 
 // "A, B and C"
 const listed = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
@@ -184,6 +185,7 @@ export function Window(props: {
   layout: LayoutName;
   panel: FieldName | null; // open the Document panel at this field (a document new from a template)
   onLayout: (l: LayoutName) => void;
+  onHome: () => void; // the home screen, once this document is closed
   actions: WindowActions;
 }) {
   const { session, compiler, doc, place, layout, actions } = props;
@@ -281,6 +283,38 @@ export function Window(props: {
     const watch = new ResizeObserver(keepRoom);
     watch.observe(el);
     return () => watch.disconnect();
+  }, [editor]);
+
+  // Pictures drawn a moment after an edit (pasted circuits, a new one) grow
+  // and can push the cursor out of view: until the user types, moves the
+  // cursor, scrolls or clicks, the page's growing scrolls it back into view
+  // (his pick, 2026-12-05).
+  useEffect(() => {
+    const page = scroller.current;
+    if (!editor || !page) return;
+    let follow: { doc: PMNode; selection: Selection; until: number } | null = null;
+    const edited = ({ transaction }: { transaction: Transaction }) => {
+      if (transaction.docChanged && transaction.scrolledIntoView)
+        follow = { doc: editor.state.doc, selection: editor.state.selection, until: performance.now() + FOLLOW_MS };
+    };
+    const stop = () => (follow = null);
+    const watch = new ResizeObserver(() => {
+      if (!follow || editor.isDestroyed) return;
+      const { state } = editor;
+      const same = state.doc === follow.doc && state.selection.eq(follow.selection);
+      if (!same || performance.now() > follow.until || !editor.isFocused) follow = null;
+      else editor.view.dispatch(state.tr.scrollIntoView());
+    });
+    watch.observe(editor.view.dom);
+    editor.on('transaction', edited);
+    page.addEventListener('wheel', stop, { passive: true });
+    page.addEventListener('mousedown', stop);
+    return () => {
+      watch.disconnect();
+      editor.off('transaction', edited);
+      page.removeEventListener('wheel', stop);
+      page.removeEventListener('mousedown', stop);
+    };
   }, [editor]);
 
   // "Reloaded", as the file changed in another app.
@@ -442,10 +476,25 @@ export function Window(props: {
         sample={status.path === null}
         sidebar={sidebar}
         onSidebar={() => setSidebar(!sidebar)}
+        onHome={props.onHome}
         documentOpen={docPanel !== null}
         onDocument={() => setDocPanel(docPanel ? null : { field: null, fromPage: false })}
         documentButton={setDocButton}
       >
+        {/* Save, when there is something autosave won't save: a sample, a
+            change with autosave off, a file moved or a save that failed. */}
+        {(status.path === null || status.problem !== null || (!status.autosave && status.dirty)) && (
+          <button
+            type="button"
+            tabIndex={0}
+            className="text-btn"
+            title="Save (⌘S)"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void session.save('user')}
+          >
+            <Save size={15} aria-hidden /> {status.path === null ? 'Save…' : 'Save'}
+          </button>
+        )}
         <CompileBar
           state={<CompileState editor={editor} status={compile} onNoTex={actions.noTex} onFailure={() => actions.failure(compile.failure ?? '')} />}
           layout={layout}

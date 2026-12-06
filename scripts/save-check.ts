@@ -182,6 +182,7 @@ try {
     await page.keyboard.type(' twice');
     const mine = await tex(page);
     check(`autosave off: the status bar says not saved (${choice})`, (await statusText(page)).startsWith('Not saved: ⌘S saves'), await statusText(page));
+    check(`and a Save button shows in the toolbar (${choice})`, (await page.locator('.titlebar').getByRole('button', { name: 'Save', exact: true }).count()) === 1);
     const theirs = load('run-in.tex').replace('We are given', 'Suppose we are given');
     await answer(page, choice);
     await put(page, path, theirs);
@@ -297,10 +298,14 @@ try {
     await page.keyboard.type(' of it');
     await page.waitForTimeout(1300);
     check('the sample is not autosaved', (await inPage(page, (q) => [...q.fake.files.keys()].includes('/sample/my-grover.tex'), null)) === false);
+    const saveButton = page.locator('.titlebar').getByRole('button', { name: /^Save/ });
+    check('the toolbar has a Save… button for it', (await saveButton.count()) === 1 && (await saveButton.innerText()).trim() === 'Save…', await saveButton.innerText().catch(() => ''));
     await answer(page, '/sample/my-grover.tex');
-    await inPage(page, (q) => q.session().save(), null);
-    check('⌘S saves the sample where asked', (await onDisk(page, '/sample/my-grover.tex')) === (await tex(page)));
+    await saveButton.click();
+    await page.waitForTimeout(200);
+    check('Save… saves the sample where asked, as ⌘S does', (await onDisk(page, '/sample/my-grover.tex')) === (await tex(page)));
     check('the title bar then shows the new name and no Sample tag', (await page.locator('.docname').innerText()) === 'my-grover.tex');
+    check('and no Save button, as autosave saves it now', (await saveButton.count()) === 0);
   }
 
   // His paper: how long working out the file's text takes (on every key).

@@ -538,6 +538,34 @@ try {
     await page.waitForTimeout(100);
     check('a note put up again moves to the bottom, once', JSON.stringify(await notes(page)) === '["Three","Four","Two"]', JSON.stringify(await notes(page)));
   }
+  // ---- Pictures drawn after a paste don't push the cursor out of view ----------
+  // Circuits not drawn before in this run, so their pictures start small.
+  await open(page, 'template-paper.tex');
+  {
+    await cursorAfter(page, 'Introduction');
+    await page.keyboard.press('Enter');
+    const fresh = Array.from(
+      { length: 8 },
+      (_, i) => `// Fresh ${i + 1}\nOPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[4];\nh q[0];\ncx q[0],q[1];\nry(0.${i + 1}3) q[2];\ncx q[2],q[3];\n`,
+    ).join('\n');
+    await paste(page, fresh);
+    let all = true;
+    for (let i = 1; i <= 8; i++) all = (await drawn(await figure(page, `fig:fresh-${i}`), 60000)) && all;
+    await page.waitForTimeout(300);
+    const where = await page.evaluate(() => {
+      const ed = (window as unknown as { qutexEditor: Editor }).qutexEditor;
+      const caret = ed.view.coordsAtPos(ed.state.selection.head);
+      const pane = document.querySelector('.editor-scroll')!.getBoundingClientRect();
+      const notices = document.querySelector('.notices')!;
+      const floor = notices.childElementCount ? Math.min(pane.bottom, notices.getBoundingClientRect().top) : pane.bottom;
+      return { top: caret.top, bottom: caret.bottom, ceiling: pane.top, floor };
+    });
+    check(
+      'after a paste, the cursor stays in view while the new circuits’ pictures draw',
+      all && where.top >= where.ceiling && where.bottom <= where.floor,
+      JSON.stringify(where),
+    );
+  }
 } finally {
   await browser.close();
   await server.close();

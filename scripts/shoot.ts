@@ -7,6 +7,7 @@
 //   node scripts/shoot.ts v0.1-step-5 home             step 5's pictures only
 //   node scripts/shoot.ts v0.2-step-2 circuits         v0.2 step 2's pictures only
 //   node scripts/shoot.ts notices notices              the notices at the bottom of the window
+//   node scripts/shoot.ts reach reach                  Home, Save and Inline math: every main feature in reach
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -22,7 +23,7 @@ import type { DevHooks } from '../src/App.tsx';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling', 'home', 'circuits' or 'notices': one set of pictures alone
+const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'notices' or 'reach': one set of pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -663,9 +664,57 @@ const notices: CompileShot[] = [
   },
 ];
 
+// Every main feature in reach (his rule, 2026-12-05): Home in the title bar
+// (his pick of round 1, screens/home-1/), Save when there's something to
+// save, Inline math beside Bold and Italic.
+const reach: CompileShot[] = [
+  {
+    png: 'home-page.png',
+    about: 'Home at the left of the title bar, by the sidebar button. The sample in Page: it is saved nowhere, so Save… shows at the right (it asks where), and the insert buttons show their icons only, as the toolbar wouldn’t fit with their labels.',
+    run: async (page: Page) => {
+      await inPage(page, (q) => q.showSample(), null);
+      await page.waitForSelector('.blocks');
+      await page.waitForTimeout(800);
+    },
+  },
+  {
+    png: 'home-panes.png',
+    about: 'A file in Three panes, saved, so no Save button; the insert buttons keep their labels.',
+    run: async (page: Page) => {
+      await showFile(page, 'hand-written.tex');
+      await toPanes(page);
+      await page.waitForTimeout(800);
+    },
+  },
+  {
+    png: 'save-autosave-off.png',
+    about: 'Autosave off and a word typed: Save shows at the right of the toolbar until the file is saved (⌘S does the same). With autosave on it doesn’t show.',
+    run: async (page: Page) => {
+      await showFile(page, 'hand-written.tex');
+      await inPage(page, (q) => q.setAutosave(false), null);
+      await cursorAt(page, 'basis:');
+      await page.keyboard.type(' too');
+      await page.waitForTimeout(600);
+    },
+  },
+  {
+    png: 'inline-math.png',
+    about: 'Inline math (√ beside Bold and Italic) pressed with the cursor after "basis:": the math field opens in the line, as typing $ does.',
+    run: async (page: Page) => {
+      await showFile(page, 'hand-written.tex');
+      await cursorAt(page, 'basis:');
+      await page.keyboard.type(' ');
+      await page.getByRole('button', { name: 'Inline math' }).click();
+      await page.waitForTimeout(500);
+      await page.keyboard.type('H^2=I');
+      await page.waitForTimeout(400);
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'notices' ? notices : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'notices' ? notices : only === 'reach' ? reach : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();
@@ -726,6 +775,7 @@ const real = [
   { png: 'real-panes.png', about: 'The real app in Three panes, with an error typed into a block.' },
   { png: 'real-home.png', about: 'The real app (Tauri, macOS) as it starts with no file named: the home screen, with Recent from its settings file.' },
   { png: 'real-circuits.png', about: 'The real app (Tauri, macOS) on a copy of the circuits test file: each circuit’s picture compiled on its own by the installed TeX through the Rust back end (compile_circuit) and drawn by pdf.js.' },
+  { png: 'real-reach.png', about: 'The real app (Tauri, macOS): Home at the left of the title bar, by the window’s buttons; its file moved away from outside, so Save shows at the right; √ (inline math) beside Bold and Italic, greyed while the title block is selected.' },
   { png: 'real-notices.png', about: 'The real app (Tauri, macOS): its file moved away from outside. The problem pops up as a red card at the bottom right; the status bar says it in a few red words.' },
   { png: 'real-reloaded-note.png', about: 'The real app: the file put back and changed from outside. The problem leaves by itself, the file is reloaded ("any two"), and a note says so.' },
 ].filter((r) => existsSync(out + r.png));

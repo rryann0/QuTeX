@@ -348,7 +348,7 @@ export function App() {
   }, [openPath, onLayout, goHome, openSample]);
 
   if (!shown) return <HomeView recent={recent} onTemplate={fromTemplate} onOpen={pickAndOpen} onRecent={openPath} onSample={openSample} />;
-  return <DocumentView shown={shown} onLayout={onLayout} />;
+  return <DocumentView shown={shown} onLayout={onLayout} onHome={() => void goHome()} />;
 }
 
 function HomeView(props: Parameters<typeof Home>[0]) {
@@ -359,7 +359,7 @@ function HomeView(props: Parameters<typeof Home>[0]) {
   return <Home {...props} />;
 }
 
-function DocumentView({ shown, onLayout }: { shown: Shown; onLayout: (l: LayoutName) => void }) {
+function DocumentView({ shown, onLayout, onHome }: { shown: Shown; onLayout: (l: LayoutName) => void; onHome: () => void }) {
   const status = useSyncExternalStore(shown.session.subscribe, shown.session.getStatus);
   useEffect(() => {
     document.title = status.name;
@@ -375,6 +375,7 @@ function DocumentView({ shown, onLayout }: { shown: Shown; onLayout: (l: LayoutN
       layout={shown.layout}
       panel={shown.panel}
       onLayout={onLayout}
+      onHome={onHome}
       actions={actions}
     />
   );

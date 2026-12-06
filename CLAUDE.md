@@ -23,6 +23,11 @@ The app is called QuTeX (picked 2026-12-05). Code, package names and the app id 
 - Small asks he sends mid-step join that step. Say in one line how you read them.
 - Never invent facts, numbers, quotes or outcomes, in docs or in sample content. Unknown facts go in [brackets] for him. A simulated result is labeled as simulated.
 
+## Every main feature in reach
+
+- A main feature has an easy way to reach it that you can see: a button or a row in the window, not only a keyboard shortcut, a typed character or a menu-bar item (his rule, 2026-12-05). Shortcuts and menu items stay as second ways.
+- A new feature gets its visible way when it's built, and the report says where it is.
+
 ## Visuals: no hand-made graphics
 
 Claude can only draw with plain HTML, CSS and SVG, and the result looks wrong. So never draw illustrations, icons, logos, app icons, 3D shapes, Bloch spheres, particles or decorative art by hand in CSS, SVG paths, canvas or WebGL. Every graphic comes from one of these:
@@ -107,3 +112,4 @@ For the stack in `docs/DECISIONS.md` (Tauri 2, React and TypeScript, Tiptap 3, a
 - Everything works from the keyboard, with visible focus: a test tabs through the window and checks that each control is reached.
 - New packages have their license checked and named in the report. New graphics have a row in `docs/ASSETS.md`.
 - Interface text follows the writing rules above.
+- Each main feature added or changed can be reached with a button or row you can see ("Every main feature in reach" above).

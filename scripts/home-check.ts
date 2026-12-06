@@ -180,6 +180,12 @@ try {
     await page.locator('.recent button', { hasText: 'harmony.tex' }).click();
     await page.waitForSelector('.ProseMirror');
     check('a Recent row opens its file', (await titleShown(page)) === 'Harmony from Grover’s search');
+    // The Home button (his rule: a main feature has a button) goes home as ⌘N does.
+    await page.getByRole('button', { name: 'Home' }).first().click();
+    await page.waitForSelector('.home');
+    check('the Home button goes to the home screen', (await page.locator('.home').count()) === 1 && (await page.locator('.ProseMirror').count()) === 0);
+    await page.locator('.recent button', { hasText: 'harmony.tex' }).click();
+    await page.waitForSelector('.ProseMirror');
     // With autosave off, ⌘N asks first; Cancel stays.
     await inPage(page, (q) => q.setAutosave(false), null);
     await page.locator('.ProseMirror > p').first().click();
