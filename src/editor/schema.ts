@@ -8,6 +8,7 @@
 
 import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
 import { NEW_CIRCUIT_QASM } from '../latex/circuit.ts';
+import { lookKind } from '../looks/v03/flag.ts';
 
 export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'abstract', 'equation', 'list', 'raw', 'circuit'] as const;
 
@@ -17,7 +18,8 @@ export function kindLabel(type: string, attrs: Record<string, unknown>): string 
     case 'heading':
       return `Heading ${attrs.level as number}`;
     case 'raw':
-      return attrs.circuit ? 'Circuit, edited by hand' : 'Raw LaTeX';
+      // Round 1 of v0.3 (src/looks/v03/): a raw block standing for a new kind.
+      return attrs.circuit ? 'Circuit, edited by hand' : (lookKind(attrs.latex as string) ?? 'Raw LaTeX');
     default:
       return type[0].toUpperCase() + type.slice(1);
   }

@@ -50,6 +50,7 @@ import { standaloneTex } from '../latex/circuit.ts';
 import type { Picture } from '../circuit/picture.ts';
 import { changeCircuit, circuitAt } from '../editor/circuits.ts';
 import { CircuitContext } from '../editor/views/circuitContext.ts';
+import { OutcomesColumn } from '../looks/v03/index.tsx';
 
 const REDRAW_AFTER_MS = 350; // as the block's picture: once a changed circuit has been still this long
 const NOTE_MS = 4000; // a note on why a gate couldn't go somewhere
@@ -722,6 +723,8 @@ export function CircuitEditor(props: {
             }}
             onDone={toGrid}
           />
+          {/* Round 1 of v0.3 (src/looks/v03/): look B's Outcomes column. */}
+          <OutcomesColumn editor={editor} id={id} figure={props.figure} />
         </div>
       ) : (
         <div className="ce-body ce-unread">The circuit’s OpenQASM doesn’t read: {held.error}</div>

@@ -19,6 +19,7 @@ import type { InsertKind, Style } from '../editor/commands.ts';
 import { currentTopPos } from '../editor/plugins.ts';
 import { kindLabel } from '../editor/schema.ts';
 import { KetButton } from './KetMenu.tsx';
+import { CiteButton, InsertButtons } from '../looks/v03/index.tsx';
 
 // Buttons that act on the document keep the cursor where it is. Every
 // button says tabIndex={0}: WebKit's Tab skips a button without one unless
@@ -246,12 +247,15 @@ export function TitleBar(props: {
         <IconButton label="Inline math" keys="$" disabled={!text} onClick={() => insertInlineMath(editor)}>
           <Radical size={16} aria-hidden />
         </IconButton>
+        {/* Round 1 of v0.3 (src/looks/v03/). */}
+        <CiteButton editor={editor} disabled={!text} />
       </div>
       <div className="tb-group" role="toolbar" aria-label="Insert">
         <InsertButton editor={editor} kind="equation" icon={<Sigma size={15} aria-hidden />} label="Equation" keys="⇧⌘E" />
         <InsertButton editor={editor} kind="list" icon={<List size={15} aria-hidden />} label="List" />
         <InsertButton editor={editor} kind="raw" icon={<Braces size={15} aria-hidden />} label="Raw LaTeX" keys="⇧⌘L" />
         <InsertButton editor={editor} kind="circuit" icon={<Atom size={15} aria-hidden />} label="Circuit" />
+        <InsertButtons />
         <KetButton editor={editor} />
       </div>
     </>

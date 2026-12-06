@@ -1,0 +1,137 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{braket}
+\usepackage{tikz}
+\usetikzlibrary{quantikz2}
+\usepackage{adjustbox}
+\usepackage{graphicx}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\title{Grover's search on two and three qubits}
+\author{[Author]}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This sample page shows Grover's search on two and three qubits: the circuits, a simulated run, how the chance of success changes with the number of iterations, and one qubit's state on the Bloch sphere.
+\end{abstract}
+
+\section{The search problem}
+
+We are given $N = 2^n$ items, one of which is marked. Checking items one at a time takes about $N/2$ queries on average. Grover's algorithm~\cite{grover1996} finds the marked item with high probability after about $\frac{\pi}{4}\sqrt{N}$ queries, and no quantum algorithm can do it with asymptotically fewer~\cite{bennett1997}.
+
+\section{Two qubits}
+
+Each iteration applies the oracle $O$, which flips the sign of the marked state $\ket{w}$, and then the diffusion operator
+\begin{equation}
+  D = 2\ket{s}\bra{s} - I.
+  \label{eq:diffusion}
+\end{equation}
+
+After $k$ iterations the marked state is measured with probability $\sin^2\big((2k+1)\theta\big)$, where $\sin\theta = 1/\sqrt{N}$. For $N = 4$, $\theta = \pi/6$, so a single iteration gives $\sin^2(\pi/2) = 1$. The circuit in Figure~\ref{fig:grover-2q} marks $\ket{11}$ and runs one iteration.
+
+% begin circuit fig:grover-2q
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% qreg q[2];
+% creg c[2];
+% h q;
+% cz q[0],q[1];
+% h q;
+% x q;
+% cz q[0],q[1];
+% x q;
+% h q;
+% measure q -> c;
+\begin{figure}[ht]
+  \centering
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{H} & \ctrl{1} & \gate{H} & \gate{X} & \ctrl{1} & \gate{X} & \gate{H} & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{H} & \control{} & \gate{H} & \gate{X} & \control{} & \gate{X} & \gate{H} & \meter{}
+  \end{quantikz}
+  \caption{Grover's search for $\ket{11}$ on two qubits: the oracle, then the diffusion step.}
+  \label{fig:grover-2q}
+\end{figure}
+% end circuit fig:grover-2q
+
+\section{Three qubits}
+
+For $N = 8$, one iteration finds the marked item with probability $\sin^2(3\theta) = 25/32 \approx 0.78$. The circuit in Figure~\ref{fig:grover-3q} marks the state with $q_0 = q_1 = 1$ and $q_2 = 0$, and Figure~\ref{fig:grover-3q-counts} shows a simulated run of it.
+
+% begin circuit fig:grover-3q
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% qreg q[3];
+% creg c[3];
+% h q;
+% barrier q;
+% x q[2];
+% h q[2];
+% ccx q[0],q[1],q[2];
+% h q[2];
+% x q[2];
+% barrier q;
+% h q;
+% x q;
+% h q[2];
+% ccx q[0],q[1],q[2];
+% h q[2];
+% x q;
+% h q;
+% measure q -> c;
+\begin{figure}[ht]
+  \centering
+  \begin{adjustbox}{max width=\linewidth}
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{H} &  &  & \ctrl{2} &  &  & \gate{H} & \gate{X} &  & \ctrl{2} & \gate{X} & \gate{H} & \meter{} & \\
+    \lstick{$\ket{0}$} & \gate{H} &  &  & \ctrl{1} &  &  & \gate{H} & \gate{X} &  & \ctrl{1} & \gate{X} & \gate{H} & \meter{} & \\
+    \lstick{$\ket{0}$} & \gate{H} & \gate{X} & \gate{H} & \targ{} & \gate{H} & \gate{X} & \gate{H} & \gate{X} & \gate{H} & \targ{} & \gate{H} & \gate{X} & \gate{H} & \meter{}
+  \end{quantikz}
+  \end{adjustbox}
+  \caption{Grover's search on three qubits, one iteration: the oracle marks $q_0 = q_1 = 1$, $q_2 = 0$, then the diffusion step.}
+  \label{fig:grover-3q}
+\end{figure}
+% end circuit fig:grover-3q
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, symbolic x coords={000,001,010,011,100,101,110,111}, xtick=data,
+        xlabel={Outcome}, ylabel={Counts}, ymin=0, width=0.6\linewidth, height=5cm]
+      \addplot coordinates {(000,24) (001,25) (010,26) (011,801) (100,30) (101,25) (110,35) (111,34)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Simulated measurement counts for Figure~\ref{fig:grover-3q}, 1000 shots.}
+  \label{fig:grover-3q-counts}
+\end{figure}
+
+More iterations do not always help: the probability rises and falls with $k$ (Figure~\ref{fig:success}), so stopping at the right number of iterations matters~\cite{boyer1998}.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.8\linewidth]{figures/grover-success.pdf}
+  \caption{The probability of measuring the marked item after $k$ iterations, $\sin^2\big((2k+1)\theta\big)$, for $n = 3$, $4$ and $5$ qubits.}
+  \label{fig:success}
+\end{figure}
+
+\section{One qubit's state}
+
+A single qubit's state can be drawn on the Bloch sphere (Figure~\ref{fig:bloch}). A pure state such as $TH\ket{0}$ lies on the sphere's surface; a qubit entangled with others, such as $q_0$ in Figure~\ref{fig:grover-3q} before the measurements, lies inside it.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.45\linewidth]{figures/bloch.pdf}
+  \caption{The state $TH\ket{0}$ on the Bloch sphere.}
+  \label{fig:bloch}
+\end{figure}
+
+The circuits in this sample are drawn with quantikz~\cite{kay2018}; the notation follows~\cite{nielsen2010}.
+
+\bibliographystyle{plain}
+\bibliography{round1}
+
+\end{document}

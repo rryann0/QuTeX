@@ -129,3 +129,17 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-06: Narrow windows are committed on `narrow-windows` (his word).
 - 2026-12-06: `;`, `:`, `)`, `?` and `!` right after inline math stay on the math's line too, like commas and full stops (his pick, against mine of leaving them).
 - 2026-12-06: Keeping all closing punctuation with the math (`src/editor/hang.ts`) is committed on `narrow-windows` (his word).
+- 2026-12-06: v0.2 (steps 1 to 4) and narrow windows are merged into `main` and pushed to GitHub (98da3ee, his word).
+- 2026-12-06: v0.3 is built histograms first: (1) the simulator and histograms in the `.tex`, checked against Qiskit Aer, (2) Run and the histogram block in the editor, (3) image figures, (4) Bloch spheres and pasting Qiskit code (the user's Python), (5) citations (his pick). Image figures come before Bloch spheres because a Bloch sphere is saved as an image figure.
+- 2026-12-06: v0.3's round 1 of pictures shows all of v0.3 at once: the histogram, the image figure, the Bloch sphere, and the References panel with the cite picker, with looks for each (his pick, against mine of the histogram alone).
+- 2026-12-06: Citations read a `thebibliography` list as well as a `.bib` file: it becomes a References block whose entries (key and text) can be edited, and the cite picker searches its keys too (his pick). His paper keeps its references this way.
+- 2026-12-06: The histogram is look A of v0.3's round 1: Run on the circuit's toolbar puts the counts under the circuit as a histogram figure, with Run again on it. The circuit editor also gets look B's Outcomes column: the exact chance of each outcome, updated as gates change, and a button that runs the circuit into its histogram (my pick, his word).
+- 2026-12-06: The histogram in the PDF is style B: pgfplots with the count on each bar, a light grid, no box, plain grey bars, outcomes in Qiskit's order (q₂q₁q₀) and that order written on the axis (his pick).
+- 2026-12-06: An image figure's width is set with Half, 80% and Full in its toolbar and a slider in Settings (look A; no drag handles) (his pick).
+- 2026-12-06: A Bloch sphere's state is edited in a panel on the block (look A), typed or taken from a circuit; no dock (his pick).
+- 2026-12-06: Bloch spheres are drawn by Qiskit (`plot_bloch_vector`) with labels bigger than its default, none of them cut off (his pick; QuTiP is not used).
+- 2026-12-06: References are edited in a panel on the right (look A): search, how often each is cited, an entry's BibTeX (or key and text in a `thebibliography`), Paste BibTeX and Import .bib… (his pick, against mine of editing in place).
+- 2026-12-06: A cite chip in the text shows the number the PDF prints, [3], with the key under the pointer (his pick).
+- 2026-12-06: The new kinds' colours: histogram green (#15803d), image slate (#475569), Bloch sphere magenta (#a21caf), references stone (#78716c) (his pick).
+- 2026-12-06: The toolbar gets one Figure button with a short menu (Image, Bloch sphere) and a Cite button beside Inline math (his pick). Whether the insert buttons then keep their labels at 1470 is checked when it is built.
+- 2026-12-06: Round 1 of v0.3's pictures is committed on `v0.3-step-1` (his word).

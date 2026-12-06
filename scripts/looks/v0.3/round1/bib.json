@@ -1,0 +1,27 @@
+[
+ {
+  "key": "bennett1997",
+  "number": 1,
+  "printed": "Charles~H. Bennett, Ethan Bernstein, Gilles Brassard, and Umesh Vazirani. \\newblock Strengths and weaknesses of quantum computing. \\newblock {\\em SIAM Journal on Computing}, 26(5):1510--1523, 1997."
+ },
+ {
+  "key": "boyer1998",
+  "number": 2,
+  "printed": "Michel Boyer, Gilles Brassard, Peter H{\\o}yer, and Alain Tapp. \\newblock Tight bounds on quantum searching. \\newblock {\\em Fortschritte der Physik}, 46(4--5):493--505, 1998."
+ },
+ {
+  "key": "grover1996",
+  "number": 3,
+  "printed": "Lov~K. Grover. \\newblock A fast quantum mechanical algorithm for database search. \\newblock In {\\em Proceedings of the Twenty-Eighth Annual {ACM} Symposium on Theory of Computing}, pages 212--219. ACM, 1996."
+ },
+ {
+  "key": "kay2018",
+  "number": 4,
+  "printed": "Alastair Kay. \\newblock Tutorial on the {Quantikz} package. \\newblock arXiv:1809.03842, 2018."
+ },
+ {
+  "key": "nielsen2010",
+  "number": 5,
+  "printed": "Michael~A. Nielsen and Isaac~L. Chuang. \\newblock {\\em Quantum Computation and Quantum Information}. \\newblock Cambridge University Press, 10th anniversary edition, 2010."
+ }
+]

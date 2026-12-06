@@ -27,7 +27,7 @@ What both share:
 - A selected block gets a thin outline and its type, in a small tinted tag, in the left margin; when the margin is too narrow for it (a narrow window), the tag sits on the outline's top edge, at the right. The outline is blue, or its kind's colour (below); red when the block has an error.
 - A narrow window (his picks of 2026-12-06): in Page, the white page narrows to fit when the window is too narrow for its 816px, its side margins first (from 104px down to 28px), keeping the type's size, so the equation numbers stay in view. In Three panes the column's margins narrow the same way, and in a window under 1000 wide Three panes starts with the sidebar hidden: on switching to it, on opening a file in it, and when the window is made that narrow. The sidebar button brings it back; it comes back by itself once the window is 1000 wide or more, or the layout is Page, unless it was hidden or shown by hand in between.
 - Punctuation after inline math stays with it (his picks of 2026-12-06): WebKit allows a line break after any piece of math, so closing punctuation straight after math that is a few pixels too wide hangs into the margin instead of starting the next line: commas, full stops, semicolons, colons, question and exclamation marks, closing brackets and closing quotes, alone or several together. A space at a line's end hangs past it, as in the PDF. Commas and full stops hang by CSS (`hanging-punctuation`); the rest are measured once the text is laid out and given a negative margin as wide as themselves (`src/editor/hang.ts`), only ever at a line's end. Only the view changes: the file is the same.
-- Colour (his pick of 2026-12-06, looks A and B of `screens/colour-1/`; built: `screens/colour/`): the title bar, with its toolbar, is the icon's blue (#2563EB) with white icons and words on it, in a document's window and on the home screen; the style menu stays a white box, and the error count a pale red tag. Below it, each kind of block that is more than text has its own colour, the same wherever it shows: equation violet, list teal, raw LaTeX amber, circuit blue. It colours the insert list's and the `/` menu's icons, a dot before each equation and figure in the outline, the selected block's outline and tag, the Selected block pane's heading and the circuit editor's name. Text, headings, the title and the abstract stay ink. Raw LaTeX's box on the page is a warm white, so code stands apart from the paper. Text on colour is at least 4.5:1 and icons 3:1.
+- Colour (his pick of 2026-12-06, looks A and B of `screens/colour-1/`; built: `screens/colour/`): the title bar, with its toolbar, is the icon's blue (#2563EB) with white icons and words on it, in a document's window and on the home screen; the style menu stays a white box, and the error count a pale red tag. Below it, each kind of block that is more than text has its own colour, the same wherever it shows: equation violet, list teal, raw LaTeX amber, circuit blue. It colours the insert list's and the `/` menu's icons, a dot before each equation and figure in the outline, the selected block's outline and tag, the Selected block pane's heading and the circuit editor's name. From v0.3 (his pick of 2026-12-06): histogram green (#15803d), image slate (#475569), Bloch sphere magenta (#a21caf), references stone (#78716c); the References block has no dot in the outline, as the title and abstract have none. Text, headings, the title and the abstract stay ink. Raw LaTeX's box on the page is a warm white, so code stands apart from the paper. Text on colour is at least 4.5:1 and icons 3:1.
 - The document's text uses KaTeX's Computer Modern-style font, so text, math and the PDF look alike. The interface uses the system font. Icons are Lucide. The PDF is drawn by pdf.js.
 
 ## Home screen
@@ -380,6 +380,9 @@ Built in v0.2 step 4. Pictures: `screens/v0.2-step-4/`.
 
 An image in `figures/`, with `width` (part of the line width), caption, label, placement.
 
+- The toolbar's Figure button opens a short menu, Image and Bloch sphere (his pick of 2026-12-06). Image picks an image or PDF, copies it into `figures/` beside the `.tex` and puts it in as a figure.
+- Selected, the figure has Replace…, the width as Half, 80% and Full, and Settings: label, placement and a slider for any other width (his pick, look A of `screens/v0.3-round-1/`; no drag handles).
+
 ```latex
 \begin{figure}[ht]
   \centering
@@ -391,13 +394,15 @@ An image in `figures/`, with `width` (part of the line width), caption, label, p
 
 ### Citations (v0.3)
 
-- `<name>.bib` sits next to the document and is edited in a References panel: paste BibTeX entries or import a `.bib` file. Looking entries up by DOI would need the internet, which the app doesn't use.
-- Typing `[@` or the toolbar's cite button searches the keys and inserts `\cite{key}`.
-- A References block at the end writes `\bibliographystyle{plain}` and `\bibliography{<name>}`. latexmk runs BibTeX by itself.
+- `<name>.bib` sits next to the document and is edited in a References panel on the right, like the Document panel (his pick of 2026-12-06, look A of `screens/v0.3-round-1/`): a search by author, title, year or key; each entry with its authors, year, title, key, the number the PDF gives it and how often the document cites it; an opened entry's BibTeX to edit, with Cite here and Remove; Paste BibTeX and Import .bib…. Looking entries up by DOI would need the internet, which the app doesn't use.
+- A `thebibliography` list in the file is read too (decision of 2026-12-06): it becomes the References block, and the panel edits each entry as a key and its text, as LaTeX, with Add a reference in place of Paste BibTeX.
+- Typing `[@`, or the Cite button beside Inline math, opens a list of the references at the cursor, found by author, title, year or key; ↩ inserts `\cite{key}`.
+- A cite chip shows the number the PDF prints, [3], with its key under the pointer (his pick): the number from the last compile's `.bbl`, or a `thebibliography`'s own order; the key until there is one.
+- A References block at the end writes `\bibliographystyle{plain}` and `\bibliography{<name>}`, and shows the list as the PDF prints it. latexmk runs BibTeX by itself.
 
 ### Histogram (v0.3)
 
-Run on a circuit block runs our TypeScript simulator (`shots`, `seed`) and adds a histogram block linked to the circuit. The counts are written into the `.tex` as text and drawn by TeX with pgfplots, and the caption starts by saying they are simulated. With the sample circuit, 1000 shots give 1000 counts of `11` (Qiskit Aer gave the same on this Mac):
+Run, on a circuit block's toolbar, runs our TypeScript simulator (`shots`, `seed`) and adds a histogram block linked to the circuit, under it (his pick of 2026-12-06, look A of `screens/v0.3-round-1/`). The counts are written into the `.tex` as text and drawn by TeX with pgfplots, and the caption starts by saying they are simulated. With the sample circuit, 1000 shots give 1000 counts of `11` (Qiskit Aer gave the same on this Mac):
 
 ```latex
 % begin histogram fig:grover-2q-counts from fig:grover-2q shots=1000 seed=1
@@ -405,8 +410,12 @@ Run on a circuit block runs our TypeScript simulator (`shots`, `seed`) and adds 
   \centering
   \begin{tikzpicture}
     \begin{axis}[ybar, symbolic x coords={00,01,10,11}, xtick=data,
-        xlabel={Outcome}, ylabel={Counts}, ymin=0, width=0.6\linewidth, height=5cm]
-      \addplot coordinates {(00,0) (01,0) (10,0) (11,1000)};
+        xlabel={Outcome ($q_1q_0$)}, ylabel={Counts}, ymin=0,
+        width=0.6\linewidth, height=5cm, bar width=13pt,
+        axis lines*=left, ymajorgrids, grid style={black!12},
+        nodes near coords, nodes near coords style={font=\footnotesize},
+        enlarge y limits={upper, value=0.12}]
+      \addplot[fill=black!25, draw=black] coordinates {(00,0) (01,0) (10,0) (11,1000)};
     \end{axis}
   \end{tikzpicture}
   \caption{Simulated measurement counts for Figure~\ref{fig:grover-2q}, 1000 shots.}
@@ -423,11 +432,19 @@ Why pgfplots and not matplotlib (decided 2026-12-05):
 - pgfplots 1.18.2 is in TeX Live 2026 here, and a page with this histogram compiled in 0.44 s per pass on this Mac.
 - Cost: pgfplots' look is set by its options rather than matplotlib's styles, and a histogram for many qubits (dozens of outcomes) needs care with the axis labels.
 
-If the circuit changes after a run, the histogram says it is out of date until Run is pressed again.
+The drawing is style B of round 1 (his pick of 2026-12-06): the count on each bar, a light grid, no box, plain grey bars, and outcomes in Qiskit's order, the last qubit first ($q_1q_0$, $q_2q_1q_0$), with that order written on the axis. Outcomes are kept as a sorted list, never as an object's keys (JavaScript lists `100` before `000` there). Checked: this example compiles in TeX Live 2026 with no warnings.
+
+Selected, the histogram has Run again, Copy as pgfplots, Save as .tex figure and Settings: label, placement, shots, seed, bars as counts or chances, and which way round the outcomes are written. In Three panes, the Selected block pane shows the same, with the counts as a table.
+
+The circuit editor gets an Outcomes column beside its settings (his pick, from look B): the exact chance of each outcome from the state before the measurements, worked out again as gates change, with Shots, Seed and "Run into Figure n".
+
+If the circuit changes after a run, the histogram fades and says it is out of date until Run again is pressed. The file keeps the old counts until then.
 
 ### Bloch sphere (v0.3)
 
-Needs the user's own Python with Qiskit or QuTiP (decision of 2026-12-05). Input: a single-qubit state as amplitudes or a Bloch vector, or one qubit of a circuit after a chosen step (its reduced state, computed by our simulator). The app runs Qiskit's `plot_bloch_vector` or QuTiP's `Bloch` on it, saves `figures/<label>.pdf`, and writes a figure like the one above with the state in its marker comment. Without Python, the block says what to install.
+Needs the user's own Python with Qiskit (decision of 2026-12-05; Qiskit only, his pick of 2026-12-06). Input: a single-qubit state typed as a ket, such as `(|0> + e^(i pi/4)|1>)/sqrt(2)`, or one of six common states, or one qubit of a circuit after a chosen gate (its reduced state, computed by our simulator). The state is edited in a panel on the selected block (his pick, look A of `screens/v0.3-round-1/`), which shows it as math with its angles and Bloch vector. The app runs Qiskit's `plot_bloch_vector` on it, saves `figures/<label>.pdf`, and writes a figure like the one above with the state in its marker comment. Without Python, the block says what to install, with a button to pick a Python.
+
+The labels are drawn at font size 20 (Qiskit's `plot_bloch_vector` leaves them at matplotlib's 10, about 4.5 pt in the paper), and none may be cut off (his pick). Checked on 2026-12-06 with Qiskit 2.2.1: matplotlib's tight crop measures 3D text before placing it, so it cuts the top of $|0\rangle$ at 24 and above. So the figure is saved whole with the sphere drawn smaller inside it (axes at 0.12 to 0.88 of the figure), then cropped to its ink with TeX Live's `pdfcrop --margins 4`. At 0.45 of the line width the labels are then about the size of 11 pt text.
 
 ## Compiling
 

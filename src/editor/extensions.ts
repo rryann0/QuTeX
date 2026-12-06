@@ -25,6 +25,7 @@ import { MathView } from './views/MathView.tsx';
 import { RawView } from './views/RawView.tsx';
 import { TitleView } from './views/TitleView.tsx';
 import { CircuitView } from './views/CircuitView.tsx';
+import { RawOrLook, V03 } from '../looks/v03/index.tsx';
 import { leaveCaption, selectFigure } from './circuits.ts';
 
 // A block view's outer element carries what the CSS and the outline need:
@@ -33,7 +34,7 @@ import { leaveCaption, selectFigure } from './circuits.ts';
 // circuit's toolbar (shown when it is selected) and an equation's and a
 // figure's numbers are decorations: those two are drawn again then too, or
 // an equation put in above another left both numbered (1).
-function blockView(component: ComponentType<ReactNodeViewProps>, className: string, kind: 'circuit' | 'equation' | null = null) {
+function blockView(component: ComponentType<ReactNodeViewProps>, className: string, kind: 'circuit' | 'equation' | 'redraw' | null = null) {
   const redraw = { update: ({ updateProps }: { updateProps: () => void }) => (updateProps(), true) };
   return ReactNodeViewRenderer(component, {
     className: `block ${className}`,
@@ -50,7 +51,8 @@ function blockView(component: ComponentType<ReactNodeViewProps>, className: stri
 
 const VIEWS: Record<string, () => ReturnType<typeof ReactNodeViewRenderer>> = {
   equation: () => blockView(EquationView, 'b-eqblock', 'equation'),
-  raw: () => blockView(RawView, 'b-raw'),
+  // Round 1 of v0.3 (src/looks/v03/): with ?v03= the new blocks' looks, drawn again with their decorations.
+  raw: () => (V03 ? blockView(RawOrLook, 'b-raw', 'redraw') : blockView(RawView, 'b-raw')),
   title: () => blockView(TitleView, 'b-title'),
   circuit: () => blockView(CircuitView, 'b-circuit', 'circuit'),
   math: () => ReactNodeViewRenderer(MathView, { as: 'span', className: 'math' }),

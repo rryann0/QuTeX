@@ -9,6 +9,7 @@ import type { EditorState } from '@tiptap/pm/state';
 import { plainText } from '../latex/inline.ts';
 import { currentTopPos, numbersKey } from '../editor/plugins.ts';
 import { nodeData } from '../editor/convert.ts';
+import { lookKind } from '../looks/v03/flag.ts';
 
 interface Item {
   kind: string; // the block's type, for styling
@@ -38,6 +39,12 @@ function outlineItems(state: EditorState): Item[] {
       if (nums.length) items.push({ kind: name, label: `Equation (${nums.join(', ')})`, num: '', depth: 1, pos, active: false });
     } else if (name === 'circuit') {
       items.push({ kind: name, label: `Figure ${numbers.figure.get(id) ?? ''}, circuit`, num: '', depth: 1, pos, active: false });
+    } else if (name === 'raw' && lookKind(node.attrs.latex as string)) {
+      // Round 1 of v0.3 (src/looks/v03/).
+      const kind = lookKind(node.attrs.latex as string)!;
+      const label = /\\label\{([^}]*)\}/.exec(node.attrs.latex as string)?.[1];
+      const text = kind === 'References' ? 'References' : `Figure ${(label && numbers.labels.get(label)) ?? ''}, ${{ Histogram: 'histogram', Figure: 'image', 'Bloch sphere': 'Bloch sphere' }[kind]}`;
+      items.push({ kind, label: text, num: '', depth: kind === 'References' ? 0 : 1, pos, active: false });
     } else return;
     if (here !== null && pos <= here) activeAt = items.length - 1;
   });

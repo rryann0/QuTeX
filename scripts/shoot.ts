@@ -12,13 +12,17 @@
 //   node scripts/shoot.ts colour colour                the colours he picked: the blue band and the kinds' colours
 //   node scripts/shoot.ts v0.2-step-4 notation         v0.2 step 4's: kets typed, the |ψ⟩ menu, its Settings switch
 //   node scripts/shoot.ts narrow narrow                narrow windows: the second row, the page fitted, Three panes
+//   node scripts/shoot.ts v0.3-round-1 v03             v0.3 round 1: the looks for histograms, figures, Bloch spheres, citations
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
 // With his paper in assets-inbox/ (never in git), it also takes its title
 // block, into screens/ only.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { webkit } from 'playwright';
@@ -27,7 +31,7 @@ import type { DevHooks } from '../src/App.tsx';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation' or 'narrow': one set of pictures alone
+const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation', 'narrow' or 'v03': one set of pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -1156,9 +1160,303 @@ async function punctuation(page: Page, on: boolean) {
   console.log(`punctuation picture: the text ${found}px wide`);
 }
 
+// ---- v0.3 round 1: the looks (src/looks/v03/), before anything is built ----------
+// The sample is scripts/looks/v0.3/round1/round1.tex, opened by its real path
+// so TeX finds figures/ and round1.bib beside it. Its data is real:
+// make_data.py ran Qiskit Aer, QuTiP and matplotlib; make_tex.ts ran BibTeX.
+
+const ROUND1 = fileURLToPath(new URL('./looks/v0.3/round1/', import.meta.url));
+async function openRound(page: Page, file = 'round1.tex') {
+  const path = ROUND1 + file;
+  await inPage(page, (q, [p, t]: string[]) => (q.fake.put(p, t), q.open(p)), [path, readFileSync(path, 'utf8')]);
+  await page.waitForSelector('.look-block');
+  await compiledNow(page);
+  // Every picture on the page drawn: the circuits' and the new blocks'.
+  await page.waitForFunction(() => [...document.querySelectorAll('.b-circuit canvas, .look-block canvas')].every((c) => (c as HTMLElement).dataset.rendered === 'yes'), null, {
+    timeout: 30000,
+  });
+  await page.waitForTimeout(300);
+}
+// Scrolls the document so the nth `selector` starts `top` px below the window's top.
+async function scrollTo(page: Page, selector: string, top: number, nth = 0) {
+  await page.evaluate(
+    ([s, t, n]) => {
+      const el = document.querySelectorAll(s)[n as number] as HTMLElement;
+      const scroller = document.querySelector('.editor-scroll')!;
+      scroller.scrollTop += el.getBoundingClientRect().top - (t as number);
+    },
+    [selector, top, nth] as const,
+  );
+  await page.waitForTimeout(150);
+}
+const lookBlock = (kind: string) => `.look-block[data-look-kind="${kind}"]`;
+async function selectLook(page: Page, kind: string) {
+  await scrollTo(page, lookBlock(kind), 300);
+  await page.locator(`${lookBlock(kind)} .fig-picture, ${lookBlock(kind)} .look-refs-h`).first().click();
+  await page.waitForTimeout(250);
+}
+const drawn = (page: Page) =>
+  page.waitForFunction(() => [...document.querySelectorAll('.look-block canvas, .b-circuit canvas, .ce canvas')].every((c) => (c as HTMLElement).dataset.rendered === 'yes'), null, {
+    timeout: 30000,
+  });
+
+// A sheet of real output for a picture that isn't the app: PNGs Ghostscript
+// made from PDFs, side by side, each with a caption.
+function sheet(items: { png: string; caption: string; width: number }[], title: string): string {
+  const imgs = items
+    .map((it) => `<figure><img src="data:image/png;base64,${readFileSync(it.png).toString('base64')}" style="width:${it.width}px"><figcaption>${it.caption}</figcaption></figure>`)
+    .join('');
+  return `<!doctype html><meta charset="utf-8"><style>body{margin:40px;font:15px/1.5 -apple-system,sans-serif;color:#18181b}h1{font-size:18px;margin:0 0 24px}figure{display:inline-block;vertical-align:top;margin:0 36px 24px 0}img{display:block;border:1px solid #e4e4e7}figcaption{margin-top:10px;max-width:420px}</style><h1>${title}</h1>${imgs}`;
+}
+function pdfPng(pdf: string, png: string, dpi: number) {
+  execFileSync('gs', ['-q', '-dNOPAUSE', '-dBATCH', '-sDEVICE=png16m', `-r${dpi}`, '-dTextAlphaBits=4', '-dGraphicsAlphaBits=4', `-sOutputFile=${png}`, pdf]);
+}
+
+// The histogram as TeX draws it: the spec's look, numbers on the bars, and the
+// outcomes in reading order. Compiled here with latexmk from the real counts.
+function histogramStyles(): { png: string; caption: string; width: number }[] {
+  const counts = JSON.parse(readFileSync(ROUND1 + 'data.json', 'utf8')).counts as Record<string, number>;
+  const qiskitOrder = Object.keys(counts).sort();
+  const reading = qiskitOrder.map((o) => [[...o].reverse().join(''), counts[o]] as const).sort(([a], [b]) => a.localeCompare(b));
+  const plot = (opts: string, xs: readonly (readonly [string, number])[], xlabel: string) =>
+    `\\begin{tikzpicture}\\begin{axis}[ybar, symbolic x coords={${xs.map(([o]) => o).join(',')}}, xtick=data, xlabel={${xlabel}}, ylabel={Counts}, ymin=0, width=216pt, height=5cm${opts}]\n\\addplot${opts.includes('fill') ? '[fill=black!25, draw=black]' : ''} coordinates {${xs.map(([o, n]) => `(${o},${n})`).join(' ')}};\n\\end{axis}\\end{tikzpicture}`;
+  const tidy = ', axis lines*=left, ymajorgrids, grid style={black!12}, nodes near coords, nodes near coords style={font=\\footnotesize}, enlarge y limits={upper, value=0.12}, bar width=13pt, fill';
+  const docs = {
+    spec: plot('', qiskitOrder.map((o) => [o, counts[o]] as const), 'Outcome'),
+    tidy: plot(tidy, qiskitOrder.map((o) => [o, counts[o]] as const), 'Outcome ($q_2q_1q_0$)'),
+    reading: plot(tidy, reading, 'Outcome ($q_0q_1q_2$)'),
+  };
+  const dir = mkdtempSync(join(tmpdir(), 'qutex-hist-'));
+  const out: { png: string; caption: string; width: number }[] = [];
+  const captions = {
+    spec: 'A. As the spec has it: pgfplots’ own look, outcomes as Qiskit prints them (c[2] c[1] c[0]), so 011 is q₀ = 1, q₁ = 1, q₂ = 0.',
+    tidy: 'B. The same counts with the number on each bar, a light grid, no box, plain grey bars, and the order said on the axis.',
+    reading: 'C. As B, with the outcomes in reading order, q₀ first: the marked state reads 110, as the circuit’s wires go from the top.',
+  };
+  for (const [name, tikz] of Object.entries(docs)) {
+    writeFileSync(join(dir, `${name}.tex`), `\\documentclass[border=4pt]{standalone}\n\\usepackage{pgfplots}\n\\pgfplotsset{compat=1.18}\n\\begin{document}\n${tikz}\n\\end{document}\n`);
+    execFileSync('latexmk', ['-norc', '-pdf', '-interaction=nonstopmode', `${name}.tex`], { cwd: dir, env: { ...process.env, PATH: `/Library/TeX/texbin:${process.env.PATH}` }, stdio: 'ignore' });
+    pdfPng(join(dir, `${name}.pdf`), join(dir, `${name}.png`), 220);
+    out.push({ png: join(dir, `${name}.png`), caption: captions[name as keyof typeof captions], width: 420 });
+  }
+  return out;
+}
+
+const v03: CompileShot[] = [
+  {
+    png: 'hist-run.png',
+    url: '?v03=a',
+    about: 'Histogram, look A. Run sits on the circuit’s toolbar beside Edit circuit. It runs the circuit (1000 shots) and puts its counts under it as a new figure, drawn by TeX with pgfplots. Here Figure 3 is already there. These counts are a real run of Figure 2 in Qiskit Aer (seed 1); in the app they would come from QuTeX’s own simulator.',
+    run: async (page) => {
+      await openRound(page);
+      await scrollTo(page, '.b-circuit', 330, 1);
+      await page.locator('.b-circuit .fig-picture').nth(1).click();
+      await page.waitForTimeout(200);
+      await scrollTo(page, '.b-circuit.selected', 70);
+      await drawn(page);
+    },
+  },
+  {
+    png: 'hist-selected.png',
+    url: '?v03=a&scene=settings',
+    about: 'Histogram, look A, the histogram selected: Run again (its shots and seed under the pointer), Copy as pgfplots and Save as .tex figure (as the circuit has), and Settings: label, placement, shots and seed, bars as counts or chances, and which way round the outcomes are written.',
+    run: async (page) => {
+      await openRound(page);
+      await selectLook(page, 'Histogram');
+      await scrollTo(page, `${lookBlock('Histogram')}`, 70);
+      await drawn(page);
+    },
+  },
+  {
+    png: 'hist-stale.png',
+    url: '?v03=a',
+    about: 'Both looks: a Z gate added to the circuit after the run (its picture drawn again by TeX). The histogram fades and says so until Run again is pressed. The file keeps the old counts until then, with “from fig:grover-3q” in the marker line.',
+    run: async (page) => {
+      await openRound(page);
+      await page.evaluate(() => {
+        const ed = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor;
+        ed.state.doc.forEach((n, pos) => {
+          if (n.type.name === 'circuit' && n.attrs.label === 'fig:grover-3q')
+            ed.view.dispatch(ed.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, qasm: (n.attrs.qasm as string).replace('measure q -> c;', 'z q[1];\nmeasure q -> c;') }));
+        });
+      });
+      await page.waitForSelector('.look-stale');
+      // The circuit's picture is drawn again by TeX after a pause.
+      await page.waitForTimeout(1500);
+      await page.waitForFunction(() => [...document.querySelectorAll('.fig-picture-in')].every((d) => (d as HTMLElement).dataset.state === 'drawn'), null, { timeout: 30000 });
+      await drawn(page);
+      await scrollTo(page, '.b-circuit', 70, 1);
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'hist-dock.png',
+    url: '?v03=b',
+    about: 'Histogram, look B. Run opens the circuit editor with an Outcomes column at its right: the chance of each outcome, worked out exactly from the state and updated as gates change. “Run into Figure 3” samples 1000 shots into the histogram. The chances here are Qiskit’s, exact for this circuit: 25/32 for 011 and 1/32 for each other outcome. The column takes width from the grid, which scrolls sooner.',
+    run: async (page) => {
+      await openRound(page);
+      await scrollTo(page, '.b-circuit', 330, 1);
+      await page.locator('.b-circuit .fig-picture').nth(1).click();
+      await page.waitForTimeout(200);
+      await page.getByRole('toolbar', { name: 'Circuit block' }).getByRole('button', { name: 'Run' }).click();
+      await page.waitForSelector('.look-outcomes');
+      await page.waitForTimeout(400);
+      await scrollTo(page, lookBlock('Histogram'), 70);
+      await drawn(page);
+    },
+  },
+  {
+    png: 'hist-panes.png',
+    url: '?v03=a',
+    about: 'Histogram in Three panes: its fields in Selected block. The counts can be read (and later edited by hand), and the LaTeX box shows what the file holds: the marker lines with the circuit it came from, its shots and seed, around an ordinary pgfplots figure.',
+    run: async (page) => {
+      await openRound(page);
+      await toPanes(page);
+      await page.waitForTimeout(400);
+      await selectLook(page, 'Histogram');
+      await page.getByRole('tab', { name: 'Selected block' }).click();
+      await scrollTo(page, lookBlock('Histogram'), 70);
+      await drawn(page);
+    },
+  },
+  {
+    png: 'hist-figure.png',
+    about: 'The histogram as TeX draws it in the paper, three ways, from the same real counts. Which look, and which way round the outcomes are written, is one of the questions.',
+    run: async (page) => {
+      await page.setContent(sheet(histogramStyles(), 'The histogram in the PDF: three ways (compiled by TeX, pgfplots 1.18)'));
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'fig-a.png',
+    url: '?v03=a&scene=settings',
+    about: 'Image figure, look A. Figure in the toolbar (and the insert list) picks an image or PDF, copies it into figures/ beside the .tex and puts it in as a figure. Selected, it has Replace… and the width as Half, 80% and Full; Settings has the label, placement and a slider for any width. The image is a matplotlib plot of sin²((2k+1)θ).',
+    run: async (page) => {
+      await openRound(page);
+      await selectLook(page, 'Figure');
+      await scrollTo(page, lookBlock('Figure'), 70);
+      await drawn(page);
+    },
+  },
+  {
+    png: 'fig-b.png',
+    url: '?v03=b&scene=drag',
+    about: 'Image figure, look B: handles on the selected picture’s corners and sides, dragged like a picture in Word. Held part way here: the picture follows, and the label beside it says the width it will be written with (65% of the text width). No width buttons in the toolbar.',
+    run: async (page) => {
+      await openRound(page);
+      await selectLook(page, 'Figure');
+      await scrollTo(page, lookBlock('Figure'), 70);
+      await drawn(page);
+    },
+  },
+  {
+    png: 'bloch-a.png',
+    url: '?v03=a&scene=state',
+    about: 'Bloch sphere, look A: the state is edited in a panel on the block. Typed as a ket, (|0> + e^(i pi/4)|1>)/sqrt(2), shown as math with its angles and Bloch vector, or one of six common states; or “From a circuit” (next picture). The sphere is Qiskit’s plot_bloch_vector, run by your Python and saved as figures/bloch.pdf.',
+    run: async (page) => {
+      await openRound(page);
+      await selectLook(page, 'Bloch sphere');
+      await scrollTo(page, lookBlock('Bloch sphere'), 70);
+      await drawn(page);
+    },
+  },
+  {
+    png: 'bloch-b.png',
+    url: '?v03=b&scene=blochdock,fromcircuit',
+    about: 'Bloch sphere, look B: the state is edited in a dock along the window’s foot, as circuits are, with the sphere drawn beside it. Here it comes from a circuit: q0 of Figure 2 after its last gate. The numbers are Qiskit’s, from q0’s reduced density matrix: (0.50, 0, −0.75), length 0.90, inside the sphere because q0 is entangled with q1 and q2.',
+    run: async (page) => {
+      await openRound(page);
+      await page.waitForSelector('.look-bloch-dock');
+      await selectLook(page, 'Bloch sphere');
+      await scrollTo(page, lookBlock('Bloch sphere'), 70);
+      await drawn(page);
+    },
+  },
+  {
+    png: 'bloch-drawers.png',
+    about: 'The two drawings QuTeX could ask your Python for, of the same state, TH|0⟩. Both are the libraries’ own output, saved as PDF. QuTiP’s cuts off the top of its |0⟩ label when saved.',
+    run: async (page) => {
+      const dir = mkdtempSync(join(tmpdir(), 'qutex-bloch-'));
+      pdfPng(ROUND1 + 'figures/bloch-qiskit.pdf', join(dir, 'q.png'), 150);
+      pdfPng(ROUND1 + 'figures/bloch-qutip.pdf', join(dir, 'u.png'), 150);
+      const made = JSON.parse(readFileSync(ROUND1 + 'data.json', 'utf8')).made_with as Record<string, string>;
+      await page.setContent(
+        sheet(
+          [
+            { png: join(dir, 'q.png'), caption: `Qiskit ${made.qiskit}: plot_bloch_vector([0.71, 0.71, 0]).`, width: 420 },
+            { png: join(dir, 'u.png'), caption: `QuTiP ${made.qutip}: Bloch(), add_vectors, save(format="pdf").`, width: 420 },
+          ],
+          'The Bloch sphere: Qiskit’s drawing or QuTiP’s',
+        ),
+      );
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'bloch-nopython.png',
+    url: '?v03=a&scene=nopython',
+    about: 'A Bloch sphere on a Mac without Qiskit or QuTiP (shown here by pretending; this Mac has both). The block says what is missing, with a button to pick a Python and one to the install steps; the caption and the state stay in the file.',
+    run: async (page) => {
+      await openRound(page);
+      await scrollTo(page, lookBlock('Bloch sphere'), 160);
+    },
+  },
+  {
+    png: 'refs-a.png',
+    url: '?v03=a&scene=refs,entry',
+    about: 'References, look A: a panel on the right, like Document. The list is round1.bib beside the .tex; each row says how often the paper cites it, and opening one shows its BibTeX to edit. Paste BibTeX and Import .bib… add more. On the page, the References block shows the list as the PDF prints it (BibTeX’s own output, plain style).',
+    run: async (page) => {
+      await openRound(page);
+      await selectLook(page, 'References');
+      await scrollTo(page, lookBlock('References'), 110);
+    },
+  },
+  {
+    png: 'refs-b.png',
+    url: '?v03=b&scene=entry',
+    about: 'References, look B: no panel; the list is edited where it is. Selected, the References block has Paste BibTeX and Import .bib…; a click on an entry opens its BibTeX under it.',
+    run: async (page) => {
+      await openRound(page);
+      await selectLook(page, 'References');
+      await scrollTo(page, lookBlock('References'), 110);
+    },
+  },
+  {
+    png: 'refs-thebib.png',
+    url: '?v03=b&scene=entry',
+    about: 'Your paper’s case: references written in the file as thebibliography (round1-thebib.tex). The same block, each entry a key and its text as LaTeX; Add a reference in place of Paste BibTeX. In look A the panel shows the same two fields. The cite picker finds these keys too.',
+    run: async (page) => {
+      await openRound(page, 'round1-thebib.tex');
+      await selectLook(page, 'References');
+      await scrollTo(page, lookBlock('References'), 110);
+    },
+  },
+  {
+    png: 'cite.png',
+    url: '?v03=a',
+    about: 'Citing, both looks: typing [@ (or Cite, the “ button beside √) opens a list of the references at the cursor, found by author, title, year or key; “boy” finds Boyer et al. ↩ puts in \\cite{boyer1998}. Cite chips in the text show the number the PDF prints, [2], with the key under the pointer.',
+    run: async (page) => {
+      await openRound(page);
+      // At the end of the paragraph that holds the words.
+      await page.evaluate(() => {
+        const ed = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor;
+        let end = -1;
+        ed.state.doc.forEach((node, p) => {
+          if (end < 0 && node.textContent.includes('asymptotically fewer')) end = p + node.nodeSize - 1;
+        });
+        ed.chain().focus().setTextSelection(end).scrollIntoView().run();
+      });
+      await page.waitForTimeout(150);
+      await page.keyboard.type(' Tight bounds are given in [@boy');
+      await page.waitForSelector('.look-cite');
+      await scrollTo(page, '.look-cite', 330);
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'v03' ? v03 : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();

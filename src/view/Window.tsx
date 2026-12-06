@@ -64,6 +64,7 @@ import type { CircuitAttrs } from './CircuitFields.tsx';
 import { fileName } from '../file/backend.ts';
 import { saveLine } from '../file/status.ts';
 import { Notices } from './Notices.tsx';
+import { BlochDock, CitePicker, LookInspector, ReferencesPanel, V03, lookKind, useLook } from '../looks/v03/index.tsx';
 import type { Notice } from './Notices.tsx';
 
 const NOTES_SHOWN = 3; // the newest notes, when several are up at once
@@ -141,6 +142,8 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
     equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
   if (!shown) return <div className="inspector muted">Click a block to see it here.</div>;
+  // Round 1 of v0.3 (src/looks/v03/): a new kind's fields.
+  if (V03 && !shown.circuit && lookKind(shown.latex)) return <LookInspector editor={editor} latex={shown.latex} />;
   if (shown.circuit) {
     const { attrs, figure, caption } = shown.circuit;
     return (
@@ -257,6 +260,9 @@ export function Window(props: {
   const [rightPane, setRightPane] = useState(true);
   const [tab, setTab] = useState<'pdf' | 'block'>('pdf');
   const [sheet, setSheet] = useState<HTMLElement | null>(null);
+  const look = useLook(); // round 1 of v0.3 (src/looks/v03/)
+  const lookDock = V03 === 'b' && look.blochDock;
+  const refsPanel = V03 === 'a' && look.refs;
   const scroller = useRef<HTMLElement>(null);
   // The Document panel, and the field it opened at; `fromPage`: opened from
   // the title block, so closing it goes back to the page.
@@ -586,7 +592,7 @@ export function Window(props: {
   if (!editor) return null;
   const panes = layout === 'panes';
   return (
-    <div className={`app layout-${layout}${circuitEditor ? ' with-circuit-editor' : ''}`}>
+    <div className={`app layout-${layout}${circuitEditor ? ' with-circuit-editor' : ''}${lookDock && !circuitEditor ? ' with-look-dock' : ''}`}>
       <TitleBar
         editor={editor}
         name={status.name}
@@ -647,11 +653,13 @@ export function Window(props: {
             </PreambleContext.Provider>
             <ListToolbar editor={editor} sheet={sheet} />
             <SlashMenu editor={editor} sheet={sheet} />
+            {V03 && <CitePicker editor={editor} sheet={sheet} />}
           </article>
         </main>
         {/* The Document panel takes a column on the right, in place of the right pane. */}
         {docPanel && <DocumentPanel preamble={preamble} onChange={setPreamble} field={docPanel.field} onClose={closeDocPanel} />}
-        {panes && rightPane && !docPanel && (
+        {refsPanel && !docPanel && <ReferencesPanel editor={editor} />}
+        {panes && rightPane && !docPanel && !refsPanel && (
           <div className="rightpane">
             <div className="pane-tabs" role="tablist" aria-label="Right pane">
               <button type="button" tabIndex={0} role="tab" aria-selected={tab === 'pdf'} onClick={() => setTab('pdf')}>
@@ -672,6 +680,7 @@ export function Window(props: {
       {circuitEditor && (
         <CircuitEditor editor={editor} id={circuitEditor.id} figure={editedFigure} focus={circuitEditor.focus} onClose={closeCircuitEditor} />
       )}
+      {lookDock && !circuitEditor && <BlochDock editor={editor} />}
       </CircuitContext.Provider>
       <Notices notices={notices} onClose={closeNotice} ref={noticesEl} />
       <StatusBar session={session} compiler={compiler} pages={pdfDoc?.numPages ?? null} />

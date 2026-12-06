@@ -16,6 +16,7 @@ import type { Numbers } from '../latex/numbering.ts';
 import { enterCaption, pasteQasm } from './circuits.ts';
 import { braketInText, typedInText } from './notation.ts';
 import { hangPlugin } from './hang.ts';
+import { citeShown } from '../looks/v03/cites.ts';
 
 // ---- Shared between the plugins and the block views ---------------------------
 
@@ -138,7 +139,7 @@ function computeNumbers(doc: PMNode): { numbers: Numbers; decos: DecorationSet }
     const { command, key: label } = node.attrs;
     // What LaTeX prints: the number, ?? for an unknown label, a cite's key.
     const n = numbers.labels.get(label) ?? '??';
-    const shown = command === 'cite' ? `[${label}]` : command === 'eqref' ? `(${n})` : n;
+    const shown = command === 'cite' ? (citeShown(label, doc) ?? `[${label}]`) : command === 'eqref' ? `(${n})` : n;
     decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': shown }));
   });
   return { numbers, decos: DecorationSet.create(doc, decos) };

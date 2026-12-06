@@ -17,6 +17,7 @@ import { CopySave, EditCircuitButton, FigureFields } from '../../view/CircuitFie
 import type { CircuitAttrs } from '../../view/CircuitFields.tsx';
 import { CircuitContext } from './circuitContext.ts';
 import { selectBlock } from './blockView.ts';
+import { RunButton, V03 } from '../../looks/v03/index.tsx';
 
 const REDRAW_AFTER_MS = 350; // once a changed circuit has been still this long
 
@@ -155,6 +156,8 @@ export function CircuitView({ node, editor, getPos, decorations }: ReactNodeView
         <div className="circuit-tools" contentEditable={false}>
           <div className="block-toolbar" role="toolbar" aria-label="Circuit block">
             <EditCircuitButton id={a.id} className={ctx?.editing === a.id ? 'on' : undefined} />
+            {/* Round 1 of v0.3 (src/looks/v03/). */}
+            <RunButton onRun={() => V03 === 'b' && ctx?.edit(a.id)} />
             <CopySave editor={editor} id={a.id} />
             <span className="sep" />
             <button
