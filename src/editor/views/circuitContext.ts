@@ -10,7 +10,7 @@ export interface CircuitActions {
   // Asks where with a Save dialog, then writes it; the file's name, or null
   // when he cancelled.
   saveFile(suggested: string, text: string): Promise<string | null>;
-  note(text: string): void; // a line in the status bar for a few seconds
+  note(text: string, problem?: boolean): void; // a notice at the bottom of the window
 }
 
 export interface CircuitSetting {

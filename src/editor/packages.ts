@@ -2,7 +2,7 @@
 // package the preamble doesn't load (docs/SPEC.md, "The preamble"), and
 // never removes one. Only blocks typed or changed count: opening a file
 // changes nothing in it, and undo and redo add nothing. The window applies
-// it after each change and says so in the status bar.
+// it after each change and says so in a notice at the bottom of the window.
 
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { Transaction } from '@tiptap/pm/state';

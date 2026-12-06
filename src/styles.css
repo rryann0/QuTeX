@@ -1170,10 +1170,6 @@ kbd {
   min-height: 120px;
 }
 /* The status bar's note about a \usepackage line added. */
-.statusbar .added {
-  color: var(--text);
-}
-
 /* ---- Step 5: the home screen (mockups/src/styles.css) --------------------- */
 .home .titlebar {
   gap: 0;
@@ -1514,4 +1510,79 @@ kbd {
   display: flex;
   gap: 6px;
   margin: 8px 0;
+}
+
+/* ---- Notices at the bottom of the window (src/view/Notices.tsx) ----------
+   Cards at the bottom right, the newest lowest (his pick of look B,
+   2026-12-05, from screens/notices-2/). */
+.notices {
+  position: fixed;
+  z-index: 60;
+  right: 16px;
+  bottom: 40px;
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.notice {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 10px 8px 10px 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  animation: notice-in 160ms ease-out;
+}
+.notice.problem {
+  background: #fef6f6;
+  border-color: #f3c4c4;
+}
+.notice-icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent);
+}
+.notice.problem .notice-icon {
+  color: var(--danger);
+}
+.notice-text {
+  flex: 1;
+  min-width: 0;
+}
+.notice-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: -2px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  background: transparent;
+  cursor: default;
+}
+.notice-close:hover {
+  background: var(--hover);
+}
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notice {
+    animation: none;
+  }
 }

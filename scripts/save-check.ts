@@ -52,6 +52,8 @@ const asked = (page: Page) => inPage(page, (q) => q.fake.asked.splice(0), null);
 // What the status bar says about saving (its first part; the rest is about
 // compiling).
 const statusText = (page: Page) => page.locator('.statusbar > [role="status"]').innerText();
+// The notices at the bottom of the window, oldest first.
+const notices = (page: Page) => page.locator('.notice .notice-text').allInnerTexts();
 
 async function open(page: Page, file: string, text = load(file)) {
   await page.evaluate(([n, t]) => (window as unknown as Required<DevHooks>).showTex(n, t), [file, text]);
@@ -134,6 +136,7 @@ try {
     const top = await page.evaluate(() => document.querySelector('.editor-scroll')!.scrollTop);
     check('the reload keeps the scroll position', Math.abs(top - 400) <= 2, `scrollTop ${top}`);
     check('the status bar says it was reloaded', (await statusText(page)) === 'Reloaded: grover-sample.tex was changed in another app', await statusText(page));
+    check('and a note says so', (await notices(page)).includes('Reloaded: grover-sample.tex was changed in another app'), JSON.stringify(await notices(page)));
     check('no question was asked', (await asked(page)).length === 0);
   }
 
@@ -234,11 +237,41 @@ try {
     await page.keyboard.type(' too');
     await page.waitForTimeout(1300);
     const warn = page.locator('.statusbar > [role="status"].warn');
-    check('a failed save shows in the status bar', (await warn.count()) === 1 && (await warn.innerText()).startsWith('Couldn’t save hand-written.tex'));
+    check(
+      'a failed save shows in the status bar in a few words, whole under the pointer',
+      (await warn.count()) === 1 && (await warn.innerText()) === 'Couldn’t save' && ((await warn.getAttribute('title')) ?? '').startsWith('Couldn’t save hand-written.tex: '),
+      `${await warn.innerText()} | ${await warn.getAttribute('title')}`,
+    );
     check('in red', (await warn.evaluate((el) => getComputedStyle(el).color)) === 'rgb(185, 28, 28)');
+    const problem = page.locator('.notice.problem[role="alert"]');
+    check('and pops up as a notice at the bottom', (await problem.count()) === 1 && (await problem.innerText()).startsWith('Couldn’t save hand-written.tex'), await problem.innerText().catch(() => ''));
+    const box = await problem.boundingBox();
+    const caret = async () => inPage(page, () => {
+      const ed = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor;
+      return ed.view.coordsAtPos(ed.state.selection.head).bottom;
+    }, null);
+    check('the line being typed moves up out from under it', !!box && (await caret()) < box.y, `cursor bottom ${await caret()}, notice top ${box?.y}`);
+    await page.keyboard.type(' and');
+    await page.waitForTimeout(100);
+    check('and stays above it while typing', !!box && (await caret()) < box.y, `cursor bottom ${await caret()}, notice top ${box?.y}`);
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(6300);
+    check('it stays after six seconds, as a problem does', (await problem.count()) === 1);
+    await problem.locator('.notice-close').click();
+    check('its × closes it; the status bar still says so', (await problem.count()) === 0 && (await warn.count()) === 1);
+    await page.keyboard.type(' so');
+    await page.waitForTimeout(1300);
+    check('it doesn’t come back while the same problem lasts', (await problem.count()) === 0 && (await warn.count()) === 1);
     await inPage(page, (q, p: string) => void q.fake.failing.delete(p), path);
     await inPage(page, (q) => q.session().save(), null);
     check('⌘S tries again', (await onDisk(page, path)) === (await tex(page)) && (await statusText(page)) === 'Saved automatically');
+    await inPage(page, (q, p: string) => void q.fake.failing.add(p), path);
+    await page.keyboard.type(' again');
+    await page.waitForTimeout(1300);
+    check('failing again after a save, it shows again', (await problem.count()) === 1);
+    await inPage(page, (q, p: string) => void q.fake.failing.delete(p), path);
+    await inPage(page, (q) => q.session().save(), null);
+    check('and leaves once the save works', (await problem.count()) === 0 && (await statusText(page)) === 'Saved automatically');
   }
 
   // A file moved or deleted in another app.
@@ -246,7 +279,8 @@ try {
     const path = await open(page, 'template-paper.tex');
     await inPage(page, (q, p: string) => q.fake.remove(p), path);
     await page.waitForTimeout(1200);
-    check('a file moved or deleted shows in the status bar', (await statusText(page)) === 'template-paper.tex was moved or deleted. ⌘S saves it again where it was.');
+    check('a file moved or deleted shows in the status bar', (await statusText(page)) === 'File moved or deleted', await statusText(page));
+    check('and as a notice', JSON.stringify(await notices(page)) === '["template-paper.tex was moved or deleted. ⌘S saves it again where it was."]', JSON.stringify(await notices(page)));
     await cursorAt(page, 'Introduction');
     await page.keyboard.type(' and aims');
     await page.waitForTimeout(1300);

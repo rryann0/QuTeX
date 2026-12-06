@@ -23,6 +23,10 @@ export const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 
 // "0.5 s", "1.2 s", "14 s"
 export const seconds = (s: number) => `${s < 10 ? s.toFixed(1) : Math.round(s)} s`;
 
+// The PDF compiled, but it couldn't be put next to the document: the notice,
+// and the status bar's red words under the pointer.
+export const placeLine = (name: string) => `The PDF couldn’t be put next to ${name}.`;
+
 // The status bar's part on TeX.
 export function texLine(s: CompileStatus): string {
   if (s.tex === null) return '';

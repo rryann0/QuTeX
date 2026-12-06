@@ -57,14 +57,14 @@ export function insertCircuit(view: EditorView) {
 
 // Pasted text that is OpenQASM becomes circuit blocks; anything else pastes
 // as text (false). QSound's download holds several circuits: each small
-// enough for a figure becomes a block, labeled from its name, and the status
-// bar names the rest (decision of 2026-12-05). `note` puts a line in the
-// status bar.
-export function pasteQasm(view: EditorView, text: string, note: ((text: string) => void) | null): boolean {
+// enough for a figure becomes a block, labeled from its name, and a notice
+// names the rest (decision of 2026-12-05). `note` puts up a notice at the
+// bottom of the window.
+export function pasteQasm(view: EditorView, text: string, note: ((text: string, problem?: boolean) => void) | null): boolean {
   const pasted = readPasted(text);
   if (!pasted) return false;
   if ('error' in pasted) {
-    note?.(`Couldn’t read the pasted OpenQASM. ${pasted.error}`);
+    note?.(`Couldn’t read the pasted OpenQASM. ${pasted.error}`, true);
     return true;
   }
   const { state } = view;

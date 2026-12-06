@@ -182,6 +182,18 @@ try {
   console.log(`error list: first item focused ${first}, Tab to the next ${second}, Esc back to the button ${back}`);
   if (!first || !second || !back) failures++;
 
+  // A problem notice at the bottom (it stays until closed): its × takes the
+  // keyboard.
+  await page.evaluate(() =>
+    (window as unknown as { qutexEditor: { storage: { qutex: { note: (t: string, p: boolean) => void } } } }).qutexEditor.storage.qutex.note(
+      'Couldn’t read the pasted OpenQASM. A check’s own notice.',
+      true,
+    ),
+  );
+  await page.waitForSelector('.notice.problem');
+  await blur();
+  await pass('a notice at the bottom');
+
   // The Settings window (step 5).
   await page.goto('http://localhost:1422/?window=settings');
   await page.waitForSelector('.settings-window input:checked');

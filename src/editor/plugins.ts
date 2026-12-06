@@ -30,8 +30,8 @@ export interface QutexStorage {
   // Opens the Document panel at a field (the window sets it): Enter on the
   // selected title block, or a double click on it.
   openDocument: ((field: 'title' | 'author' | 'date') => void) | null;
-  // Puts a line in the status bar for a few seconds (the window sets it).
-  note: ((text: string) => void) | null;
+  // Puts up a notice at the bottom of the window (the window sets it).
+  note: ((text: string, problem?: boolean) => void) | null;
 }
 
 export const storageOf = (editorStorage: unknown): QutexStorage =>

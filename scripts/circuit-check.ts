@@ -62,7 +62,11 @@ const answer = (page: Page, ...answers: string[]) => inPage(page, (q, a: string[
 const asked = (page: Page) => inPage(page, (q) => q.fake.asked.splice(0), null);
 const copied = (page: Page) => inPage(page, (q) => q.fake.copied.at(-1) ?? null, null);
 const tex = (page: Page) => page.evaluate(() => (window as unknown as { currentTex: () => string }).currentTex());
-const note = (page: Page) => page.locator('.statusbar .added').innerText({ timeout: 500 }).catch(() => '');
+// The notices at the bottom of the window, oldest first; `note`, the newest.
+// `Storage`: where the window's note is, to put up notes of a check's own.
+type Storage = { qutex: { note: (text: string) => void } };
+const notes = (page: Page) => page.locator('.notice .notice-text').allInnerTexts();
+const note = async (page: Page) => (await notes(page)).at(-1) ?? '';
 const preamble = async (page: Page) => {
   const t = await tex(page);
   return t.slice(0, t.indexOf('\\begin{document}'));
@@ -236,7 +240,7 @@ try {
         saved.includes('\\begin{adjustbox}{max width=\\linewidth}'),
       saved.slice(0, 300),
     );
-    check('the status bar says so', (await note(page)) === 'Saved the figure as grover-2q.tex', await note(page));
+    check('a notice says so', (await note(page)) === 'Saved the figure as grover-2q.tex', await note(page));
     written.push({ name: 'saved', text: saved });
     await answer(page, '/sample/grover-sample.tex');
     await tools.getByRole('button', { name: 'Save as .tex figure' }).click();
@@ -263,7 +267,7 @@ try {
     check('a good label goes into \\label{}, and the marker lines follow it', renamed.includes('\\label{fig:grover-two}') && renamed.endsWith('% end circuit fig:grover-two'), renamed.slice(-200));
     check('the panel stays open while typing', await panel.isVisible());
     check('the changed figure is written with its box, so \\usepackage{adjustbox} is added', (await preamble(page)).includes('\\usetikzlibrary{quantikz2}\n\\usepackage{adjustbox}\n'), await preamble(page));
-    check('and the status bar says so', (await note(page)) === 'Added \\usepackage{adjustbox} to the preamble', await note(page));
+    check('and a notice says so', (await note(page)) === 'Added \\usepackage{adjustbox} to the preamble', await note(page));
     await panel.getByRole('combobox', { name: 'Placement' }).selectOption({ label: 'Top of page' });
     await page.waitForTimeout(100);
     check('Placement goes into \\begin{figure}[…]', (await figureText(page, 'fig:grover-two')).includes('\\begin{figure}[t]'));
@@ -442,7 +446,7 @@ try {
       (await preamble(page)).includes('\\usepackage{tikz}\n\\usetikzlibrary{quantikz2}\n\\usepackage{adjustbox}\n'),
       await preamble(page),
     );
-    check('and the status bar says so', (await note(page)) === 'Added \\usepackage{tikz}, \\usetikzlibrary{quantikz2} and \\usepackage{adjustbox} to the preamble', await note(page));
+    check('and a notice says so', (await note(page)) === 'Added \\usepackage{tikz}, \\usetikzlibrary{quantikz2} and \\usepackage{adjustbox} to the preamble', await note(page));
     check('its picture is drawn: two qubits, no gates yet', await drawn(fig));
     const empty = await figureText(page, 'fig:circuit-1');
     check('it writes no \\caption until one is typed', !empty.includes('\\caption') && empty.includes('\\label{fig:circuit-1}'), empty);
@@ -481,7 +485,7 @@ try {
     const holding = await inEditor(page, (ed) => (ed.state.selection.$from.depth ? ed.state.selection.$from.node(1).attrs.label : null), null);
     check('the cursor ends in the last one’s caption', holding === 'fig:harmony-walk-8', String(holding));
     check(
-      'the status bar names the ones left out',
+      'a notice names the ones left out',
       (await note(page)) === 'Left out Groove (80 qubits), Melody (96 qubits), Crash groove (80 qubits) and Glitch (48 qubits): too many qubits for a figure.',
       await note(page),
     );
@@ -493,25 +497,46 @@ try {
     await page.keyboard.press('Enter');
     await paste(page, 'OPENQASM 2.0;\nqreg q[2];\nfoo q[0];');
     check('OpenQASM that doesn’t read makes no block', (await labels(page)).length === 9);
-    check('the status bar says why', (await note(page)).startsWith('Couldn’t read the pasted OpenQASM.'), await note(page));
+    check('a notice says why, as a problem', (await note(page)).startsWith('Couldn’t read the pasted OpenQASM.') && (await page.locator('.notice.problem[role="alert"]').count()) === 1, await note(page));
+    await page.locator('.notice.problem .notice-close').click();
+    check('its × closes it', (await page.locator('.notice.problem').count()) === 0);
     await paste(page, 'Plain words.');
     check('other text pastes as text', (await tex(page)).includes('Plain words.') && before !== (await tex(page)));
     written.push({ name: 'new-circuits', text: await tex(page) });
   }
 
-  // ---- Pasted into a paper without TikZ: two notes, one after the other ----------
+  // ---- Pasted into a paper without TikZ: two notes at once ----------------------
   await open(page, 'template-paper.tex');
   {
     await cursorAfter(page, 'Introduction');
     await page.keyboard.press('Enter');
+    await page.mouse.move(5, 5); // the pointer away from where the notices come up
     await paste(page, fixture('qsound/piece.qasm'));
-    check('the note naming the circuits left out shows first', (await note(page)).startsWith('Left out Groove (80 qubits)'), await note(page));
-    await page.waitForTimeout(6200);
+    const both = await notes(page);
     check(
-      'then the one naming the lines added to the preamble',
-      (await note(page)) === 'Added \\usepackage{tikz}, \\usetikzlibrary{quantikz2} and \\usepackage{adjustbox} to the preamble',
-      await note(page),
+      'the note naming the circuits left out and the one naming the lines added show together, one above the other',
+      both.length === 2 &&
+        both[0].startsWith('Left out Groove (80 qubits)') &&
+        both[1] === 'Added \\usepackage{tikz}, \\usetikzlibrary{quantikz2} and \\usepackage{adjustbox} to the preamble',
+      JSON.stringify(both),
     );
+    const [upper, lower] = [await page.locator('.notice').nth(0).boundingBox(), await page.locator('.notice').nth(1).boundingBox()];
+    check('at the bottom of the window, above the status bar', !!upper && !!lower && upper.y + upper.height <= lower.y && lower.y + lower.height <= 956 - 26, JSON.stringify({ upper, lower }));
+    const caret = await inEditor(page, (ed) => ed.view.coordsAtPos(ed.state.selection.head).bottom, null);
+    check('the cursor isn’t under them', !!upper && caret < upper.y, `cursor bottom ${caret}, notices top ${upper?.y}`);
+    await page.locator('.notice').nth(0).hover();
+    await page.waitForTimeout(6300);
+    const held = await notes(page);
+    check('after six seconds the one under the pointer stays; the other is gone', held.length === 1 && held[0].startsWith('Left out Groove'), JSON.stringify(held));
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(6300);
+    check('and it leaves six seconds after the pointer does', (await notes(page)).length === 0, JSON.stringify(await notes(page)));
+    for (const text of ['One', 'Two', 'Three', 'Four']) await inEditor(page, (ed, t: string) => (ed.storage as unknown as Storage).qutex.note(t), text);
+    await page.waitForTimeout(100);
+    check('no more than three notes show; the oldest goes first', JSON.stringify(await notes(page)) === '["Two","Three","Four"]', JSON.stringify(await notes(page)));
+    await inEditor(page, (ed) => (ed.storage as unknown as Storage).qutex.note('Two'), null);
+    await page.waitForTimeout(100);
+    check('a note put up again moves to the bottom, once', JSON.stringify(await notes(page)) === '["Three","Four","Two"]', JSON.stringify(await notes(page)));
   }
 } finally {
   await browser.close();

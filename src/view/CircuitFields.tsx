@@ -56,7 +56,7 @@ export function CopySave({ editor, id }: { editor: Editor; id: string }) {
       await ctx.actions.copy(quantikzCopy(d.qasm));
       setCopied(true);
     } catch (e) {
-      ctx.actions.note(`Couldn’t copy: ${String(e)}`);
+      ctx.actions.note(`Couldn’t copy: ${String(e)}`, true);
     }
   };
   const save = async () => {

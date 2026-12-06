@@ -6,6 +6,7 @@
 //   node scripts/shoot.ts v0.1-step-4 compiling        step 4's pictures only
 //   node scripts/shoot.ts v0.1-step-5 home             step 5's pictures only
 //   node scripts/shoot.ts v0.2-step-2 circuits         v0.2 step 2's pictures only
+//   node scripts/shoot.ts notices notices              the notices at the bottom of the window
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -21,7 +22,7 @@ import type { DevHooks } from '../src/App.tsx';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling', 'home' or 'circuits': step 4's, step 5's or v0.2 step 2's pictures alone
+const only = process.argv[3]; // 'compiling', 'home', 'circuits' or 'notices': one set of pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -395,7 +396,7 @@ const home: CompileShot[] = [
   },
   {
     png: 'package-added.png',
-    about: 'An equation with \\ket put into a file that had neither amsmath nor braket: QuTeX adds both \\usepackage lines after \\documentclass and says so in the status bar for 6 seconds. Undo doesn’t add them again.',
+    about: 'An equation with \\ket put into a file that had neither amsmath nor braket: QuTeX adds both \\usepackage lines after \\documentclass and says so in a notice at the bottom for 6 seconds. Undo doesn’t add them again.',
     run: async (page) => {
       await showFile(page, 'phase-estimation.tex', littleFile('Notes on phase estimation'));
       await page.evaluate(() => {
@@ -404,7 +405,7 @@ const home: CompileShot[] = [
           .insertContentAt(ed.state.doc.content.size, { type: 'equation', attrs: { latex: 'U\\ket{u} = e^{2\\pi i\\varphi}\\ket{u}' } })
           .run();
       });
-      await page.waitForSelector('.statusbar .added');
+      await page.waitForSelector('.notice');
       await openPanel(page);
       await page.locator('.doc-panel .cm-content').click({ position: { x: 300, y: 30 } });
       await page.waitForTimeout(150);
@@ -618,9 +619,53 @@ const circuits: CompileShot[] = [
   },
 ];
 
+// Notices at the bottom of the window, as he picked them (look B of
+// screens/notices-2/): two notes from one paste, a problem, and Three panes
+// with the keyboard on a ×.
+const notices: CompileShot[] = [
+  {
+    png: 'paste.png',
+    about: 'QSound’s download pasted into a paper without TikZ: one note names the circuits left out, the other the preamble lines added. Notes leave after 6 seconds (later while the pointer rests on one); × closes one.',
+    run: async (page: Page) => {
+      await showFile(page, 'paper.tex', fixture('template-paper.tex'));
+      await cursorAt(page, 'Introduction');
+      await page.keyboard.press('Enter');
+      await pasteText(page, fixture('qsound/piece.qasm'));
+      await figuresDrawn(page, 6).catch(() => {});
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'problem.png',
+    about: 'A problem: the file couldn’t be saved (here it is write-protected). It is red and stays until the file saves or it is closed; the line just typed moved up out from under it. The status bar says it short in red, and in full under the pointer.',
+    run: async (page: Page) => {
+      await showFile(page, 'hand-written.tex');
+      await inPage(page, (q) => void q.fake.failing.add('/sample/hand-written.tex'), null);
+      await cursorAt(page, 'basis:');
+      await page.keyboard.type(' too');
+      await page.waitForFunction(() => document.querySelector('.notice.problem'), null, { timeout: 5000 });
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'panes.png',
+    about: 'The same paste in Three panes, with the keyboard on the first note’s × (Tab reaches it).',
+    run: async (page: Page) => {
+      await showFile(page, 'paper.tex', fixture('template-paper.tex'));
+      await toPanes(page);
+      await cursorAt(page, 'Introduction');
+      await page.keyboard.press('Enter');
+      await pasteText(page, fixture('qsound/piece.qasm'));
+      await figuresDrawn(page, 6).catch(() => {});
+      await page.locator('.notice-close').first().focus();
+      await page.waitForTimeout(300);
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'notices' ? notices : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();
@@ -681,6 +726,8 @@ const real = [
   { png: 'real-panes.png', about: 'The real app in Three panes, with an error typed into a block.' },
   { png: 'real-home.png', about: 'The real app (Tauri, macOS) as it starts with no file named: the home screen, with Recent from its settings file.' },
   { png: 'real-circuits.png', about: 'The real app (Tauri, macOS) on a copy of the circuits test file: each circuit’s picture compiled on its own by the installed TeX through the Rust back end (compile_circuit) and drawn by pdf.js.' },
+  { png: 'real-notices.png', about: 'The real app (Tauri, macOS): its file moved away from outside. The problem pops up as a red card at the bottom right; the status bar says it in a few red words.' },
+  { png: 'real-reloaded-note.png', about: 'The real app: the file put back and changed from outside. The problem leaves by itself, the file is reloaded ("any two"), and a note says so.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

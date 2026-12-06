@@ -21,7 +21,7 @@ import type { TexDocument } from '../latex/model.ts';
 import { emptyLayout, writeDocument } from '../latex/write.ts';
 import type { Session } from '../file/session.ts';
 import type { Compiler } from '../compile/compiler.ts';
-import { compileState } from '../compile/status.ts';
+import { compileState, placeLine } from '../compile/status.ts';
 import { appExtensions } from '../editor/extensions.ts';
 import { fromEditor, toEditorContent } from '../editor/convert.ts';
 import { showErrors } from '../editor/errors.ts';
@@ -57,8 +57,12 @@ import { writeInline } from '../latex/inline.ts';
 import { CaptionField, CopySave, HandEditOffer, LabelField, PlacementField, QasmField, QuantikzBox, WideField } from './CircuitFields.tsx';
 import type { CircuitAttrs } from './CircuitFields.tsx';
 import { fileName } from '../file/backend.ts';
+import { saveLine } from '../file/status.ts';
+import { Notices } from './Notices.tsx';
+import type { Notice } from './Notices.tsx';
 
-const NOTE_MS = 6000; // as long as "Reloaded" shows
+const NOTES_SHOWN = 3; // the newest notes, when several are up at once
+const NOTICE_GAP = 12; // between the line being typed and the notices over the page
 
 // "A, B and C"
 const listed = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
@@ -218,31 +222,71 @@ export function Window(props: {
     props.panel ? { field: props.panel, fromPage: false } : null,
   );
   const [docButton, setDocButton] = useState<HTMLButtonElement | null>(null);
-  // A line in the status bar for a few seconds: "Added \usepackage{amsmath}
-  // to the preamble", "Saved the figure as grover-2q.tex". A note that comes
-  // with the one showing, from the same change (a paste that left circuits out
-  // and added packages), waits its turn; a later one takes its place.
-  const [note, setNote] = useState<string | null>(null);
-  const notes = useRef({ timer: 0, shown: null as string | null, fresh: false, waiting: [] as string[] });
-  const showNote = useCallback((text: string) => {
-    const n = notes.current;
-    const show = (t: string | null) => {
-      clearTimeout(n.timer);
-      setNote(t);
-      n.shown = t;
-      n.timer = t === null ? 0 : window.setTimeout(() => show(n.waiting.shift() ?? null), NOTE_MS);
-    };
-    if (n.fresh) {
-      if (n.shown !== text && !n.waiting.includes(text)) n.waiting.push(text);
-      return;
-    }
-    n.waiting = [];
-    show(text);
-    // Until the code that made the change has run to its end.
-    n.fresh = true;
-    queueMicrotask(() => (n.fresh = false));
+  // Notices at the bottom of the window (Notices.tsx): notes from what was
+  // just done ("Added \usepackage{amsmath} to the preamble", "Saved the
+  // figure as grover-2q.tex"), and the problems the status bar also shows in
+  // red, from the moment they start until they are fixed or closed.
+  const [notes, setNotes] = useState<Notice[]>([]);
+  const noteId = useRef(0);
+  const showNote = useCallback((text: string, problem = false) => {
+    const note: Notice = { id: ++noteId.current, key: text, text, problem };
+    setNotes((list) => [...list.filter((n) => n.key !== text), note].slice(-NOTES_SHOWN));
   }, []);
-  useEffect(() => () => clearTimeout(notes.current.timer), []);
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const closeNotice = useCallback((key: string) => {
+    setNotes((list) => list.filter((n) => n.key !== key));
+    setClosed((c) => new Set(c).add(key));
+  }, []);
+  const problems: Notice[] = [];
+  if (status.problem) {
+    const line = saveLine(status);
+    problems.push({ id: 0, key: line.text, text: line.text, problem: true, detail: line.detail });
+  }
+  if (compile.placeProblem) {
+    const text = placeLine(status.name);
+    problems.push({ id: 0, key: text, text, problem: true, detail: compile.placeProblem });
+  }
+  const notices = [...problems.filter((p) => !closed.has(p.key)), ...notes];
+  // A problem closed and fixed shows again if it comes back.
+  const problemKeys = problems.map((p) => p.key);
+  const [lastKeys, setLastKeys] = useState(problemKeys.join('\n'));
+  if (lastKeys !== problemKeys.join('\n')) {
+    setLastKeys(problemKeys.join('\n'));
+    setClosed((c) => new Set([...c].filter((k) => problemKeys.includes(k))));
+  }
+  // The room the notices take over the page, kept clear for the cursor:
+  // typing scrolls the line being typed above them, not under them.
+  const noticesEl = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = noticesEl.current;
+    const page = scroller.current;
+    if (!editor || !el || !page) return;
+    const keepRoom = () => {
+      if (editor.isDestroyed) return;
+      const top = el.getBoundingClientRect().top;
+      const bottom = page.getBoundingClientRect().bottom;
+      const room = el.childElementCount ? Math.max(0, Math.ceil(bottom - top) + NOTICE_GAP) : 0;
+      editor.view.setProps({
+        scrollThreshold: { top: 0, right: 0, left: 0, bottom: room },
+        scrollMargin: { top: 5, right: 5, left: 5, bottom: Math.max(5, room) }, // 5: ProseMirror's own
+      });
+      // A notice come up over the line being typed: the page moves up so the
+      // line shows.
+      if (!room || !editor.isFocused) return;
+      const caret = editor.view.coordsAtPos(editor.state.selection.head);
+      const over = caret.bottom - (top - NOTICE_GAP);
+      if (over > 0 && caret.top < bottom) page.scrollTop += over;
+    };
+    keepRoom();
+    const watch = new ResizeObserver(keepRoom);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [editor]);
+
+  // "Reloaded", as the file changed in another app.
+  useEffect(() => {
+    if (status.reloaded) showNote(`Reloaded: ${status.name} was changed in another app`);
+  }, [status.reloaded, status.name, showNote]);
 
   // The session compares the file as it would be saved now with the file on
   // disk, and the compiler compiles it; both hear of every change.
@@ -267,7 +311,7 @@ export function Window(props: {
   }, [editor, doc, session, compiler]);
 
   // Enter or a double click on the title block opens the Document panel;
-  // pasting OpenQASM may say something in the status bar.
+  // pasting OpenQASM may put up a notice.
   useEffect(() => {
     if (!editor) return;
     const storage = storageOf(editor.storage);
@@ -280,7 +324,7 @@ export function Window(props: {
   }, [editor, showNote]);
 
   // A block typed or changed that needs a package the preamble doesn't
-  // load: the \usepackage line is added, and the status bar says so.
+  // load: the \usepackage line is added, and a notice says so.
   useEffect(() => {
     if (!editor) return;
     const heard = ({ editor: e, transaction }: { editor: Editor; transaction: Transaction }) => {
@@ -454,7 +498,8 @@ export function Window(props: {
         )}
       </div>
       </CircuitContext.Provider>
-      <StatusBar session={session} compiler={compiler} pages={pdfDoc?.numPages ?? null} note={note} />
+      <Notices notices={notices} onClose={closeNotice} ref={noticesEl} />
+      <StatusBar session={session} compiler={compiler} pages={pdfDoc?.numPages ?? null} />
     </div>
   );
 }

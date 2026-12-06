@@ -207,8 +207,8 @@ try {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
     check('an equation typed adds \\usepackage{amsmath} after \\documentclass', (await preamble(page)) === '\\documentclass{article}\n\\usepackage{amsmath}\n\n\\begin{document}', await preamble(page));
-    const note = await page.locator('.statusbar .added').innerText().catch(() => '');
-    check('the status bar says so', note === 'Added \\usepackage{amsmath} to the preamble', note);
+    const note = await page.locator('.notice .notice-text').last().innerText().catch(() => '');
+    check('a notice says so', note === 'Added \\usepackage{amsmath} to the preamble', note);
     await page.evaluate(() => {
       const ed = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor;
       ed.commands.setTextSelection(ed.state.doc.content.size - 1);

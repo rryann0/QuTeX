@@ -1,12 +1,15 @@
 // What the status bar says about saving (docs/SPEC.md, "What both share":
-// "saved or not"). `warn` shows it in red; `detail` is the full message, shown
-// when the pointer rests on it.
+// "saved or not"). `warn` shows it in red. A problem also pops up as a notice
+// with the whole `text`, so the status bar shows `short` and the whole text
+// when the pointer rests on it (his pick, 2026-12-05); `detail` is the
+// system's own message, shown when the pointer rests on the notice.
 
 import type { Status } from './session.ts';
 
 export interface SaveLine {
   text: string;
   warn: boolean;
+  short?: string;
   detail?: string;
 }
 
@@ -20,10 +23,20 @@ function reason(message: string): string {
 export function saveLine(s: Status): SaveLine {
   const p = s.problem;
   if (p?.kind === 'save-failed')
-    return { text: `Couldn’t save ${s.name}: ${reason(p.message)}. Your changes are still here; ⌘S tries again.`, warn: true, detail: p.message };
-  if (p?.kind === 'missing') return { text: `${s.name} was moved or deleted. ⌘S saves it again where it was.`, warn: true };
+    return {
+      text: `Couldn’t save ${s.name}: ${reason(p.message)}. Your changes are still here; ⌘S tries again.`,
+      warn: true,
+      short: 'Couldn’t save',
+      detail: p.message,
+    };
+  if (p?.kind === 'missing') return { text: `${s.name} was moved or deleted. ⌘S saves it again where it was.`, warn: true, short: 'File moved or deleted' };
   if (p?.kind === 'unreadable')
-    return { text: `${s.name} was changed in another app, and QuTeX can’t read it now. ⌘S saves this version over it.`, warn: true, detail: p.message };
+    return {
+      text: `${s.name} was changed in another app, and QuTeX can’t read it now. ⌘S saves this version over it.`,
+      warn: true,
+      short: 'Can’t read the file',
+      detail: p.message,
+    };
   if (s.path === null) return { text: 'Sample, not saved: ⌘S saves a copy', warn: false };
   if (s.reloaded && !s.dirty) return { text: `Reloaded: ${s.name} was changed in another app`, warn: false };
   if (s.autosave) return { text: 'Saved automatically', warn: false };

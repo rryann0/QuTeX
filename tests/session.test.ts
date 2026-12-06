@@ -167,6 +167,7 @@ describe('another app changes the file', () => {
     t.fake.remove(PATH);
     await t.wait(DELAYS.look);
     expect(t.line()).toBe('paper.tex was moved or deleted. ⌘S saves it again where it was.');
+    expect(saveLine(t.status()).short).toBe('File moved or deleted');
     t.type('Two.\n');
     await t.wait(DELAYS.autosave * 3);
     expect(t.onDisk()).toBeUndefined();
@@ -194,6 +195,7 @@ describe('another app changes the file', () => {
     t.fake.unreadable.add(PATH);
     await t.wait(DELAYS.look);
     expect(t.status().problem?.kind).toBe('unreadable');
+    expect(saveLine(t.status()).short).toBe('Can’t read the file');
     t.type('Two.\n');
     await t.wait(DELAYS.autosave * 3);
     expect(t.onDisk()).toBe('Schrödinger in Latin-1');
@@ -288,6 +290,7 @@ describe('a save that fails', () => {
     await t.wait(DELAYS.autosave);
     expect(t.line()).toBe('Couldn’t save paper.tex: permission denied. Your changes are still here; ⌘S tries again.');
     expect(saveLine(t.status()).warn).toBe(true);
+    expect(saveLine(t.status()).short).toBe('Couldn’t save'); // the status bar's red words; a notice says it whole
     expect(t.fake.kept.get(PATH)?.text).toBe('Two.\n');
     t.fake.answers.push('cancel');
     expect(await t.session.close()).toBe(false);
