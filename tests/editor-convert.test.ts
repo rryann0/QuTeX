@@ -32,8 +32,28 @@ describe.each(files)('%s through the editor', (file) => {
     const { doc, pm } = toEditor(load(file));
     const back = fromEditor(pm, doc);
     expect(writeDocument(back)).toBe(load(file));
-    // Every block was found unchanged, so each keeps its source.
+    // Every block was found unchanged, so each keeps its source and its kind.
     expect(back.blocks.every((b) => b.source !== undefined)).toBe(true);
+    expect(back.blocks.map((b) => b.kind)).toEqual(doc.blocks.map((b) => b.kind));
+  });
+});
+
+describe('circuits, shown as raw LaTeX until v0.2 step 2', () => {
+  it('stay circuits while untouched, and become raw LaTeX when their LaTeX is edited', () => {
+    const text = load('markers.tex');
+    const { doc, pm } = toEditor(text);
+    const i = doc.blocks.findIndex((b) => b.kind === 'circuit');
+    expect(pm.child(i).type.name).toBe('raw');
+    expect(pm.child(i).attrs.latex).toBe(doc.blocks[i].source);
+    expect(fromEditor(pm, doc).blocks[i].kind).toBe('circuit');
+
+    let pos = 0;
+    for (let k = 0; k < i; k++) pos += pm.child(k).nodeSize;
+    const latex = (pm.child(i).attrs.latex as string).replace('\\gate{X} & \\ctrl{1}', '\\gate{Y} & \\ctrl{1}');
+    const edited = new Transform(pm).setNodeMarkup(pos, undefined, { ...pm.child(i).attrs, latex }).doc;
+    const back = fromEditor(edited, doc);
+    expect(back.blocks[i].kind).toBe('raw');
+    expect(writeDocument(back)).toBe(text.replace(doc.blocks[i].source!, latex));
   });
 });
 

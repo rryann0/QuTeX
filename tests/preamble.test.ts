@@ -119,6 +119,8 @@ describe('packages', () => {
     expect(provides('\\documentclass[11pt]{amsart}\n', 'amsmath')).toBe(true);
     expect(provides('\\newcommand{\\ket}[1]{|#1\\rangle}\n', 'braket')).toBe(true);
     expect(provides('\\usepackage{physics}\n', 'braket')).toBe(true);
+    expect(provides(p, 'adjustbox')).toBe(false);
+    expect(provides('\\usepackage{tikz,adjustbox}\n', 'adjustbox')).toBe(true);
   });
 
   it('adds a line after the last \\usepackage, keeping the file’s line breaks', () => {

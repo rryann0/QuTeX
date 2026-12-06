@@ -142,7 +142,7 @@ The cost: those comment lines are visible in VS Code, and a circuit's quantikz e
 
 This is risk 1 in `docs/RESEARCH.md`. The file is split into the preamble (up to and including `\begin{document}`), the body, and the end (`\end{document}` onward). The body becomes blocks, tried in this order:
 
-1. `% begin circuit <id>` through `% end circuit <id>`: a circuit block (v0.2; before then, a raw LaTeX block). Histograms and Bloch spheres use the same kind of markers in v0.3. Other comment lines become a raw LaTeX block of their own, even between two lines of a paragraph, so the text around them stays editable.
+1. `% begin circuit <id>` through `% end circuit <id>`: a circuit block when its OpenQASM reads, a `figure` or `figure*` follows it, and its caption holds only the inline markup below; otherwise one raw LaTeX block (see "Circuit"). Histograms and Bloch spheres use the same kind of markers in v0.3. Other comment lines become a raw LaTeX block of their own, even between two lines of a paragraph, so the text around them stays editable.
 2. `\begin{name}` through its matching `\end{name}`, nested environments counted:
    - `equation`, `equation*`, `align`, `align*`: an equation block;
    - `abstract`: an abstract block;
@@ -181,7 +181,7 @@ The app adds a line to the preamble only when a block is added or changed so tha
 | Equations | `\usepackage{amsmath}` |
 | Kets and bras | `\usepackage{braket}` |
 | Lettered lists, (a), (b), (c) | `\usepackage{enumitem}` |
-| Circuits | `\usepackage{tikz}` and `\usetikzlibrary{quantikz2}` |
+| Circuits | `\usepackage{tikz}`, `\usetikzlibrary{quantikz2}` and `\usepackage{adjustbox}` |
 | Image figures, Bloch spheres | `\usepackage{graphicx}` |
 | Histograms | `\usepackage{pgfplots}` and `\pgfplotsset{compat=1.18}` |
 
@@ -316,13 +316,15 @@ How the quantikz is written (our own writer, `quantikz2`):
 
 - One row per qubit, each starting with `\lstick{$\ket{0}$}`.
 - Each gate goes in the first column where all its qubits are free; a `barrier` starts a new column.
-- `h x y z s sdg t tdg sx` become `\gate{H}` and so on; `rx ry rz p u` become `\gate{R_x(\pi/2)}` and so on, with angles written as fractions of π when they are exact.
+- `h x y z s sdg t tdg sx` become `\gate{H}` and so on; `rx ry rz p u` become `\gate{R_x(\pi/2)}` and so on, with their angles as the file writes them (below).
 - `cx` becomes `\ctrl{k}` over `\targ{}`; `cz` becomes `\ctrl{k}` over `\control{}`; `swap` becomes `\swap{k}` over `\targX{}`; `ccx` and `cswap` get two controls.
 - `measure` becomes `\meter{}`. Classical wires are not drawn in v0.2.
+- The rest of `qelib1.inc` (built in step 1, kept by his pick of 2026-12-05): `sxdg` and `id` are boxes (√X†, I); `cy ch csx crx cry crz cp` are a control over the gate they control, and `c3x c4x c3sqrtx` three or four controls; `u1 u2 u3 u0 cu1 cu3 cu rxx rzz rccx rc3x` are labeled boxes with their name, as a defined gate is. `reset` is a box holding |0⟩, as Qiskit's drawer shows it: quantikz has no reset symbol.
+- Several `qreg`s are numbered in the order they are declared; a whole register stands for each of its qubits in turn (`h q;`). A barrier keeps the gates after it on its wires from moving left of the gates before it, and isn't drawn.
 - No padding with `\qw`: quantikz2 draws wires by itself.
 - Gates the file defines (`gate name q0,q1,… { … }`) are read, and their definitions stay in the stored OpenQASM (decision of 2026-12-05). `mcx` is read by its name and drawn as controls over a target (`\ctrl{}` on each control, `\targ{}`): Qiskit 2.2.1's `qasm2.dumps` writes a multi-controlled X with three or more controls as such a definition, and QSound's harmony walk has one. Any other defined gate is a labeled box across its wires (`\gate[wires=k]{name}`, from its top wire to its bottom one).
-- OpenQASM that uses `if` or `opaque` is refused with a message naming the line.
-- Angles are written as the file has them: QSound's `p(0.8)` shows as P(0.8), `ry(pi/4)` as Ry(π/4).
+- OpenQASM that uses `if` or `opaque` is refused with a message naming the line, and so is OpenQASM that doesn't read: a gate neither `qelib1.inc` nor the file has, the wrong number of angles or qubits, a qubit used twice or past its register's end, a missing `;`, OpenQASM 3, an include other than `qelib1.inc`. In a file, such a circuit stays raw LaTeX.
+- Angles are written as the file has them: QSound's `p(0.8)` shows as P(0.8), `ry(pi/4)` as Ry(π/4), `3*pi/4` as 3π/4, `sqrt(2)/2` as √2/2.
 - QSound's export, checked 2026-12-05: its harmony walk (4 qubits) uses `ry s p z x cx ccx mcx measure`; its groove, melody and glitch circuits (80, 96 and 48 qubits) use `ry rz cx measure` and are too big for a figure. Its `.qasm` download holds every circuit of a piece, each after a `// name: …` comment line.
 - Every circuit sits in `\begin{adjustbox}{max width=\linewidth}`, which shrinks a circuit wider than the text to fit it and leaves one that fits at its size (decision of 2026-12-05); the block adds `\usepackage{adjustbox}` (TeX Live has it). Tried 2026-12-05: a 22-column circuit that ran 342 pt past an 11pt article's margin fits the text, a column of a two-column page and both columns, with no overfull box. In a two-column document, Selected block has a Full width tickbox: it writes `figure*`, so the circuit spans both columns at the top of a page. Reading back, `figure*` ticks it.
 
@@ -337,7 +339,7 @@ The circuit editor (round 1's look C, decision of 2026-12-05; mockup code in `mo
 - On the right, the selected gate: its name, its qubits by role (Control, Target; Swaps, With), its angles (numbers, `pi`, `+ - * /` and brackets, as in `3*pi/4`; a wrong one stays in the field with a reason), and Remove gate.
 - Keys in the grid: the arrow keys move a cursor (a dashed box) and select the gate under it; H X Y Z S T M put that gate at the cursor and C a CNOT, and the cursor steps past it, so typing H H X puts three gates in a row; ⌫ removes the selected gate; ↩ goes to its first setting; Esc deselects, then closes the editor; ⌘Z and ⇧⌘Z undo and redo. A click on a gate in the list also puts it at the cursor.
 
-Reading back: the app reads the OpenQASM from the comments and the caption, label and placement from their lines, writes the quantikz again, and compares it with the file. If they differ, the quantikz was edited by hand: the block says so and offers "Keep my LaTeX" (the block becomes raw LaTeX) or "Rewrite from the circuit". Until he picks, the file's text is kept as it is.
+Reading back: the app reads the OpenQASM from the comments and the caption, label and placement from their lines, writes the quantikz again, and compares the figure it would write (with the file's own comment lines, caption and label) with the file's, leaving out spaces and line breaks. A figure without the `adjustbox` lines, as written before 2026-12-05, counts as the app's own and, untouched, saves byte for byte the same (decision of 2026-12-05). Any other difference means the figure was edited by hand: a changed quantikz, a line added inside the figure or after it, or OpenQASM changed without its quantikz. Then the block says so and offers "Keep my LaTeX" (the block becomes raw LaTeX) or "Rewrite from the circuit". Until he picks, the file's text is kept as it is. The reading and the check were built in step 1; the offer comes with the block in step 2.
 
 - Copy as quantikz: copies the `quantikz` environment, with a first comment line naming the packages it needs.
 - Save as `.tex` figure: writes the whole marked figure to a file he names, for `\input{}` in a paper written elsewhere.

@@ -18,9 +18,12 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const bytes = (f: string) => readFileSync(new URL(f, dir));
 const load = (f: string) => decoder.decode(bytes(f));
 
-// A block's data, without what only the app or the file's layout knows.
+// A block's data, without what only the app or the file's layout knows. A
+// circuit written fresh is rewritten from its OpenQASM, so it is no longer
+// edited by hand.
 function data(b: Block) {
   const { id: _id, source: _s, sourceBefore: _sb, ...rest } = b;
+  if (rest.kind === 'circuit') delete rest.handEdited;
   return rest;
 }
 
@@ -90,7 +93,7 @@ describe('what the sample files read as', () => {
       'paragraph',
       'paragraph',
       '+list',
-      'raw', // the circuit, until v0.2
+      'circuit',
     ]);
   });
 
@@ -211,8 +214,14 @@ describe('what the sample files read as', () => {
     expect(blockLatex({ ...first, source: undefined })).toBe('\\paragraph{Setup.} We are given $N$ items, one of which is marked.');
   });
 
-  it('marked circuits and histograms, one raw block each', () => {
-    expect(kinds('markers.tex')).toEqual(['heading', 'raw', 'paragraph', '+raw']);
+  it('a marked circuit, and a marked histogram that stays raw until v0.3', () => {
+    expect(kinds('markers.tex')).toEqual(['heading', 'circuit', 'paragraph', '+raw']);
+  });
+
+  it('circuits as the app writes them, one edited by hand, one that stays raw', () => {
+    expect(kinds('circuits.tex')).toEqual(['heading', 'paragraph', 'circuit', 'paragraph', 'circuit', 'circuit', 'circuit', 'circuit', 'raw']);
+    const edited = readDocument(load('circuits.tex')).blocks.map((b) => b.kind === 'circuit' && b.handEdited === true);
+    expect(edited).toEqual([false, false, false, false, false, false, false, true, false]);
   });
 
   it('a fragment without \\begin{document}', () => {

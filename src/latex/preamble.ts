@@ -145,7 +145,7 @@ export function loadedPackages(preamble: string): { names: Set<string>; lastEnd:
 }
 
 // What a block may need from the preamble (docs/SPEC.md, "The preamble").
-export type Package = 'amsmath' | 'braket' | 'enumitem';
+export type Package = 'amsmath' | 'braket' | 'enumitem' | 'adjustbox';
 
 function documentClass(preamble: string): { name: string; end: number } | null {
   const at = findToken(preamble, '\\documentclass');

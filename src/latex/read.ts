@@ -5,8 +5,9 @@
 //
 // The body is read line by line. At each line that isn't blank, these are
 // tried in order:
-//   1. "% begin <kind> <id>" through "% end <kind> <id>": one raw block (a
-//      circuit block from v0.2). Other comment lines: a raw block.
+//   1. "% begin <kind> <id>" through "% end <kind> <id>": a circuit block
+//      for kind "circuit" when it reads as one (circuit.ts), else one raw
+//      block. Other comment lines: a raw block.
 //   2. \begin{name} through its matching \end{name}: an equation, abstract or
 //      list block when its contents fit, else a raw block.
 //   3. \[ … \]: an equation block.
@@ -21,6 +22,7 @@
 import { newId } from './model.ts';
 import type { Block, BlockData, Gap, List, ListItem, TexDocument } from './model.ts';
 import { parseInline } from './inline.ts';
+import { readCircuit } from './circuit.ts';
 import {
   findEnvEnd,
   findToken,
@@ -258,7 +260,11 @@ class BodyReader {
     const marker = MARKER.exec(t);
     if (marker) {
       const end = new RegExp(`^\\s*%\\s*end\\s+${escapeRe(marker[1])}\\s+${escapeRe(marker[2])}\\s*$`);
-      for (let j = i + 1; j < this.lines.length; j++) if (end.test(this.text(j))) return this.raw(i, j);
+      for (let j = i + 1; j < this.lines.length; j++) {
+        if (!end.test(this.text(j))) continue;
+        const circuit = marker[1] === 'circuit' && readCircuit(this.s.slice(this.lines[i].start, this.lines[j].contentEnd), marker[2]);
+        return circuit ? { last: j, data: circuit } : this.raw(i, j);
+      }
     }
     if (t.startsWith('%')) {
       let j = i;

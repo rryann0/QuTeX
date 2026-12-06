@@ -49,7 +49,25 @@ export type BlockData =
   | { kind: 'paragraph'; content: Inline[]; runIn?: Inline[] }
   | { kind: 'equation'; env: 'equation' | 'align'; numbered: boolean; latex: string; label?: string }
   | { kind: 'list'; list: List }
+  | CircuitData
   | { kind: 'raw'; latex: string };
+
+// A circuit figure (docs/SPEC.md, "Circuit"), marked by "% begin circuit
+// <marker>" and "% end circuit <marker>" lines, with its OpenQASM in the
+// comment lines between them (circuit.ts reads and writes it).
+export interface CircuitData {
+  kind: 'circuit';
+  marker: string; // the name on its marker lines
+  qasm: string; // OpenQASM 2, as the comments hold it, without the "% "
+  caption?: Inline[];
+  label?: string;
+  placement: string | null; // the figure's [ht], without brackets; null when it has none
+  wide: boolean; // figure*: across both columns of a two-column page
+  // The file's quantikz (or the figure around it) isn't what the app writes
+  // for this OpenQASM: it was edited by hand. The block keeps the file's text
+  // until he picks "Keep my LaTeX" or "Rewrite from the circuit".
+  handEdited?: true;
+}
 
 export type Block = BlockBase & BlockData;
 export type BlockKind = Block['kind'];

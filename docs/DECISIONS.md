@@ -79,3 +79,6 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-05: v0.2's round 1 (the circuit editor's mockups, the spec, plan and decisions) is committed on `v0.2-step-1` as one commit, not pushed.
 - 2026-12-05: A circuit figure written without the `adjustbox` lines (as the v0.1 fixtures and his existing papers have it) still reads as a circuit and, untouched, saves byte for byte the same. The fixtures keep their old form.
 - 2026-12-05: v0.2 step 1 (circuits in the `.tex`) starts now.
+- 2026-12-05: The rest of `qelib1.inc` is drawn as built in v0.2 step 1: its controlled gates as control dots over the gate they control, the others (`u1`, `rzz` and so on) as boxes with their name, as a gate the file defines is.
+- 2026-12-05: `reset` is drawn as a box holding |0⟩, as Qiskit's drawer shows it (quantikz has no reset symbol).
+- 2026-12-05: v0.2 step 1 is committed on `v0.2-step-1`. Step 2 starts in a new chat, when he says so.

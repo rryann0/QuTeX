@@ -79,6 +79,9 @@ export function numbering(blocks: Block[]): Numbers {
       });
       if (b.label) labels.set(b.label, current);
       equation.set(b.id, nums);
+    } else if (b.kind === 'circuit') {
+      current = String(++fig);
+      if (b.label) labels.set(b.label, current);
     } else if (b.kind === 'raw') {
       for (const m of b.latex.matchAll(RAW_COUNTED)) {
         if (m[1] && !m[2]) stepSection(SECTION_LEVEL[m[1]]);

@@ -1,7 +1,8 @@
 // Compiles, with the installed TeX (latexmk -pdf, pdfLaTeX), every .tex the
 // round-trip tests write: each sample file saved unchanged, and saved with
-// every block written fresh from its data. Build files go to a temporary
-// folder.
+// every block written fresh from its data (and, as the app does for a changed
+// circuit, \usepackage{adjustbox} added when a circuit needs it). Build files
+// go to a temporary folder.
 //
 //   node scripts/compile-fixtures.ts
 
@@ -12,6 +13,8 @@ import { join } from 'node:path';
 import type { TexDocument } from '../src/latex/model.ts';
 import { readDocument } from '../src/latex/read.ts';
 import { writeDocument } from '../src/latex/write.ts';
+import { CIRCUIT_PACKAGES } from '../src/latex/circuit.ts';
+import { addPackages, provides } from '../src/latex/preamble.ts';
 
 // Files that are meant not to compile on their own, and why.
 const SKIP: Record<string, string> = {
@@ -26,10 +29,15 @@ const latexmk = '/Library/TeX/texbin/latexmk';
 const fixtures = new URL('../tests/fixtures/', import.meta.url);
 const work = mkdtempSync(join(tmpdir(), 'qutex-compile-'));
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-const allEdited = (doc: TexDocument): TexDocument => ({
-  ...doc,
-  blocks: doc.blocks.map((b) => ({ ...b, source: undefined, sourceBefore: undefined })),
-});
+const allEdited = (doc: TexDocument): TexDocument => {
+  const { preamble } = doc;
+  const needs = doc.blocks.some((b) => b.kind === 'circuit') ? CIRCUIT_PACKAGES : [];
+  return {
+    ...doc,
+    preamble: preamble === null ? null : addPackages(preamble, needs.filter((p) => !provides(preamble, p))),
+    blocks: doc.blocks.map((b) => ({ ...b, source: undefined, sourceBefore: undefined })),
+  };
+};
 
 let passed = 0;
 const failed: string[] = [];

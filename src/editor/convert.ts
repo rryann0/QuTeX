@@ -13,6 +13,7 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import { newId } from '../latex/model.ts';
 import type { Block, BlockData, Inline, List, Mark, TexDocument } from '../latex/model.ts';
 import { normalize } from '../latex/inline.ts';
+import { blockLatex } from '../latex/write.ts';
 
 const MARKS = new Set<string>(['bold', 'italic', 'emph']);
 
@@ -71,6 +72,10 @@ export function blockJSON(b: Block): JSONContent {
       };
     case 'list':
       return listJSON(b.list, attrs);
+    case 'circuit':
+      // Until the circuit block is in the editor (v0.2 step 2), a circuit
+      // shows as the raw LaTeX it was read from.
+      return { type: 'raw', attrs: { ...attrs, latex: b.source ?? blockLatex(b) } };
     case 'raw':
       return { type: 'raw', attrs: { ...attrs, latex: b.latex } };
   }
@@ -193,6 +198,8 @@ function canon(d: BlockData): string {
       return JSON.stringify(['equation', d.env, d.numbered, d.label ?? null, d.latex]);
     case 'list':
       return JSON.stringify(['list', canonList(d.list)]);
+    case 'circuit':
+      return JSON.stringify(['circuit', d.marker, d.qasm, d.caption ? canonInline(d.caption) : null, d.label ?? null, d.placement, d.wide]);
     case 'raw':
       return JSON.stringify(['raw', d.latex]);
   }
@@ -212,7 +219,10 @@ export function fromEditor(pm: PMNode, base: TexDocument, preamble = base.preamb
     const id: string = node.attrs.id ?? newId();
     const before = node.attrs.before;
     const original = originals.get(id);
-    if (original && sameData(original, data)) blocks.push({ ...original, before });
+    // A circuit shown as raw LaTeX (until step 2) stays a circuit while its
+    // LaTeX is untouched.
+    const untouchedCircuit = original?.kind === 'circuit' && data.kind === 'raw' && data.latex === original.source;
+    if (original && (sameData(original, data) || untouchedCircuit)) blocks.push({ ...original, before });
     else
       blocks.push({
         id,

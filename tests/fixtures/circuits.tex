@@ -1,0 +1,325 @@
+% Sample file for the circuit tests (docs/SPEC.md, "Circuit"): circuits as the
+% app writes them, one edited by hand afterwards, and one whose OpenQASM uses
+% if, which stays raw LaTeX. Sample content: Grover's search, QSound's harmony
+% walk (its OpenQASM export of 2026-12-05) and made-up circuits.
+\documentclass[11pt,twocolumn]{article}
+\usepackage{amsmath}
+\usepackage{braket}
+\usepackage{tikz}
+\usetikzlibrary{quantikz2}
+\usepackage{adjustbox}
+
+\begin{document}
+
+\section{Circuits}
+
+Grover's search on three qubits, two iterations, is wider than a column, so it is shrunk to fit (Figure~\ref{fig:grover-3q}).
+
+% begin circuit fig:grover-3q
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% qreg q[3];
+% creg c[3];
+% h q[0];
+% h q[1];
+% h q[2];
+% barrier q;
+% h q[2];
+% ccx q[0],q[1],q[2];
+% h q[2];
+% barrier q;
+% h q[0];
+% h q[1];
+% h q[2];
+% x q[0];
+% x q[1];
+% x q[2];
+% h q[2];
+% ccx q[0],q[1],q[2];
+% x q[0];
+% x q[1];
+% h q[2];
+% h q[0];
+% h q[1];
+% x q[2];
+% h q[2];
+% barrier q;
+% h q[2];
+% ccx q[0],q[1],q[2];
+% h q[2];
+% barrier q;
+% h q[0];
+% h q[1];
+% h q[2];
+% x q[0];
+% x q[1];
+% x q[2];
+% h q[2];
+% ccx q[0],q[1],q[2];
+% x q[0];
+% x q[1];
+% h q[2];
+% h q[0];
+% h q[1];
+% x q[2];
+% h q[2];
+% barrier q;
+% measure q[0] -> c[0];
+% measure q[1] -> c[1];
+% measure q[2] -> c[2];
+\begin{figure}[ht]
+  \centering
+  \begin{adjustbox}{max width=\linewidth}
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{H} &  & \ctrl{2} &  & \gate{H} & \gate{X} &  & \ctrl{2} & \gate{X} & \gate{H} &  &  & \ctrl{2} &  & \gate{H} & \gate{X} &  & \ctrl{2} & \gate{X} & \gate{H} &  & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{H} &  & \ctrl{1} &  & \gate{H} & \gate{X} &  & \ctrl{1} & \gate{X} & \gate{H} &  &  & \ctrl{1} &  & \gate{H} & \gate{X} &  & \ctrl{1} & \gate{X} & \gate{H} &  & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{H} & \gate{H} & \targ{} & \gate{H} & \gate{H} & \gate{X} & \gate{H} & \targ{} & \gate{H} & \gate{X} & \gate{H} & \gate{H} & \targ{} & \gate{H} & \gate{H} & \gate{X} & \gate{H} & \targ{} & \gate{H} & \gate{X} & \gate{H} & \meter{}
+  \end{quantikz}
+  \end{adjustbox}
+  \caption{Grover's search for $\ket{111}$ on three qubits, two iterations.}
+  \label{fig:grover-3q}
+\end{figure}
+% end circuit fig:grover-3q
+
+A Bell pair, in a figure with no placement and no label.
+
+% begin circuit fig:bell
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% qreg q[2];
+% creg c[2];
+% h q[0];
+% cx q[0],q[1];
+% measure q -> c;
+\begin{figure}
+  \centering
+  \begin{adjustbox}{max width=\linewidth}
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{H} & \ctrl{1} & \meter{} \\
+    \lstick{$\ket{0}$} &  & \targ{} & \meter{}
+  \end{quantikz}
+  \end{adjustbox}
+  \caption{A Bell pair.}
+\end{figure}
+% end circuit fig:bell
+
+% begin circuit fig:harmony-walk
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% gate mcx q0,q1,q2,q3 { h q3; p(pi/8) q0; p(pi/8) q1; p(pi/8) q2; p(pi/8) q3; cx q0,q1; p(-pi/8) q1; cx q0,q1; cx q1,q2; p(-pi/8) q2; cx q0,q2; p(pi/8) q2; cx q1,q2; p(-pi/8) q2; cx q0,q2; cx q2,q3; p(-pi/8) q3; cx q1,q3; p(pi/8) q3; cx q2,q3; p(-pi/8) q3; cx q0,q3; p(pi/8) q3; cx q2,q3; p(-pi/8) q3; cx q1,q3; p(pi/8) q3; cx q2,q3; p(-pi/8) q3; cx q0,q3; h q3; }
+% qreg q[4];
+% creg c[4];
+% ry(pi/2) q[3];
+% s q[3];
+% p(0.8) q[0];
+% p(1.6) q[1];
+% p(3.2) q[2];
+% z q[3];
+% ry(2*pi/5) q[3];
+% mcx q[3],q[0],q[1],q[2];
+% ccx q[3],q[0],q[1];
+% cx q[3],q[0];
+% x q[3];
+% cx q[3],q[0];
+% ccx q[3],q[0],q[1];
+% mcx q[3],q[0],q[1],q[2];
+% x q[3];
+% p(0.8) q[0];
+% p(1.6) q[1];
+% p(3.2) q[2];
+% z q[3];
+% ry(2*pi/5) q[3];
+% mcx q[3],q[0],q[1],q[2];
+% ccx q[3],q[0],q[1];
+% cx q[3],q[0];
+% x q[3];
+% cx q[3],q[0];
+% ccx q[3],q[0],q[1];
+% mcx q[3],q[0],q[1],q[2];
+% x q[3];
+% p(0.8) q[0];
+% p(1.6) q[1];
+% p(3.2) q[2];
+% z q[3];
+% ry(2*pi/5) q[3];
+% mcx q[3],q[0],q[1],q[2];
+% ccx q[3],q[0],q[1];
+% cx q[3],q[0];
+% x q[3];
+% cx q[3],q[0];
+% ccx q[3],q[0],q[1];
+% mcx q[3],q[0],q[1],q[2];
+% x q[3];
+% p(0.8) q[0];
+% p(1.6) q[1];
+% p(3.2) q[2];
+% z q[3];
+% ry(2*pi/5) q[3];
+% mcx q[3],q[0],q[1],q[2];
+% ccx q[3],q[0],q[1];
+% cx q[3],q[0];
+% x q[3];
+% cx q[3],q[0];
+% ccx q[3],q[0],q[1];
+% mcx q[3],q[0],q[1],q[2];
+% x q[3];
+% p(0.8) q[0];
+% p(1.6) q[1];
+% p(3.2) q[2];
+% z q[3];
+% ry(2*pi/5) q[3];
+% mcx q[3],q[0],q[1],q[2];
+% ccx q[3],q[0],q[1];
+% cx q[3],q[0];
+% x q[3];
+% cx q[3],q[0];
+% ccx q[3],q[0],q[1];
+% mcx q[3],q[0],q[1],q[2];
+% x q[3];
+% measure q[0] -> c[0];
+% measure q[1] -> c[1];
+% measure q[2] -> c[2];
+\begin{figure*}[t]
+  \centering
+  \begin{adjustbox}{max width=\linewidth}
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{P(0.8)} &  &  &  & \ctrl{2} & \ctrl{1} & \targ{} &  & \targ{} & \ctrl{1} & \ctrl{2} & \gate{P(0.8)} &  &  & \ctrl{2} & \ctrl{1} & \targ{} &  & \targ{} & \ctrl{1} & \ctrl{2} & \gate{P(0.8)} &  &  & \ctrl{2} & \ctrl{1} & \targ{} &  & \targ{} & \ctrl{1} & \ctrl{2} & \gate{P(0.8)} &  &  & \ctrl{2} & \ctrl{1} & \targ{} &  & \targ{} & \ctrl{1} & \ctrl{2} & \gate{P(0.8)} &  &  & \ctrl{2} & \ctrl{1} & \targ{} &  & \targ{} & \ctrl{1} & \ctrl{2} & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{P(1.6)} &  &  &  & \ctrl{1} & \targ{} &  &  &  & \targ{} & \ctrl{1} & \gate{P(1.6)} &  &  & \ctrl{1} & \targ{} &  &  &  & \targ{} & \ctrl{1} & \gate{P(1.6)} &  &  & \ctrl{1} & \targ{} &  &  &  & \targ{} & \ctrl{1} & \gate{P(1.6)} &  &  & \ctrl{1} & \targ{} &  &  &  & \targ{} & \ctrl{1} & \gate{P(1.6)} &  &  & \ctrl{1} & \targ{} &  &  &  & \targ{} & \ctrl{1} & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{P(3.2)} &  &  &  & \targ{} &  &  &  &  &  & \targ{} & \gate{P(3.2)} &  &  & \targ{} &  &  &  &  &  & \targ{} & \gate{P(3.2)} &  &  & \targ{} &  &  &  &  &  & \targ{} & \gate{P(3.2)} &  &  & \targ{} &  &  &  &  &  & \targ{} & \gate{P(3.2)} &  &  & \targ{} &  &  &  &  &  & \targ{} & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{R_y(\pi/2)} & \gate{S} & \gate{Z} & \gate{R_y(2\pi/5)} & \ctrl{-1} & \ctrl{-2} & \ctrl{-3} & \gate{X} & \ctrl{-3} & \ctrl{-2} & \ctrl{-1} & \gate{X} & \gate{Z} & \gate{R_y(2\pi/5)} & \ctrl{-1} & \ctrl{-2} & \ctrl{-3} & \gate{X} & \ctrl{-3} & \ctrl{-2} & \ctrl{-1} & \gate{X} & \gate{Z} & \gate{R_y(2\pi/5)} & \ctrl{-1} & \ctrl{-2} & \ctrl{-3} & \gate{X} & \ctrl{-3} & \ctrl{-2} & \ctrl{-1} & \gate{X} & \gate{Z} & \gate{R_y(2\pi/5)} & \ctrl{-1} & \ctrl{-2} & \ctrl{-3} & \gate{X} & \ctrl{-3} & \ctrl{-2} & \ctrl{-1} & \gate{X} & \gate{Z} & \gate{R_y(2\pi/5)} & \ctrl{-1} & \ctrl{-2} & \ctrl{-3} & \gate{X} & \ctrl{-3} & \ctrl{-2} & \ctrl{-1} & \gate{X}
+  \end{quantikz}
+  \end{adjustbox}
+  \caption{QSound's harmony walk: a coined quantum walk on a ring of chords, five steps on four qubits.}
+  \label{fig:harmony-walk}
+\end{figure*}
+% end circuit fig:harmony-walk
+
+% begin circuit fig:every-gate
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% gate oracle a,b,c { cx a,c; cz b,c; }
+% gate rot(theta) a { ry(theta) a; }
+% gate mcx q0,q1,q2 { ccx q0,q1,q2; }
+% qreg a[2];
+% qreg b[3];
+% creg c[5];
+% h a[0];
+% x a[1];
+% y b[0];
+% z b[1];
+% s b[2];
+% sdg a[0];
+% t a[1];
+% tdg b[0];
+% sx b[1];
+% sxdg b[2];
+% id a[0];
+% rx(pi/2) a[0];
+% ry(-pi/4) a[1];
+% rz(3*pi/4) b[0];
+% p(0.8) b[1];
+% u(pi/2,0,pi) b[2];
+% U(pi,0,pi) a[0];
+% u1(pi/2) a[1];
+% u2(0,pi) b[0];
+% u3(pi,0,pi) b[1];
+% u0(1) b[2];
+% ry(sqrt(2)/2) a[0];
+% rz(sin(pi/4)) a[1];
+% p(pi/2^3) b[0];
+% barrier a, b;
+% cx a[0],a[1];
+% CX b[0],b[1];
+% cz a[0],b[2];
+% cy b[2],a[0];
+% ch a[1],b[0];
+% csx b[0],b[1];
+% crx(pi/2) a[0],a[1];
+% cry(pi/3) b[1],b[2];
+% crz(pi) a[1],b[1];
+% cp(pi/8) a[0],b[0];
+% cu1(pi/4) a[1],b[2];
+% cu3(pi,0,pi) a[0],a[1];
+% cu(pi,0,pi,0) b[0],b[1];
+% swap a[0],b[2];
+% ccx a[0],a[1],b[0];
+% cswap b[2],a[0],a[1];
+% c3x a[0],a[1],b[0],b[1];
+% c4x a[0],a[1],b[0],b[1],b[2];
+% c3sqrtx b[2],b[1],b[0],a[1];
+% rccx a[0],a[1],b[0];
+% rc3x a[0],a[1],b[0],b[1];
+% rxx(pi/2) a[0],a[1];
+% rzz(pi/4) a[1],b[1];
+% barrier a[0],a[1];
+% mcx b[0],b[2],a[1];
+% oracle a[0],b[0],b[2];
+% rot(pi/5) b[1];
+% reset a;
+% measure a[0] -> c[0];
+% measure a[1] -> c[1];
+% measure b[0] -> c[2];
+% measure b[1] -> c[3];
+% measure b[2] -> c[4];
+\begin{figure}[ht]
+  \centering
+  \begin{adjustbox}{max width=\linewidth}
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{H} & \gate{S^\dagger} & \gate{I} & \gate{R_x(\pi/2)} & \gate{U(\pi,0,\pi)} & \gate{R_y(\sqrt{2}/2)} & \ctrl{1} & \ctrl{4} & \gate{Y} &  & \ctrl{1} &  &  & \ctrl{2} &  & \gate[wires=2]{\mathrm{cu3}(\pi,0,\pi)} & \swap{4} & \ctrl{2} & \swap{1} & \ctrl{3} & \ctrl{4} &  & \gate[wires=3]{\mathrm{rccx}} & \gate[wires=4]{\mathrm{rc3x}} & \gate[wires=2]{\mathrm{rxx}(\pi/2)} &  &  & \gate[wires=5]{\mathrm{oracle}} & \gate{\ket{0}} & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{X} & \gate{T} & \gate{R_y(-\pi/4)} & \gate{\mathrm{u1}(\pi/2)} & \gate{R_z(\sin(\pi/4))} &  & \targ{} &  &  & \ctrl{1} & \gate{R_x(\pi/2)} &  & \ctrl{2} &  & \gate[wires=4]{\mathrm{cu1}(\pi/4)} &  &  & \ctrl{1} & \targX{} & \ctrl{2} & \ctrl{3} & \gate{\sqrt{X}} &  &  &  & \gate[wires=3]{\mathrm{rzz}(\pi/4)} & \targ{} &  & \gate{\ket{0}} & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{Y} & \gate{T^\dagger} & \gate{R_z(3\pi/4)} & \gate{\mathrm{u2}(0,\pi)} & \gate{P(\pi/2^{3})} &  & \ctrl{1} &  &  & \gate{H} & \ctrl{1} &  &  & \gate{P(\pi/8)} &  & \gate[wires=2]{\mathrm{cu}(\pi,0,\pi,0)} &  & \targ{} &  & \ctrl{1} & \ctrl{2} & \ctrl{-1} &  &  &  &  & \ctrl{-1} &  & \meter{} & \\
+    \lstick{$\ket{0}$} & \gate{Z} & \gate{\sqrt{X}} & \gate{P(0.8)} & \gate{\mathrm{u3}(\pi,0,\pi)} &  &  & \targ{} &  &  &  & \gate{\sqrt{X}} & \ctrl{1} & \gate{R_z(\pi)} &  &  &  &  &  &  & \targ{} & \ctrl{1} & \ctrl{-2} &  &  &  &  &  &  & \gate{\mathrm{rot}(\pi/5)} & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{S} & \gate{\sqrt{X}^\dagger} & \gate{U(\pi/2,0,\pi)} & \gate{\mathrm{u0}(1)} &  &  &  & \control{} & \ctrl{-4} &  &  & \gate{R_y(\pi/3)} &  &  &  &  & \targX{} &  & \ctrl{-4} &  & \targ{} & \ctrl{-3} &  &  &  &  & \ctrl{-3} &  & \meter{} &
+  \end{quantikz}
+  \end{adjustbox}
+  \caption{Every gate the figure draws, on two registers.}
+  \label{fig:every-gate}
+\end{figure}
+% end circuit fig:every-gate
+
+% begin circuit fig:edited
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% qreg q[2];
+% creg c[2];
+% h q;
+% cz q[0],q[1];
+% h q;
+% x q;
+% cz q[0],q[1];
+% x q;
+% h q;
+% measure q -> c;
+\begin{figure}[ht]
+  \centering
+  \begin{adjustbox}{max width=\linewidth}
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{H} & \ctrl{1} & \gate{H} & \gate{Z} & \ctrl{1} & \gate{X} & \gate{H} & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{H} & \control{} & \gate{H} & \gate{X} & \control{} & \gate{X} & \gate{H} & \meter{}
+  \end{quantikz}
+  \end{adjustbox}
+  \caption{The two-qubit circuit with one gate changed by hand in its quantikz.}
+  \label{fig:edited}
+\end{figure}
+% end circuit fig:edited
+
+% begin circuit fig:conditional
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% qreg q[2];
+% creg c[1];
+% h q[0];
+% measure q[0] -> c[0];
+% if (c==1) x q[1];
+\begin{figure}[ht]
+  \centering
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{H} & \meter{} \\
+    \lstick{$\ket{0}$} & & & \gate{X}
+  \end{quantikz}
+  \caption{A gate that runs only when a measurement gives 1.}
+  \label{fig:conditional}
+\end{figure}
+% end circuit fig:conditional
+
+\end{document}
