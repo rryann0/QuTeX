@@ -5,7 +5,8 @@
 // Page's settings panel and in Three panes' Selected block; the OpenQASM
 // field; a figure changed by hand (Keep my LaTeX, Rewrite from the circuit);
 // a new circuit from the toolbar, the insert list and the / menu, with the
-// \usepackage lines it needs; and OpenQASM pasted, QSound's download among it.
+// \usepackage lines it needs, opening the circuit editor (step 3); and
+// OpenQASM pasted, QSound's download among it.
 // What the app wrote is compiled with latexmk at the end.
 // Starts its own Vite server.
 //
@@ -437,7 +438,13 @@ try {
     await page.waitForTimeout(200);
     const fig = await figure(page, 'fig:circuit-1');
     check('the toolbar’s Circuit adds a circuit block, labeled fig:circuit-1', (await fig.count()) === 1);
-    check('with the cursor in its caption', (await selection(page)).in === 'circuit');
+    // His pick of 2026-12-06: the circuit editor opens on a new circuit, the
+    // keys in its grid; its caption is typed after.
+    check('the circuit editor opens on it', (await page.getByRole('region', { name: 'Circuit editor' }).count()) === 1);
+    check('with the keys in its grid', await page.evaluate(() => document.activeElement?.classList.contains('ce-grid') ?? false));
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+    check('Esc closes it, and the cursor is in the empty caption', (await page.getByRole('region', { name: 'Circuit editor' }).count()) === 0 && (await selection(page)).in === 'circuit');
     check('which asks for one', (await fig.locator('.caption-hint').innerText()) === 'Type a caption');
     const [label, hint] = [await fig.locator('.fig-caption .fl').boundingBox(), await fig.locator('.caption-hint').boundingBox()];
     check('beside "Figure 1:"', !!label && !!hint && Math.abs(label.y - hint.y) < 4 && hint.x > label.x, JSON.stringify({ label, hint }));
@@ -465,6 +472,9 @@ try {
     await page.waitForTimeout(200);
     const sorted = async () => JSON.stringify((await labels(page)).sort());
     check('the insert list’s Circuit adds one too, labeled fig:circuit-2', (await sorted()) === '["fig:circuit-1","fig:circuit-2"]', await sorted());
+    check('and opens the editor on it', (await page.locator('.ce-dock').count()) === 1);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
     await page.keyboard.press('Enter');
     await page.keyboard.type('/circ');
     await page.waitForTimeout(150);
@@ -472,6 +482,9 @@ try {
     await page.keyboard.press('Enter');
     await page.waitForTimeout(200);
     check('and makes one in place of the line', (await sorted()) === '["fig:circuit-1","fig:circuit-2","fig:circuit-3"]' && !(await tex(page)).includes('/circ'), await sorted());
+    check('which opens the editor too', (await page.locator('.ce-dock').count()) === 1);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
 
     // Pasted OpenQASM
     await page.keyboard.press('Enter');

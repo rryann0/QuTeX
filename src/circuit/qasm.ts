@@ -5,7 +5,7 @@
 // controls over a target). `if` and `opaque` are refused, naming the line.
 
 import { newOpId } from './model.ts';
-import type { Circuit, Op } from './model.ts';
+import type { Circuit, Op, Register } from './model.ts';
 
 export type QasmResult = { circuit: Circuit } | { error: string; line: number };
 
@@ -87,14 +87,16 @@ function tokenize(src: string): Token[] {
   return out;
 }
 
-type Register = { name: string; size: number; first: number };
+type Declared = Register & { first: number };
 
 class Reader {
   private i = 0;
-  private qregs = new Map<string, Register>();
-  private cregs = new Map<string, Register>();
+  private qregs = new Map<string, Declared>();
+  private cregs = new Map<string, Declared>();
   private defined = new Map<string, [number, number]>();
+  private defs: string[] = [];
   private qubits = 0;
+  private clbits = 0;
   private ops: Op[] = [];
   private src: string;
   private ts: Token[];
@@ -147,7 +149,8 @@ class Reader {
     }
     while (this.i < this.ts.length) this.statement();
     if (this.qubits === 0) this.refuse('the circuit has no qubits (no qreg line).');
-    return { qubits: this.qubits, ops: this.ops };
+    const regs = (m: Map<string, Declared>) => [...m.values()].map(({ name, size }) => ({ name, size }));
+    return { qubits: this.qubits, ops: this.ops, frame: { qregs: regs(this.qregs), cregs: regs(this.cregs), defs: this.defs } };
   }
 
   private statement() {
@@ -172,7 +175,10 @@ class Reader {
         if (t.s === 'qreg') {
           regs.set(name, { name, size, first: this.qubits });
           this.qubits += size;
-        } else regs.set(name, { name, size, first: 0 });
+        } else {
+          regs.set(name, { name, size, first: this.clbits });
+          this.clbits += size;
+        }
         return;
       }
       case 'gate':
@@ -187,7 +193,7 @@ class Reader {
         const c = this.argument(this.cregs);
         this.take(';');
         if (q.length !== c.length && q.length > 1 && c.length > 1) this.refuse('measure needs registers of the same size.', t.line);
-        for (const qs of q) this.ops.push({ id: newOpId(), gate: 'measure', qubits: [qs], params: [] });
+        for (const [k, qs] of q.entries()) this.ops.push({ id: newOpId(), gate: 'measure', qubits: [qs], params: [], clbit: c.length === 1 ? c[0] : c[k] });
         return;
       }
       case 'reset': {
@@ -234,6 +240,7 @@ class Reader {
       else if (b.s === '}') depth--;
     }
     this.defined.set(name, [params, qubits]);
+    this.defs.push(this.src.slice(t.at, this.ts[this.i - 1].at + 1));
   }
 
   // A gate applied to qubits: h q[0]; cx q[0],q[1]; ry(pi/4) q; …
@@ -286,7 +293,7 @@ class Reader {
   }
 
   // q[2] (one qubit) or q (all of the register), as qubit numbers.
-  private argument(regs: Map<string, Register>): number[] {
+  private argument(regs: Map<string, Declared>): number[] {
     const t = this.name();
     const reg = regs.get(t.s);
     if (!reg) this.refuse(`there is no ${regs === this.qregs ? 'qreg' : 'creg'} called ${t.s}.`, t.line);

@@ -15,8 +15,10 @@ import { createServer } from 'vite';
 import { webkit } from 'playwright';
 import type { DevHooks } from '../src/App.tsx';
 
+// A control with tabindex -1 is reached by the arrow keys in its group (the
+// circuit editor's gate list), not by Tab.
 const FOCUSABLE =
-  'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+  'button:not([disabled]):not([tabindex="-1"]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const server = await createServer({ root, logLevel: 'error', server: { port: 1422, strictPort: true } });
@@ -41,7 +43,7 @@ try {
         .map((el) => {
           // Named with the part of the window it is in: the toolbar and the
           // insert list both have an Equation button.
-          const part = el.closest('.titlebar') ? 'toolbar' : el.closest('.doc-panel') ? 'Document panel' : el.closest('aside') ? 'sidebar' : el.closest('.rightpane') ? 'right pane' : 'page';
+          const part = el.closest('.titlebar') ? 'toolbar' : el.closest('.doc-panel') ? 'Document panel' : el.closest('aside') ? 'sidebar' : el.closest('.rightpane') ? 'right pane' : el.closest('.ce-dock') ? 'circuit editor' : 'page';
           // An input by its label; a group of radios is one stop for Tab.
           const input = el instanceof HTMLInputElement ? el : null;
           const labelled = (el as HTMLInputElement).labels?.[0];
@@ -55,7 +57,7 @@ try {
       const info = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
         if (!el || el === document.body) return null;
-        const part = el.closest('.titlebar') ? 'toolbar' : el.closest('.doc-panel') ? 'Document panel' : el.closest('aside') ? 'sidebar' : el.closest('.rightpane') ? 'right pane' : 'page';
+        const part = el.closest('.titlebar') ? 'toolbar' : el.closest('.doc-panel') ? 'Document panel' : el.closest('aside') ? 'sidebar' : el.closest('.rightpane') ? 'right pane' : el.closest('.ce-dock') ? 'circuit editor' : 'page';
         const input = el instanceof HTMLInputElement ? el : null;
         const labelled = (el as HTMLInputElement).labels?.[0];
         const label = input?.type === 'radio' ? `${input.name} choices` : (labelled?.querySelector('span span')?.textContent ?? labelled?.querySelector('span')?.textContent);
@@ -68,6 +70,14 @@ try {
           const r = block.getBoundingClientRect();
           const seen = r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
           return { name, ring: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 && seen };
+        }
+        if (el.classList.contains('ce-grid')) {
+          // The circuit editor's grid shows the keyboard's place as its
+          // dashed cursor box or the selected gate (round 1's mockup took
+          // the ring round the whole grid off), inside the window.
+          const mark = el.querySelector('.ce-cursor, .ce-op.sel .ce-box, .ce-op.sel .ce-swap, .ce-barrier.sel');
+          const r = mark?.getBoundingClientRect();
+          return { name, ring: !!r && r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth };
         }
         const s = getComputedStyle(el);
         // The ring must be drawn, and fall inside the window to be seen.
@@ -137,6 +147,40 @@ try {
   await pass('circuit selected, settings open');
   await page.locator('.ProseMirror > p').first().click();
 
+  // The circuit editor (v0.2 step 3), opened from the block's toolbar: its
+  // bar, the gate list (one Tab stop, the arrow keys move in it), the grid
+  // and Done; then with a gate selected, its settings.
+  {
+    await page.locator('.b-circuit .fig-picture').click();
+    await page.getByRole('toolbar', { name: 'Circuit block' }).getByRole('button', { name: 'Edit circuit' }).click();
+    await page.waitForSelector('.ce-dock .ce-grid');
+    const inGrid = await page.evaluate(() => document.activeElement?.classList.contains('ce-grid') ?? false);
+    await blur();
+    await pass('the circuit editor');
+    await page.locator('.ce-gates .ce-chip[tabindex="0"]').focus();
+    const moved: string[] = [];
+    for (const key of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'End', 'Home']) {
+      await page.keyboard.press(key);
+      moved.push(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.gate ?? ''));
+    }
+    const stops = await page.locator('.ce-gates [tabindex="0"]').count();
+    console.log(`circuit editor: keys in the grid on opening ${inGrid}; gate list by arrow keys: ${moved.join(' ')}; Tab stops in it: ${stops}`);
+    if (!inGrid || moved.join(' ') !== 'x y z y barrier h' || stops !== 1) failures++;
+    await page.locator('.ce-grid').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    const toSetting = await page.evaluate(() => document.activeElement?.closest('.ce-settings') !== null && document.activeElement?.tagName === 'SELECT');
+    await blur();
+    await pass('the circuit editor, a gate selected');
+    await page.locator('.ce-grid').focus();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    const closed = await page.evaluate(() => !document.querySelector('.ce-dock') && document.activeElement?.classList.contains('ProseMirror'));
+    console.log(`circuit editor: ↩ on a gate to its first setting ${toSetting}; Esc, Esc closes it and back to the document ${closed}`);
+    if (!toSetting || !closed) failures++;
+  }
+  await page.locator('.ProseMirror > p').first().click();
+
   // Three panes: the insert list, the right pane's tabs, the zoom and the
   // pages; then the Selected block tab.
   await page.getByRole('radio', { name: 'Panes' }).click();
@@ -150,6 +194,11 @@ try {
   await page.waitForSelector('.inspector .codebox.qasm');
   await blur();
   await pass('three panes, a circuit in the Selected block');
+  await page.locator('.inspector').getByRole('button', { name: 'Edit circuit' }).click();
+  await page.waitForSelector('.ce-dock .ce-grid');
+  await blur();
+  await pass('three panes, the circuit editor open');
+  await page.locator('.ce-dock').getByRole('button', { name: 'Done' }).click();
   await page.getByRole('tab', { name: 'PDF' }).click();
   await page.getByRole('radio', { name: 'Page' }).click();
 

@@ -1,9 +1,10 @@
 // A circuit block (docs/SPEC.md, "Circuit"; the approved mockups,
 // mockups/src/Blocks.tsx): the circuit's picture, compiled by TeX on its own,
 // then "Figure n:" and the caption, typed here like a paragraph. Selected in
-// Page, it has a toolbar: Copy as quantikz, Save as .tex figure, and Settings,
-// which opens Label, Placement and Full width under it (decision of
-// 2026-12-05). In Three panes those are in the right pane.
+// Page, it has a toolbar: Edit circuit, Copy as quantikz, Save as .tex
+// figure, and Settings, which opens Label, Placement and Full width under it
+// (decision of 2026-12-05). In Three panes those are in the right pane. A
+// double click on the picture also opens the circuit editor.
 
 import { useContext, useEffect, useRef, useState } from 'react';
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/react';
@@ -12,7 +13,7 @@ import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { standaloneTex } from '../../latex/circuit.ts';
 import type { Picture } from '../../circuit/picture.ts';
 import { pdfFromBytes } from '../../view/PdfView.tsx';
-import { CopySave, FigureFields } from '../../view/CircuitFields.tsx';
+import { CopySave, EditCircuitButton, FigureFields } from '../../view/CircuitFields.tsx';
 import type { CircuitAttrs } from '../../view/CircuitFields.tsx';
 import { CircuitContext } from './circuitContext.ts';
 import { selectBlock } from './blockView.ts';
@@ -133,15 +134,27 @@ export function CircuitView({ node, editor, getPos, decorations }: ReactNodeView
   const [settings, setSettings] = useState(false);
   const tools = current && ctx?.layout === 'page';
   // A click on the picture selects the whole figure; the caption takes the cursor.
+  const pressed = useRef(-Infinity);
   const select = (e: React.MouseEvent) => {
     e.preventDefault();
+    pressed.current = e.timeStamp;
     selectBlock(editor.view, getPos());
   };
+  // A double click on the picture opens the circuit editor. The first click
+  // selects the figure, and the toolbar it shows pushes the picture down, so
+  // the second can land above it: a double click counts if it began on the
+  // picture, wherever it ends but on a button, a field or the caption.
+  const doubleClick = (e: React.MouseEvent) => {
+    const on = e.target as HTMLElement;
+    if (e.timeStamp - pressed.current > 1000 || on.closest('button, input, select, textarea, .circuit-settings, .fig-caption')) return;
+    ctx?.edit(a.id);
+  };
   return (
-    <NodeViewWrapper className="b-circuit-view">
+    <NodeViewWrapper className="b-circuit-view" onDoubleClick={doubleClick}>
       {tools && (
         <div className="circuit-tools" contentEditable={false}>
           <div className="block-toolbar" role="toolbar" aria-label="Circuit block">
+            <EditCircuitButton id={a.id} className={ctx?.editing === a.id ? 'on' : undefined} />
             <CopySave editor={editor} id={a.id} />
             <span className="sep" />
             <button

@@ -9,9 +9,20 @@ export type Op = {
   gate: string;
   qubits: number[]; // as OpenQASM lists them, controls first; all of them for a barrier
   params: string[]; // its angles, as the file writes them
+  // For a measure: the classical bit it writes, counted across the cregs in
+  // the order they are declared. Left out, it is the bit with the qubit's
+  // number (a measure placed or moved in the circuit editor).
+  clbit?: number;
 };
 
-export type Circuit = { qubits: number; ops: Op[] };
+export type Register = { name: string; size: number };
+
+// What the OpenQASM declares besides its gates, kept so the circuit editor
+// writes it back (write.ts): the registers in the order they are declared,
+// and the file's own gate definitions as written.
+export type Frame = { qregs: Register[]; cregs: Register[]; defs: string[] };
+
+export type Circuit = { qubits: number; ops: Op[]; frame?: Frame };
 
 let lastId = 0;
 export const newOpId = (): number => ++lastId;

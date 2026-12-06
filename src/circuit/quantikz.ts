@@ -6,7 +6,7 @@ import { angleLatex, layout, span } from './model.ts';
 import type { Circuit, Op } from './model.ts';
 
 // One-qubit gates drawn as a box with their symbol.
-const SYMBOL: Record<string, string> = {
+export const SYMBOL: Record<string, string> = {
   h: 'H',
   x: 'X',
   y: 'Y',
@@ -45,18 +45,18 @@ const CONTROLLED: Record<string, string> = {
   cp: 'p',
 };
 
-const withAngles = (label: string, params: string[]) => (params.length ? `${label}(${params.map(angleLatex).join(',')})` : label);
+export const withAngles = (label: string, params: string[]) => (params.length ? `${label}(${params.map(angleLatex).join(',')})` : label);
 
 const textName = (name: string) => `\\mathrm{${name.replace(/_/g, '\\_')}}`;
 
 // What a gate's box says: its symbol, or its name for gates without one
 // (u1, rzz, a gate the file defines), with its angles.
-const boxLabel = (gate: string, params: string[]) => withAngles(SYMBOL[gate] ?? textName(gate), params);
+export const boxLabel = (gate: string, params: string[]) => withAngles(SYMBOL[gate] ?? textName(gate), params);
 
 // The gate a controlled op controls, or null when it isn't one. Gates are
 // drawn by their name, so mcx, which the file defines (Qiskit writes an X with
 // three or more controls as a definition), is read as controls over an X.
-function controlledBase(o: Op): string | null {
+export function controlledBase(o: Op): string | null {
   if (o.gate === 'mcx' && o.params.length === 0 && o.qubits.length >= 2) return 'x';
   return CONTROLLED[o.gate] ?? null;
 }

@@ -6,6 +6,7 @@
 //   node scripts/shoot.ts v0.1-step-4 compiling        step 4's pictures only
 //   node scripts/shoot.ts v0.1-step-5 home             step 5's pictures only
 //   node scripts/shoot.ts v0.2-step-2 circuits         v0.2 step 2's pictures only
+//   node scripts/shoot.ts v0.2-step-3 editor           v0.2 step 3's: the circuit editor
 //   node scripts/shoot.ts notices notices              the notices at the bottom of the window
 //   node scripts/shoot.ts reach reach                  Home, Save and Inline math: every main feature in reach
 //
@@ -23,7 +24,7 @@ import type { DevHooks } from '../src/App.tsx';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'notices' or 'reach': one set of pictures alone
+const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices' or 'reach': one set of pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -620,6 +621,127 @@ const circuits: CompileShot[] = [
   },
 ];
 
+// v0.2 step 3: the circuit editor, docked at the window's foot (look C of
+// screens/v0.2-circuit-1/).
+const ceDock = (page: Page) => page.getByRole('region', { name: 'Circuit editor' });
+async function editFigure(page: Page, nth = 0) {
+  await figuresDrawn(page, nth + 1);
+  await selectFigure(page, nth);
+  await page.getByRole('toolbar', { name: 'Circuit block' }).getByRole('button', { name: 'Edit circuit' }).click();
+  await ceDock(page).waitFor();
+  await page.waitForTimeout(300);
+}
+// Until the bar says where the picture came from.
+const pictureSaid = (page: Page) =>
+  page.waitForFunction(() => /^Picture /.test(document.querySelector('.ce-note')?.textContent ?? ''), null, { timeout: 60000 });
+const editor: CompileShot[] = [
+  {
+    png: 'page.png',
+    about:
+      'Page: Edit circuit on the sample’s figure. The editor takes the window’s foot, 364 points high; the figure shows above it, its button saying Editing below. Gates at the left, grouped; the grid with the cursor (dashed) on the first gate; the bar: Figure 1, Qubits − 2 + (− off while the last wire has gates), undo and redo, where the picture came from, Done.',
+    run: async (page) => {
+      await openSample(page);
+      await editFigure(page);
+      await pictureSaid(page);
+    },
+  },
+  {
+    png: 'angle.png',
+    about:
+      'Ry put at the cursor (clicked in the list, then the cursor moved back onto it): selected in blue, its settings at the right, Qubit and Angle. Here the angle 3*pi/4 was typed and written; the block above was compiled again by TeX and the bar says how long it took.',
+    run: async (page) => {
+      await openSample(page);
+      await editFigure(page);
+      for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowDown');
+      await ceDock(page).locator('.ce-chip[data-gate=ry]').click();
+      await page.locator('.ce-grid').focus();
+      await page.keyboard.press('ArrowLeft');
+      const angle = ceDock(page).getByRole('textbox', { name: 'Angle' });
+      await angle.fill('3*pi/4');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => /compiled by TeX in/.test(document.querySelector('.ce-note')?.textContent ?? ''), null, { timeout: 60000 }).catch(() => {});
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'angle-problem.png',
+    about: 'An angle that doesn’t read (pi/ typed): the reason under the field, nothing written until it reads. Esc puts it back.',
+    run: async (page) => {
+      await openSample(page);
+      await editFigure(page);
+      for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowDown');
+      await ceDock(page).locator('.ce-chip[data-gate=rz]').click();
+      await page.locator('.ce-grid').focus();
+      await page.keyboard.press('ArrowLeft');
+      await ceDock(page).getByRole('textbox', { name: 'Angle' }).fill('pi/');
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'dragging.png',
+    about:
+      'Toffoli dragged from the list over Grover on three qubits: the grid shows where it would go (pale), sliding left as far as its wires are free; nothing is written until it is let go. Esc drops nothing.',
+    run: async (page) => {
+      await showFile(page, 'circuits.tex');
+      await editFigure(page);
+      const chip = (await ceDock(page).locator('.ce-chip[data-gate=ccx]').boundingBox())!;
+      const wire = (await ceDock(page).locator('.ce-wire').nth(1).boundingBox())!;
+      const op = (await ceDock(page).locator('.ce-op').nth(4).boundingBox())!;
+      await page.mouse.move(chip.x + chip.width / 2, chip.y + chip.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(op.x + op.width / 2, wire.y, { steps: 14 });
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'qsound.png',
+    about:
+      'QSound’s harmony walk, from its OpenQASM download: its mcx gates (three controls over an X) shown and edited like the others, named X with several controls; the settings say it is defined in the circuit’s OpenQASM. The grid scrolls sideways.',
+    run: async (page) => {
+      await showFile(page, 'circuits.tex');
+      await editFigure(page, 2);
+      await ceDock(page).locator('.ce-op[data-op=mcx] .ce-box').first().click();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'new.png',
+    about:
+      'Circuit from the toolbar in a paper: the new figure opens the editor at once, the keys in its grid (his pick). Here H, C and M typed: a Hadamard, a CNOT, a measure. Done puts the cursor in the empty caption.',
+    run: async (page) => {
+      await showFile(page, 'paper.tex', fixture('template-paper.tex'));
+      await cursorAt(page, 'Introduction');
+      await page.getByRole('toolbar', { name: 'Insert' }).getByRole('button', { name: 'Circuit' }).click();
+      await ceDock(page).waitFor();
+      await page.waitForTimeout(300);
+      for (const k of ['h', 'c', 'm']) await page.keyboard.press(k);
+      await figuresDrawn(page);
+      await pictureSaid(page);
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'panes.png',
+    about:
+      'Three panes: Edit circuit in the Selected block (now Editing below). The editor spans the whole window; the OpenQASM and LaTeX boxes above follow each change (here a Y typed at the end).',
+    run: async (page) => {
+      await openSample(page);
+      await toPanes(page);
+      await figuresDrawn(page);
+      await selectFigure(page);
+      await page.getByRole('tab', { name: 'Selected block' }).click();
+      await page.getByRole('region', { name: 'Selected block' }).getByRole('button', { name: 'Edit circuit' }).click();
+      await ceDock(page).waitFor();
+      for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('y');
+      await pictureSaid(page);
+      await page.waitForTimeout(400);
+    },
+  },
+];
+
 // Notices at the bottom of the window, as he picked them (look B of
 // screens/notices-2/): two notes from one paste, a problem, and Three panes
 // with the keyboard on a ×.
@@ -714,7 +836,7 @@ const reach: CompileShot[] = [
 
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'notices' ? notices : only === 'reach' ? reach : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();
@@ -778,6 +900,8 @@ const real = [
   { png: 'real-reach.png', about: 'The real app (Tauri, macOS): Home at the left of the title bar, by the window’s buttons; its file moved away from outside, so Save shows at the right; √ (inline math) beside Bold and Italic, greyed while the title block is selected.' },
   { png: 'real-notices.png', about: 'The real app (Tauri, macOS): its file moved away from outside. The problem pops up as a red card at the bottom right; the status bar says it in a few red words.' },
   { png: 'real-reloaded-note.png', about: 'The real app: the file put back and changed from outside. The problem leaves by itself, the file is reloaded ("any two"), and a note says so.' },
+  { png: 'real-editor.png', about: 'The real app (Tauri, macOS), driven by script once VS Code had Accessibility permission: the Bell pair opened with a double click on its picture, → → → H X typed, then CNOT dragged from the list onto the bottom wire (its control there, its target above). The figure above was compiled again by the installed TeX.' },
+  { png: 'real-new.png', about: 'The real app: Circuit in the toolbar opens the editor on the new figure, the keys in its grid; H, C and M typed make the usual Bell pair.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

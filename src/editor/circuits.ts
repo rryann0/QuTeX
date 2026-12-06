@@ -4,6 +4,7 @@
 import { Fragment } from '@tiptap/pm/model';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
+import { closeHistory } from '@tiptap/pm/history';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { newId } from '../latex/model.ts';
@@ -43,14 +44,32 @@ function circuitNode(state: EditorState, qasm: string, label: string): PMNode {
   return state.schema.nodes.circuit.create({ id: newId(), marker: label, label, qasm, placement: 'ht', wide: false });
 }
 
-// A new, empty circuit (the Circuit button, the insert list, the / menu), with
-// the cursor in its caption.
+// The meta key of a transaction that adds a circuit to edit at once: the
+// window opens the circuit editor on the circuit with that id.
+export const OPEN_CIRCUIT = 'qutexOpenCircuit';
+
+// A new, empty circuit (the Circuit button, the insert list, the / menu). The
+// circuit editor opens on it, with the keys in its grid (his pick of
+// 2026-12-06); the cursor waits in its caption.
 export function insertCircuit(view: EditorView) {
   const { state } = view;
   const [from, to] = insertionRange(state);
   const node = circuitNode(state, NEW_CIRCUIT_QASM, labelFor(null, takenLabels(state)));
   const tr = from === to ? state.tr.insert(from, node) : state.tr.replaceWith(from, to, node);
   tr.setSelection(TextSelection.create(tr.doc, from + 1));
+  tr.setMeta(OPEN_CIRCUIT, node.attrs.id);
+  view.dispatch(tr.scrollIntoView());
+  view.focus();
+}
+
+// The circuit editor closed: the keyboard goes back to the figure, into its
+// caption when it has none yet (to type one), else to the figure selected
+// whole, from where ↩ goes to the end of its caption.
+export function backToFigure(view: EditorView, id: string) {
+  const at = circuitAt(view.state, id);
+  if (!at || at.node.type.name !== 'circuit') return void view.focus();
+  const tr = view.state.tr;
+  tr.setSelection(at.node.content.size === 0 ? TextSelection.create(tr.doc, at.pos + 1) : NodeSelection.create(tr.doc, at.pos));
   view.dispatch(tr.scrollIntoView());
   view.focus();
 }
@@ -141,15 +160,18 @@ export interface CircuitChange {
 }
 
 // Changes a circuit's settings. Its marker lines name the figure by its label,
-// so the marker follows the label while they were the same.
-export function changeCircuit(view: EditorView, id: string, change: CircuitChange) {
+// so the marker follows the label while they were the same. `ownStep`: the
+// change is an undo step of its own, as each change in the circuit editor is,
+// however quickly the next follows.
+export function changeCircuit(view: EditorView, id: string, change: CircuitChange, ownStep = false) {
   const at = circuitAt(view.state, id);
   if (!at || at.node.type.name !== 'circuit') return;
   const a = at.node.attrs;
   const attrs: Record<string, unknown> = { ...a, ...change };
   if ('label' in change && change.label && a.marker === a.label) attrs.marker = change.label;
   if (JSON.stringify(attrs) === JSON.stringify(a)) return;
-  view.dispatch(view.state.tr.setNodeMarkup(at.pos, undefined, attrs));
+  const tr = view.state.tr.setNodeMarkup(at.pos, undefined, attrs);
+  view.dispatch(ownStep ? closeHistory(tr) : tr);
 }
 
 // Puts a caption typed as LaTeX in the Selected block's field into the figure.

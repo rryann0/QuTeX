@@ -1,6 +1,7 @@
 // What a circuit block needs from the window: its picture compiled, the
 // layout (its toolbar sits on the block in Page only), whether the document
-// has two columns (for Full width), and the buttons' actions.
+// has two columns (for Full width), the buttons' actions, and the circuit
+// editor docked at the window's foot.
 
 import { createContext } from 'react';
 import type { Pictures } from '../../circuit/picture.ts';
@@ -18,6 +19,8 @@ export interface CircuitSetting {
   actions: CircuitActions;
   layout: 'page' | 'panes';
   twoColumn: boolean;
+  editing: string | null; // the id of the circuit open in the circuit editor
+  edit(id: string): void; // opens the circuit editor on it, with the keys in its grid
 }
 
 export const CircuitContext = createContext<CircuitSetting | null>(null);

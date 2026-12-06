@@ -51,10 +51,11 @@ import { Atom } from 'lucide-react';
 import type { Pictures } from '../circuit/picture.ts';
 import { CircuitContext } from '../editor/views/circuitContext.ts';
 import type { CircuitSetting } from '../editor/views/circuitContext.ts';
-import { keepMyLatex, rewriteFromCircuit } from '../editor/circuits.ts';
+import { OPEN_CIRCUIT, backToFigure, circuitAt, keepMyLatex, rewriteFromCircuit } from '../editor/circuits.ts';
 import { nodeData } from '../editor/convert.ts';
 import { writeInline } from '../latex/inline.ts';
-import { CaptionField, CopySave, HandEditOffer, LabelField, PlacementField, QasmField, QuantikzBox, WideField } from './CircuitFields.tsx';
+import { CaptionField, CopySave, EditCircuitButton, HandEditOffer, LabelField, PlacementField, QasmField, QuantikzBox, WideField } from './CircuitFields.tsx';
+import { CircuitEditor } from './CircuitEditor.tsx';
 import type { CircuitAttrs } from './CircuitFields.tsx';
 import { fileName } from '../file/backend.ts';
 import { saveLine } from '../file/status.ts';
@@ -134,6 +135,7 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
           <span className="muted">Figure {figure}</span>
         </div>
         <div className="insp-actions">
+          <EditCircuitButton id={attrs.id} className="text-btn primary" />
           <CopySave editor={editor} id={attrs.id} />
         </div>
         <CaptionField key={`c-${attrs.id}`} editor={editor} id={attrs.id} caption={caption} />
@@ -224,6 +226,63 @@ export function Window(props: {
     props.panel ? { field: props.panel, fromPage: false } : null,
   );
   const [docButton, setDocButton] = useState<HTMLButtonElement | null>(null);
+  // The circuit editor, docked at the window's foot: the circuit it edits, and
+  // a number that, each time it changes, puts the keyboard in its grid.
+  const [circuitEditor, setCircuitEditor] = useState<{ id: string; focus: number } | null>(null);
+  const circuitEditorNow = useRef(circuitEditor);
+  useEffect(() => {
+    circuitEditorNow.current = circuitEditor;
+  });
+  const editCircuit = useCallback((id: string) => setCircuitEditor((open) => ({ id, focus: (open?.focus ?? 0) + 1 })), []);
+  // Done or Esc: the keyboard goes back to the figure in the document.
+  const closeCircuitEditor = useCallback(() => {
+    const open = circuitEditorNow.current;
+    setCircuitEditor(null);
+    if (open && editor && !editor.isDestroyed) backToFigure(editor.view, open.id);
+  }, [editor]);
+  // With the editor open, selecting another circuit switches it there (his
+  // pick of 2026-12-06); the cursor put in text leaves it where it is.
+  const selectedCircuit = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      const pos = e ? currentTopPos(e.state) : null;
+      const node = pos === null || !e ? null : e.state.doc.nodeAt(pos);
+      return node?.type.name === 'circuit' ? (node.attrs.id as string) : null;
+    },
+  });
+  const [seenCircuit, setSeenCircuit] = useState(selectedCircuit);
+  if (seenCircuit !== selectedCircuit) {
+    setSeenCircuit(selectedCircuit);
+    // Not when the circuit it edits was just deleted: then it closes (CircuitEditor).
+    const switches = circuitEditor && selectedCircuit && selectedCircuit !== circuitEditor.id && editor && circuitAt(editor.state, circuitEditor.id);
+    if (switches) setCircuitEditor({ id: selectedCircuit, focus: circuitEditor.focus });
+  }
+  const editedFigure = useEditorState({
+    editor,
+    selector: ({ editor: e }) => (e && circuitEditor ? (numbersKey.getState(e.state)?.numbers.figure.get(circuitEditor.id) ?? '') : ''),
+  });
+  // A new circuit opens the editor (his pick of 2026-12-06).
+  useEffect(() => {
+    if (!editor) return;
+    const heard = ({ transaction }: { transaction: Transaction }) => {
+      const id = transaction.getMeta(OPEN_CIRCUIT);
+      if (typeof id === 'string') editCircuit(id);
+    };
+    editor.on('transaction', heard);
+    return () => void editor.off('transaction', heard);
+  }, [editor, editCircuit]);
+  // Opened, the figure shows above the editor, which takes the window's foot.
+  const editingId = circuitEditor?.id;
+  const editingFocus = circuitEditor?.focus;
+  useEffect(() => {
+    if (!editor || !editingId || !editingFocus) return;
+    const raf = requestAnimationFrame(() => {
+      const at = circuitAt(editor.state, editingId);
+      const dom = at && editor.view.nodeDOM(at.pos);
+      if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [editor, editingId, editingFocus]);
   // Notices at the bottom of the window (Notices.tsx): notes from what was
   // just done ("Added \usepackage{amsmath} to the preamble", "Saved the
   // figure as grover-2q.tex"), and the problems the status bar also shows in
@@ -445,6 +504,8 @@ export function Window(props: {
       pictures: actions.pictures,
       layout,
       twoColumn: columns,
+      editing: editingId ?? null,
+      edit: editCircuit,
       actions: {
         copy: actions.copyText,
         note: showNote,
@@ -454,7 +515,7 @@ export function Window(props: {
         },
       },
     }),
-    [actions, layout, columns, showNote, status.path],
+    [actions, layout, columns, showNote, status.path, editingId, editCircuit],
   );
 
   const compileNow = useCallback(() => compiler.compileNow(), [compiler]);
@@ -469,7 +530,7 @@ export function Window(props: {
   if (!editor) return null;
   const panes = layout === 'panes';
   return (
-    <div className={`app layout-${layout}`}>
+    <div className={`app layout-${layout}${circuitEditor ? ' with-circuit-editor' : ''}`}>
       <TitleBar
         editor={editor}
         name={status.name}
@@ -509,8 +570,11 @@ export function Window(props: {
       <div className="main">
         {sidebar && (
           <aside className="sidebar">
-            <Outline editor={editor} />
-            {panes && <InsertList editor={editor} />}
+            {/* The outline and insert list scroll; Settings below them stays in view. */}
+            <div className="side-scroll">
+              <Outline editor={editor} />
+              {panes && <InsertList editor={editor} />}
+            </div>
             {/* Settings, also QuTeX > Settings… (⌘,), at the sidebar's foot. */}
             <button type="button" tabIndex={0} className="side-foot" title="Settings (⌘,)" onClick={openSettings}>
               <Settings size={15} aria-hidden /> Settings
@@ -546,6 +610,9 @@ export function Window(props: {
           </div>
         )}
       </div>
+      {circuitEditor && (
+        <CircuitEditor editor={editor} id={circuitEditor.id} figure={editedFigure} focus={circuitEditor.focus} onClose={closeCircuitEditor} />
+      )}
       </CircuitContext.Provider>
       <Notices notices={notices} onClose={closeNotice} ref={noticesEl} />
       <StatusBar session={session} compiler={compiler} pages={pdfDoc?.numPages ?? null} />

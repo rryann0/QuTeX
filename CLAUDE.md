@@ -59,6 +59,7 @@ This covers reports to Ryan, docs, the README, commit messages and interface tex
 
 - Plain words, no jargon. Say an unfamiliar thing as what he'll see and what it changes.
 - Final reports: what was built, what was checked (with numbers), what wasn't tried, and anything he must do himself, urgent things first.
+- Check everything you can yourself: the tests, pictures, the real app by script. Ask him to try only what you can't check from here (keys and clicks in the real app, macOS's own dialogs, his own files), with exact steps and one line on why you couldn't. If nothing is left, say so (his rule, 2026-12-06).
 - Dates like 2026-12-05.
 
 Things to avoid, from personal-webs' rules and Wikipedia's "Signs of AI writing" page. The goal is plain, specific writing, not dodging a word list: if a sentence needs one of these words in its literal sense, use it.

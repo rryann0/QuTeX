@@ -7,7 +7,7 @@
 
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
-import { Check, Copy, FileDown } from 'lucide-react';
+import { Check, Copy, FileDown, Pencil } from 'lucide-react';
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
@@ -74,6 +74,28 @@ export function CopySave({ editor, id }: { editor: Editor; id: string }) {
         <FileDown size={14} aria-hidden /> Save as .tex figure
       </button>
     </>
+  );
+}
+
+// Edit circuit: opens the circuit editor at the window's foot on this circuit,
+// or, when it is open on it already ("Editing below"), puts the keys back in
+// its grid.
+export function EditCircuitButton({ id, className }: { id: string; className?: string }) {
+  const ctx = useContext(CircuitContext);
+  if (!ctx) return null;
+  const open = ctx.editing === id;
+  return (
+    <button
+      type="button"
+      tabIndex={0}
+      className={className}
+      aria-pressed={open}
+      title={open ? 'The circuit editor is open below' : 'Edit the circuit in the editor below'}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => ctx.edit(id)}
+    >
+      <Pencil size={14} aria-hidden /> {open ? 'Editing below' : 'Edit circuit'}
+    </button>
   );
 }
 

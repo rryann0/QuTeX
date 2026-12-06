@@ -8,6 +8,8 @@
 // home screen, compiles to a real PDF, made here with the installed TeX,
 // which pdf.js (and its worker) must draw in Three panes under the same
 // policy, and its circuit block's picture, a PDF of its own, must draw too.
+// The circuit editor opens on it, its gate list drawn by KaTeX, and takes a
+// gate typed in its grid.
 //
 //   npx vite build && node scripts/csp-check.ts
 
@@ -176,6 +178,22 @@ try {
     const pages = await app.locator('canvas.pdf-page').count();
     console.log(`PDF: ${JSON.stringify({ toolbar: state, pagesDrawn: pages, drawn })}`);
     if (!drawn) problems.push('pdf.js did not draw the PDF');
+    // The circuit editor, from Selected block's Edit circuit.
+    await app.locator('.b-circuit .fig-picture').click();
+    await app.getByRole('tab', { name: 'Selected block' }).click();
+    await app.getByRole('region', { name: 'Selected block' }).getByRole('button', { name: 'Edit circuit' }).click();
+    const dock = app.getByRole('region', { name: 'Circuit editor' });
+    const opened = await dock
+      .waitFor({ timeout: 5000 })
+      .then(() => true)
+      .catch(() => false);
+    const chips = opened ? await dock.locator('.ce-chip .katex').count() : 0;
+    const before = opened ? await dock.locator('.ce-grid .ce-op').count() : 0;
+    if (opened) await app.keyboard.press('h');
+    await app.waitForTimeout(200);
+    const after = opened ? await dock.locator('.ce-grid .ce-op').count() : 0;
+    console.log(`circuit editor: ${JSON.stringify({ opened, gatesDrawnByKatex: chips, gateTyped: after === before + 1 })}`);
+    if (!opened || chips < 10 || after !== before + 1) problems.push('the circuit editor did not open, draw its gate list or take a gate');
     await app.close();
   }
   console.log(problems.length ? `problems:\n  ${problems.join('\n  ')}` : 'problems: none');
