@@ -15,8 +15,12 @@ import type { Editor } from '@tiptap/core';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { Save, Settings } from 'lucide-react';
 import { NodeSelection } from '@tiptap/pm/state';
+import { isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { mapPosition } from '../editor/place.ts';
+import { editMenu } from '../editor/editMenu.ts';
+import type { EditAction } from '../editor/editMenu.ts';
 import type { TexDocument } from '../latex/model.ts';
 import { emptyLayout, writeDocument } from '../latex/write.ts';
 import type { Session } from '../file/session.ts';
@@ -487,6 +491,24 @@ export function Window(props: {
       delete w.qutexEditor;
     };
   }, [editor, doc]);
+
+  // Edit > Undo and Redo in the menu bar (src/editor/editMenu.ts), in the
+  // window that has the keys. In a plain browser the checks call it as
+  // `window.qutexEditMenu`.
+  useEffect(() => {
+    if (!editor) return;
+    const act = (action: EditAction) => {
+      if (document.hasFocus()) editMenu(editor, action);
+    };
+    if (!isTauri()) {
+      if (!import.meta.env.DEV) return;
+      const w = window as unknown as { qutexEditMenu?: (action: EditAction) => void };
+      w.qutexEditMenu = (action) => editMenu(editor, action);
+      return () => void delete w.qutexEditMenu;
+    }
+    const stops = [listen('menu-undo', () => act('undo')), listen('menu-redo', () => act('redo'))];
+    return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
+  }, [editor]);
 
   // What circuit blocks need from the window.
   const rawTexts = useEditorState({

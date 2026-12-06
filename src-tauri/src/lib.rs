@@ -313,6 +313,8 @@ const OPEN: &str = "open";
 const SAVE: &str = "save";
 const AUTOSAVE: &str = "autosave";
 const COMPILE: &str = "compile";
+const UNDO: &str = "undo";
+const REDO: &str = "redo";
 
 /// File > Autosave, kept so its tick can be read when it is clicked.
 struct AutosaveItem<R: Runtime>(CheckMenuItem<R>);
@@ -371,8 +373,10 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         "Edit",
         true,
         &[
-            &PredefinedMenuItem::undo(app, None)?,
-            &PredefinedMenuItem::redo(app, None)?,
+            // Undo and Redo are the page's (src/editor/editMenu.ts): macOS's
+            // own items reach only WebKit's list of typed text.
+            &MenuItem::with_id(app, UNDO, "Undo", true, Some("CmdOrCtrl+Z"))?,
+            &MenuItem::with_id(app, REDO, "Redo", true, Some("CmdOrCtrl+Shift+Z"))?,
             &separator()?,
             &PredefinedMenuItem::cut(app, None)?,
             &PredefinedMenuItem::copy(app, None)?,
@@ -404,6 +408,8 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         OPEN => drop(app.emit("menu-open", ())),
         SAVE => drop(app.emit("menu-save", ())),
         COMPILE => drop(app.emit("menu-compile", ())),
+        UNDO => drop(app.emit("menu-undo", ())),
+        REDO => drop(app.emit("menu-redo", ())),
         AUTOSAVE => {
             // The menu has already ticked or unticked the item.
             let on = app.state::<AutosaveItem<R>>().0.is_checked().unwrap_or(true);

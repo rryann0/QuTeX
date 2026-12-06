@@ -8,8 +8,10 @@
 // the document; the block's picture and Three panes' fields following it;
 // the editor following the circuit selected; gates the list doesn't have
 // (QSound's mcx, gates a file defines, several registers); a new circuit
-// opening it; Done and Esc. What the app wrote is read back (no figure taken
-// for edited by hand) and compiled with latexmk at the end.
+// opening it; Done and Esc; Edit > Undo and Redo from the menu bar in the
+// grid, the document, a text field and a code box. What the app wrote is read
+// back (no figure taken for edited by hand) and compiled with latexmk at the
+// end.
 // Starts its own Vite server.
 //
 //   node scripts/circuit-editor-check.ts
@@ -572,6 +574,67 @@ try {
     check('the caption typed is written', (await tex(page)).includes('\\caption{Three gates typed in the grid.}'));
     check('its picture is drawn by TeX', await drawn(fig));
     written.push({ name: 'new-circuit', text: await tex(page) });
+  }
+
+  // ---- Edit > Undo and Redo in the menu bar ---------------------------------------------
+  // The menu item calls window.qutexEditMenu's function in the real app
+  // (src/editor/editMenu.ts); it acts where the keys are.
+  await open(page, 'grover-sample.tex');
+  await layout(page, 'page');
+  {
+    const menu = (action: 'undo' | 'redo') => page.evaluate((a) => (window as unknown as { qutexEditMenu: (x: string) => void }).qutexEditMenu(a), action);
+    const fig = await figure(page, SAMPLE);
+    await drawn(fig);
+    await fig.locator('.fig-picture').click();
+    await page.getByRole('toolbar', { name: 'Circuit block' }).getByRole('button', { name: 'Edit circuit' }).click();
+    await dock.waitFor({ timeout: 5000 });
+    const count = async () => (await gateLines(page, SAMPLE)).length;
+    const was = await count();
+    for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('h');
+    await settle(page);
+    const withH = await count();
+    await menu('undo');
+    await settle(page);
+    check('the menu’s Undo, the keys in the grid, takes the gate back', (await count()) === was && (await active(page)) === 'grid', `${was} then ${await count()}`);
+    await menu('redo');
+    await settle(page);
+    check('and its Redo puts it back', (await count()) === withH && withH !== was, `${was}, ${withH} then ${await count()}`);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await settle(page);
+    await cursorAfter(page, 'and runs one iteration:');
+    await page.keyboard.type(' Typed.');
+    await settle(page);
+    await menu('undo');
+    await settle(page);
+    check('in the document, it undoes as ⌘Z does', !(await tex(page)).includes('iteration: Typed.'), (await tex(page)).split('\n').find((l) => l.includes('runs one iteration')) ?? '');
+    await menu('undo');
+    await settle(page);
+    check('and on, to the editor’s change before it', (await count()) === was, String(await count()));
+
+    await layout(page, 'panes');
+    await fig.locator('.fig-picture').click();
+    await page.getByRole('tab', { name: 'Selected block' }).click();
+    const pane = page.getByRole('region', { name: 'Selected block' });
+    const label = pane.getByRole('textbox', { name: 'Label' });
+    await label.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type('x');
+    await settle(page);
+    const typed = await label.inputValue();
+    await menu('undo');
+    await settle(page);
+    check('in a text field, it undoes the typing there', typed === 'fig:grover-2qx' && (await label.inputValue()) === 'fig:grover-2q', `${typed} then ${await label.inputValue()}`);
+    const qasm = pane.getByRole('textbox', { name: 'Circuit as OpenQASM 2' });
+    await qasm.click();
+    await page.keyboard.press('Meta+ArrowDown');
+    await page.keyboard.type('\nz q[1];');
+    await settle(page, 300);
+    const added = (await qasmOf(page, SAMPLE))!.trimEnd().endsWith('z q[1];');
+    await menu('undo');
+    await settle(page, 300);
+    check('in a code box, it undoes the code box’s own typing', added && !(await qasm.innerText()).includes('z q[1];'), (await qasm.innerText()).slice(-40));
   }
 
   // ---- What was written reads back as the app's own -----------------------------------
