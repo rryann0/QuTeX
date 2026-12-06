@@ -22,6 +22,7 @@ import { Compiler } from './compile/compiler.ts';
 import { devBuilder, tauriBuilder } from './compile/backend.ts';
 import type { Builder } from './compile/backend.ts';
 import { compileState } from './compile/status.ts';
+import { Pictures } from './circuit/picture.ts';
 import { pdfLink } from './pdfLink.ts';
 import { autosaveSetting, layoutMode, onAutosaveChange, openingLayout } from './settings.ts';
 import { Window, currentPlace } from './view/Window.tsx';
@@ -55,6 +56,8 @@ const disk: Disk = fake ? fake.disk : tauriDisk;
 const dialogs: Dialogs = fake ? fake.dialogs : tauriDialogs;
 const builder: Builder = fake ? devBuilder(fake.placed) : tauriBuilder;
 const readPdf = (path: string) => builder.readPdf(path);
+// Circuits' pictures, kept while the app runs, whichever document shows them.
+const pictures = new Pictures((text) => builder.circuitPdf(text));
 
 const settings = { autosave: true };
 let serial = 0;
@@ -379,6 +382,26 @@ function DocumentView({ shown, onLayout }: { shown: Shown; onLayout: (l: LayoutN
 
 const actions: WindowActions = {
   readPdf,
+  pictures,
+  async copyText(text) {
+    if (tauri) await invoke('copy_text', { text });
+    else fake!.copied.push(text);
+  },
+  async saveFile(suggested, text, notOver) {
+    const path = await dialogs.pickToSave(suggested);
+    if (!path) return null;
+    if (path === notOver) {
+      await dialogs.problem('Couldn’t save the figure', 'That is the document’s own file. Pick another name.');
+      return null;
+    }
+    try {
+      await disk.write(path, text);
+      return path;
+    } catch (e) {
+      await dialogs.problem('Couldn’t save the figure', String(e));
+      return null;
+    }
+  },
   openPdf() {
     const name = latest!.session.getStatus().name.replace(/\.tex$/, '') + '.pdf';
     if (tauri) void invoke('open_pdf_window', { title: name }).catch((e) => dialogs.problem('Couldn’t open the PDF window', String(e)));

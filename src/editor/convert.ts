@@ -11,7 +11,7 @@
 import type { JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { newId } from '../latex/model.ts';
-import type { Block, BlockData, Inline, List, Mark, TexDocument } from '../latex/model.ts';
+import type { Block, BlockData, CircuitData, Inline, List, Mark, TexDocument } from '../latex/model.ts';
 import { normalize } from '../latex/inline.ts';
 import { blockLatex } from '../latex/write.ts';
 
@@ -19,7 +19,7 @@ const MARKS = new Set<string>(['bold', 'italic', 'emph']);
 
 // ---- Blocks to the editor --------------------------------------------------
 
-function inlineJSON(nodes: Inline[], extra: string[] = []): JSONContent[] {
+export function inlineJSON(nodes: Inline[], extra: string[] = []): JSONContent[] {
   return nodes.map((n) => {
     const marks = [...n.marks, ...extra].map((type) => ({ type }));
     const m = marks.length ? { marks } : {};
@@ -73,12 +73,39 @@ export function blockJSON(b: Block): JSONContent {
     case 'list':
       return listJSON(b.list, attrs);
     case 'circuit':
-      // Until the circuit block is in the editor (v0.2 step 2), a circuit
-      // shows as the raw LaTeX it was read from.
-      return { type: 'raw', attrs: { ...attrs, latex: b.source ?? blockLatex(b) } };
+      // A figure edited by hand shows as its LaTeX, with the offer to keep it
+      // or rewrite it from the circuit (RawView).
+      if (b.handEdited) return { type: 'raw', attrs: { ...attrs, latex: b.source ?? blockLatex(b), circuit: circuitFields(b) } };
+      return { type: 'circuit', attrs: { ...attrs, ...circuitAttrs(b) }, content: inlineJSON(b.caption ?? []) };
     case 'raw':
       return { type: 'raw', attrs: { ...attrs, latex: b.latex } };
   }
+}
+
+// What a circuit node's attributes hold.
+export const circuitAttrs = (b: Omit<CircuitData, 'kind' | 'caption' | 'handEdited'>) => ({
+  marker: b.marker,
+  qasm: b.qasm,
+  label: b.label ?? null,
+  placement: b.placement,
+  wide: b.wide,
+});
+
+// A hand-edited figure's circuit, kept on its raw LaTeX block for Rewrite
+// from the circuit.
+export type CircuitFields = Omit<CircuitData, 'kind' | 'handEdited'>;
+const circuitFields = (b: CircuitData): CircuitFields => ({
+  marker: b.marker,
+  qasm: b.qasm,
+  ...(b.caption && { caption: b.caption }),
+  ...(b.label !== undefined && { label: b.label }),
+  placement: b.placement,
+  wide: b.wide,
+});
+
+// The circuit node Rewrite from the circuit puts in a hand-edited figure's place.
+export function circuitNodeJSON(f: CircuitFields, attrs: { id: string; before: string }): JSONContent {
+  return { type: 'circuit', attrs: { ...attrs, ...circuitAttrs(f) }, content: inlineJSON(f.caption ?? []) };
 }
 
 // The editor ends with an empty paragraph (unless the last block is one), so
@@ -158,6 +185,18 @@ export function nodeData(node: PMNode): BlockData | null {
     case 'raw':
       if ((a.latex as string).trim() === '') return null;
       return { kind: 'raw', latex: a.latex };
+    case 'circuit': {
+      const caption = allInline(node);
+      return {
+        kind: 'circuit',
+        marker: a.marker,
+        qasm: a.qasm,
+        ...(caption.length && { caption }),
+        ...withLabel(a.label),
+        placement: a.placement,
+        wide: a.wide,
+      };
+    }
     default:
       return null;
   }
@@ -199,7 +238,18 @@ function canon(d: BlockData): string {
     case 'list':
       return JSON.stringify(['list', canonList(d.list)]);
     case 'circuit':
-      return JSON.stringify(['circuit', d.marker, d.qasm, d.caption ? canonInline(d.caption) : null, d.label ?? null, d.placement, d.wide]);
+      // A figure edited by hand isn't what the circuit writes, so a circuit
+      // in its place (Rewrite from the circuit) never says the same.
+      return JSON.stringify([
+        'circuit',
+        d.marker,
+        d.qasm,
+        d.caption?.length ? canonInline(d.caption) : null,
+        d.label ?? null,
+        d.placement,
+        d.wide,
+        d.handEdited ?? false,
+      ]);
     case 'raw':
       return JSON.stringify(['raw', d.latex]);
   }
@@ -219,8 +269,8 @@ export function fromEditor(pm: PMNode, base: TexDocument, preamble = base.preamb
     const id: string = node.attrs.id ?? newId();
     const before = node.attrs.before;
     const original = originals.get(id);
-    // A circuit shown as raw LaTeX (until step 2) stays a circuit while its
-    // LaTeX is untouched.
+    // A hand-edited circuit, shown as its LaTeX until he picks, stays as it
+    // was read while its LaTeX is untouched.
     const untouchedCircuit = original?.kind === 'circuit' && data.kind === 'raw' && data.latex === original.source;
     if (original && (sameData(original, data) || untouchedCircuit)) blocks.push({ ...original, before });
     else

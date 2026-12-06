@@ -1,10 +1,9 @@
 // Three panes' insert list, under the outline (approved mockup,
 // mockups/src/Chrome.tsx): the blocks the / menu offers, one click each.
-// Circuit joins it with v0.2.
 
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
-import { Braces, Heading, List, Pilcrow, Plus, Sigma } from 'lucide-react';
+import { Atom, Braces, Heading, List, Pilcrow, Plus, Sigma } from 'lucide-react';
 import { insertBlock } from '../editor/commands.ts';
 import type { InsertKind } from '../editor/commands.ts';
 
@@ -14,6 +13,7 @@ const ITEMS: { kind: InsertKind; label: string; icon: ReactNode }[] = [
   { kind: 'equation', label: 'Equation', icon: <Sigma size={15} /> },
   { kind: 'list', label: 'List', icon: <List size={15} /> },
   { kind: 'raw', label: 'Raw LaTeX', icon: <Braces size={15} /> },
+  { kind: 'circuit', label: 'Circuit', icon: <Atom size={15} /> },
 ];
 
 export function InsertList({ editor }: { editor: Editor }) {

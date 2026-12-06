@@ -128,6 +128,7 @@ function fakeBuilder(o: { found?: boolean } = {}) {
   let most = 0;
   let infoAsked = 0;
   const builder: Builder = {
+    circuitPdf: async () => new Uint8Array(),
     info: async () => {
       infoAsked++;
       return { found: o.found ?? true, distribution: 'TeX Live 2026' };

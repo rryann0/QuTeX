@@ -7,8 +7,9 @@
 // so its exact source) and `before` (how it joins the block above).
 
 import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
+import { NEW_CIRCUIT_QASM } from '../latex/circuit.ts';
 
-export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'abstract', 'equation', 'list', 'raw'] as const;
+export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'abstract', 'equation', 'list', 'raw', 'circuit'] as const;
 
 // What the left margin says next to the selected block.
 export function kindLabel(type: string, attrs: Record<string, unknown>): string {
@@ -16,7 +17,7 @@ export function kindLabel(type: string, attrs: Record<string, unknown>): string 
     case 'heading':
       return `Heading ${attrs.level as number}`;
     case 'raw':
-      return 'Raw LaTeX';
+      return attrs.circuit ? 'Circuit, edited by hand' : 'Raw LaTeX';
     default:
       return type[0].toUpperCase() + type.slice(1);
   }
@@ -179,6 +180,9 @@ const ListItem = Node.create({
   renderHTML: () => ['li', 0],
 });
 
+// Raw LaTeX. `circuit`: a circuit figure edited by hand (docs/SPEC.md,
+// "Circuit"), shown as its LaTeX until he picks Keep my LaTeX or Rewrite from
+// the circuit; it holds the circuit's data for the rewrite.
 const Raw = Node.create({
   name: 'raw',
   group: 'block',
@@ -187,11 +191,45 @@ const Raw = Node.create({
   code: true,
   addAttributes: () => ({
     latex: { default: '', parseHTML: (el) => el.getAttribute('data-latex') ?? '', renderHTML: (a) => ({ 'data-latex': a.latex }) },
+    circuit: { default: null, parseHTML: () => null, renderHTML: () => ({}) },
   }),
   parseHTML: () => [{ tag: 'div[data-type="raw"]' }],
   renderHTML: ({ HTMLAttributes }) => [
     'div',
     mergeAttributes({ class: 'block b-raw', 'data-type': 'raw', 'data-kind': 'Raw LaTeX' }, HTMLAttributes),
+  ],
+});
+
+// A circuit figure (docs/SPEC.md, "Circuit"): its OpenQASM and settings as
+// attributes, its caption as the text it holds, typed under its picture.
+// `marker` names the figure's marker lines in the file.
+const Circuit = Node.create({
+  name: 'circuit',
+  group: 'block',
+  content: 'inline*',
+  isolating: true,
+  defining: true,
+  selectable: true,
+  addAttributes: () => ({
+    marker: { default: 'circuit', parseHTML: (el) => el.getAttribute('data-marker') ?? 'circuit', renderHTML: (a) => ({ 'data-marker': a.marker }) },
+    qasm: {
+      default: NEW_CIRCUIT_QASM,
+      parseHTML: (el) => el.getAttribute('data-qasm') ?? NEW_CIRCUIT_QASM,
+      renderHTML: (a) => ({ 'data-qasm': a.qasm }),
+    },
+    label: { default: null, parseHTML: data('label'), renderHTML: (a) => (a.label != null ? { 'data-label': a.label } : {}) },
+    placement: {
+      default: 'ht',
+      parseHTML: (el) => el.getAttribute('data-placement'),
+      renderHTML: (a) => (a.placement != null ? { 'data-placement': a.placement } : {}),
+    },
+    wide: { default: false, parseHTML: (el) => el.getAttribute('data-wide') === 'true', renderHTML: (a) => ({ 'data-wide': String(a.wide) }) },
+  }),
+  parseHTML: () => [{ tag: 'figure[data-type="circuit"]', contentElement: 'figcaption' }],
+  renderHTML: ({ HTMLAttributes }) => [
+    'figure',
+    mergeAttributes({ class: 'block b-circuit', 'data-type': 'circuit', 'data-kind': 'Circuit' }, HTMLAttributes),
+    ['figcaption', 0],
   ],
 });
 
@@ -266,6 +304,7 @@ export const schemaExtensions = [
   List,
   ListItem,
   Raw,
+  Circuit,
   MathInline,
   Ref,
   RunIn, // first, so a run-in title made of several styles is one bold span

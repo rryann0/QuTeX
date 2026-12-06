@@ -52,9 +52,10 @@ function marked(p: Parts, nl: string): string {
 }
 
 // What a circuit block adds to the preamble when it is added or changed, if
-// the preamble doesn't load it yet: adjustbox, for the box that shrinks a wide
-// circuit. (TikZ and the quantikz2 library come with the block in the editor.)
-export const CIRCUIT_PACKAGES: Package[] = ['adjustbox'];
+// the preamble doesn't load it yet (docs/SPEC.md, "The preamble"): TikZ and
+// its quantikz2 library, which draw the circuit, and adjustbox, for the box
+// that shrinks a wide circuit. quantikz2 defines \ket itself.
+export const CIRCUIT_PACKAGES: Package[] = ['tikz', 'quantikz2', 'adjustbox'];
 
 // The quantikz for a circuit's OpenQASM. A block's OpenQASM always reads: the
 // reader and the editor never make a block from OpenQASM that doesn't.
@@ -74,7 +75,7 @@ export function circuitLatex(b: CircuitData, nl: string): string {
       placement: b.placement,
       quantikz: quantikzFor(b.qasm),
       adjustbox: true,
-      caption: b.caption ? writeInline(b.caption) : null,
+      caption: b.caption?.length ? writeInline(b.caption) : null,
       label: b.label ?? null,
       end: `% end circuit ${b.marker}`,
     },
@@ -159,3 +160,51 @@ export function readCircuit(source: string, marker: string): CircuitData | null 
     ...(!own && { handEdited: true as const }),
   };
 }
+
+// ---- For the block in the editor (docs/SPEC.md, "Circuit") --------------------
+
+// A new circuit: two qubits and no gates yet.
+export const NEW_CIRCUIT_QASM = 'OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[2];';
+
+// The circuit on a page of its own, for its picture in the block: the same
+// quantikz the figure has, cropped to the circuit.
+export function standaloneTex(qasm: string): string {
+  return ['\\documentclass[border=4pt]{standalone}', '\\usepackage{tikz}', '\\usetikzlibrary{quantikz2}', '\\begin{document}', quantikzFor(qasm), '\\end{document}', ''].join(
+    '\n',
+  );
+}
+
+const NEEDS = '% Needs \\usepackage{tikz} and \\usetikzlibrary{quantikz2} in the preamble.';
+
+// Copy as quantikz: the quantikz environment, after a line naming what it needs.
+export const quantikzCopy = (qasm: string): string => `${NEEDS}\n${quantikzFor(qasm)}\n`;
+
+// Save as .tex figure: the whole marked figure, for \input{} in a paper
+// written elsewhere, after a line naming what it needs.
+export function figureFile(b: CircuitData): string {
+  return `% Needs \\usepackage{tikz}, \\usetikzlibrary{quantikz2} and \\usepackage{adjustbox} in the preamble.\n${circuitLatex(b, '\n')}\n`;
+}
+
+// Why a label can't be used as typed, or null when it can. (A label with
+// spaces works in LaTeX, but the figure's marker lines name it, and a marker
+// is one word.)
+export function labelProblem(label: string): string | null {
+  if (/\s/.test(label)) return 'A label can’t hold spaces. Use - or : between words.';
+  if (!LABEL.test(label)) return 'A label can’t hold { } \\ or %.';
+  return null;
+}
+
+// The file name Save as .tex figure suggests: the label without "fig:".
+export function figureFileName(label: string | undefined): string {
+  const stem = (label ?? '').replace(/^fig:/, '').replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '');
+  return `${stem || 'circuit'}.tex`;
+}
+
+// The figure's placement, as the Placement menu names it (the approved
+// mockup's four, plus none and anything else a file has).
+export const PLACEMENTS: { value: string; label: string }[] = [
+  { value: 'ht', label: 'Here or top' },
+  { value: 't', label: 'Top of page' },
+  { value: 'b', label: 'Bottom of page' },
+  { value: 'p', label: 'Own page' },
+];

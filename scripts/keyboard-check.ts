@@ -43,7 +43,8 @@ try {
           const part = el.closest('.titlebar') ? 'toolbar' : el.closest('.doc-panel') ? 'Document panel' : el.closest('aside') ? 'sidebar' : el.closest('.rightpane') ? 'right pane' : 'page';
           // An input by its label; a group of radios is one stop for Tab.
           const input = el instanceof HTMLInputElement ? el : null;
-          const label = input?.type === 'radio' ? `${input.name} choices` : input?.labels?.[0]?.querySelector('span span')?.textContent;
+          const labelled = (el as HTMLInputElement).labels?.[0];
+          const label = input?.type === 'radio' ? `${input.name} choices` : (labelled?.querySelector('span span')?.textContent ?? labelled?.querySelector('span')?.textContent);
           return `${part}: ${el.getAttribute('aria-label') ?? label ?? el.textContent?.trim().slice(0, 40) ?? el.tagName}`;
         }),
     );
@@ -55,7 +56,8 @@ try {
         if (!el || el === document.body) return null;
         const part = el.closest('.titlebar') ? 'toolbar' : el.closest('.doc-panel') ? 'Document panel' : el.closest('aside') ? 'sidebar' : el.closest('.rightpane') ? 'right pane' : 'page';
         const input = el instanceof HTMLInputElement ? el : null;
-        const label = input?.type === 'radio' ? `${input.name} choices` : input?.labels?.[0]?.querySelector('span span')?.textContent;
+        const labelled = (el as HTMLInputElement).labels?.[0];
+        const label = input?.type === 'radio' ? `${input.name} choices` : (labelled?.querySelector('span span')?.textContent ?? labelled?.querySelector('span')?.textContent);
         const name = `${part}: ${el.getAttribute('aria-label') ?? label ?? el.textContent?.trim().slice(0, 40) ?? el.tagName}`;
         if (el.isContentEditable) {
           // The selected block's outline, at least partly in the window.
@@ -125,6 +127,15 @@ try {
   await blur();
   await pass('cursor in a paragraph');
 
+  // The circuit selected: its toolbar, and its settings once opened.
+  await page.locator('.b-circuit canvas[data-rendered="yes"]').waitFor({ timeout: 30000 });
+  await page.locator('.b-circuit .fig-picture').click();
+  await page.getByRole('toolbar', { name: 'Circuit block' }).getByRole('button', { name: 'Settings' }).click();
+  await page.waitForSelector('.circuit-settings');
+  await blur();
+  await pass('circuit selected, settings open');
+  await page.locator('.ProseMirror > p').first().click();
+
   // Three panes: the insert list, the right pane's tabs, the zoom and the
   // pages; then the Selected block tab.
   await page.getByRole('radio', { name: 'Panes' }).click();
@@ -134,8 +145,24 @@ try {
   await page.getByRole('tab', { name: 'Selected block' }).click();
   await blur();
   await pass('three panes, Selected block tab');
+  await page.locator('.b-circuit .fig-picture').click();
+  await page.waitForSelector('.inspector .codebox.qasm');
+  await blur();
+  await pass('three panes, a circuit in the Selected block');
   await page.getByRole('tab', { name: 'PDF' }).click();
   await page.getByRole('radio', { name: 'Page' }).click();
+
+  // Two columns: a figure's settings with Full width; a figure changed by
+  // hand, with its offer's two buttons.
+  const circuits = readFileSync(new URL('../tests/fixtures/circuits.tex', import.meta.url), 'utf8');
+  await page.evaluate((t) => (window as unknown as Required<DevHooks>).showTex('circuits.tex', t), circuits);
+  await page.waitForSelector('.hand-edit');
+  await page.locator('.b-circuit canvas[data-rendered="yes"]').first().waitFor({ timeout: 30000 });
+  await page.locator('.b-circuit .fig-picture').first().click();
+  await page.getByRole('toolbar', { name: 'Circuit block' }).getByRole('button', { name: 'Settings' }).click();
+  await page.waitForSelector('.circuit-settings input[name=wide]');
+  await blur();
+  await pass('two columns: a figure’s settings, and a figure changed by hand');
 
   // A file with errors: the toolbar's count is a button; its list takes the
   // keyboard, and Esc gives the focus back.

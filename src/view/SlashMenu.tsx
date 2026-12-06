@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import type { EditorState } from '@tiptap/pm/state';
-import { Braces, Heading1, Heading2, Heading3, List, Sigma } from 'lucide-react';
+import { Atom, Braces, Heading1, Heading2, Heading3, List, Sigma } from 'lucide-react';
 import { insertBlock } from '../editor/commands.ts';
 import type { InsertKind } from '../editor/commands.ts';
 import { storageOf } from '../editor/plugins.ts';
@@ -20,6 +20,7 @@ const ITEMS: { kind: InsertKind; label: string; icon: ReactNode }[] = [
   { kind: 'equation', label: 'Equation', icon: <Sigma size={15} /> },
   { kind: 'list', label: 'List', icon: <List size={15} /> },
   { kind: 'raw', label: 'Raw LaTeX', icon: <Braces size={15} /> },
+  { kind: 'circuit', label: 'Circuit', icon: <Atom size={15} /> },
 ];
 
 // A top-level paragraph holding only "/" and some letters, with the cursor

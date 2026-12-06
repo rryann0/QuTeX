@@ -5,6 +5,7 @@
 //   node scripts/shoot.ts <folder under screens/>      e.g. v0.1-step-2
 //   node scripts/shoot.ts v0.1-step-4 compiling        step 4's pictures only
 //   node scripts/shoot.ts v0.1-step-5 home             step 5's pictures only
+//   node scripts/shoot.ts v0.2-step-2 circuits         v0.2 step 2's pictures only
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -20,7 +21,7 @@ import type { DevHooks } from '../src/App.tsx';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling' or 'home': step 4's or step 5's pictures alone
+const only = process.argv[3]; // 'compiling', 'home' or 'circuits': step 4's, step 5's or v0.2 step 2's pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -497,9 +498,129 @@ const shots: Shot[] = [
   { file: 'homework-sample.tex', png: 'homework.png', about: 'The homework sample: unnumbered headings, a lettered list, a table kept as raw LaTeX.' },
   { file: 'inline-markup.tex', png: 'all-markup.png', about: 'Every block and inline markup v0.1 reads.', scroll: 'bottom' },
 ];
+// v0.2 step 2: the circuit block in the editor. Each picture starts from a
+// fresh page; the circuits' pictures are compiled by TeX on the dev server.
+const figuresDrawn = (page: Page, n = 1) =>
+  page.waitForFunction((count) => document.querySelectorAll('.b-circuit canvas[data-rendered="yes"]').length >= count, n, { timeout: 60000 });
+async function selectFigure(page: Page, nth = 0) {
+  await bringUp(page, '.b-circuit', nth);
+  await page.locator('.b-circuit .fig-picture').nth(nth).click();
+  await page.waitForTimeout(150);
+}
+const circuitSettings = (page: Page) => page.getByRole('toolbar', { name: 'Circuit block' }).getByRole('button', { name: 'Settings' }).click();
+async function pasteText(page: Page, text: string) {
+  await page.evaluate((t) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', t);
+    document.querySelector('.ProseMirror')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, text);
+}
+
+const circuits: CompileShot[] = [
+  {
+    png: 'page-selected.png',
+    about: 'Page: the sample’s circuit, drawn by TeX on its own, with "Figure 1:" and its caption under it. Clicked, the figure is selected and its toolbar shows: Copy as quantikz, Save as .tex figure, Settings.',
+    run: async (page) => {
+      await openSample(page);
+      await figuresDrawn(page);
+      await selectFigure(page);
+    },
+  },
+  {
+    png: 'page-settings.png',
+    about: 'Settings opened from the toolbar: Label and Placement. Full width shows only in a two-column document. The caption is typed under the picture, like a paragraph.',
+    run: async (page) => {
+      await openSample(page);
+      await figuresDrawn(page);
+      await selectFigure(page);
+      await circuitSettings(page);
+      await page.waitForTimeout(150);
+    },
+  },
+  {
+    png: 'panes-selected.png',
+    about: 'Three panes, the figure selected, the Selected block tab: Copy and Save, Caption as LaTeX, Label, Placement, the circuit as OpenQASM 2 (editable) and the quantikz it writes.',
+    run: async (page) => {
+      await openSample(page);
+      await toPanes(page);
+      await figuresDrawn(page);
+      await selectFigure(page);
+      await page.getByRole('tab', { name: 'Selected block' }).click();
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'qasm-problem.png',
+    about: 'A line typed in the OpenQASM field that doesn’t read: the reason shows under the field, and the figure keeps the last circuit that read (here with the X gate typed before it).',
+    run: async (page) => {
+      await openSample(page);
+      await toPanes(page);
+      await figuresDrawn(page);
+      await selectFigure(page);
+      await page.getByRole('tab', { name: 'Selected block' }).click();
+      await page.getByRole('textbox', { name: 'Circuit as OpenQASM 2' }).click();
+      await page.keyboard.press('Meta+ArrowDown');
+      await page.keyboard.type('\nx q[1];');
+      await page.waitForTimeout(800);
+      await figuresDrawn(page);
+      await page.waitForFunction(() => document.querySelector('.fig-picture-in')?.getAttribute('data-state') === 'drawn', null, { timeout: 30000 });
+      await compiledNow(page);
+      await page.keyboard.type('\nrz(pi/2 q[0];');
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'new-circuit.png',
+    about: 'Circuit from the toolbar in a paper without TikZ: an empty two-qubit circuit, labeled fig:circuit-1, the cursor in its caption. The three lines it needs are added to the preamble, and the status bar says so.',
+    run: async (page) => {
+      await showFile(page, 'paper.tex', fixture('template-paper.tex'));
+      await cursorAt(page, 'Introduction');
+      await page.getByRole('toolbar', { name: 'Insert' }).getByRole('button', { name: 'Circuit' }).click();
+      await figuresDrawn(page);
+      await bringUp(page, '.b-circuit');
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'pasted.png',
+    about: 'QSound’s whole OpenQASM download pasted on an empty line: a figure for each circuit of up to 16 qubits (its harmony walks, labeled from their names), shrunk to the text width as in the PDF; the status bar names the four left out, then (after 6 seconds) the preamble lines added.',
+    run: async (page) => {
+      await showFile(page, 'paper.tex', fixture('template-paper.tex'));
+      await cursorAt(page, 'Introduction');
+      await page.keyboard.press('Enter');
+      await pasteText(page, fixture('qsound/piece.qasm'));
+      await figuresDrawn(page, 6);
+      await bringUp(page, '.b-circuit', 0);
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'hand-edited.png',
+    about: 'A figure whose LaTeX was changed by hand (one gate edited in its quantikz): shown as raw LaTeX, read-only until he picks Keep my LaTeX or Rewrite from the circuit.',
+    run: async (page) => {
+      await showFile(page, 'circuits.tex');
+      await figuresDrawn(page, 4);
+      await bringUp(page, '.hand-edit');
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'two-columns.png',
+    about: 'A two-column document: the Bell pair figure’s Settings, with Full width ticked (written as figure*, across both columns).',
+    run: async (page) => {
+      await showFile(page, 'circuits.tex');
+      await figuresDrawn(page, 4);
+      await selectFigure(page, 1);
+      await circuitSettings(page);
+      await page.getByRole('checkbox', { name: /Full width/ }).check();
+      await page.waitForTimeout(300);
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();
@@ -559,6 +680,7 @@ const real = [
   { png: 'real-pdf-window.png', about: 'The real app: Open PDF, the PDF in its own window beside the main one.' },
   { png: 'real-panes.png', about: 'The real app in Three panes, with an error typed into a block.' },
   { png: 'real-home.png', about: 'The real app (Tauri, macOS) as it starts with no file named: the home screen, with Recent from its settings file.' },
+  { png: 'real-circuits.png', about: 'The real app (Tauri, macOS) on a copy of the circuits test file: each circuit’s picture compiled on its own by the installed TeX through the Rust back end (compile_circuit) and drawn by pdf.js.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

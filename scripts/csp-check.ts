@@ -5,9 +5,9 @@
 //
 // Then it loads the page again as the app runs it, with Tauri's calls
 // answered in the page (no Rust behind them): the sample, opened from the
-// home screen, compiles to a real
-// PDF, made here with the installed TeX, which pdf.js (and its worker) must
-// draw in Three panes under the same policy.
+// home screen, compiles to a real PDF, made here with the installed TeX,
+// which pdf.js (and its worker) must draw in Three panes under the same
+// policy, and its circuit block's picture, a PDF of its own, must draw too.
 //
 //   npx vite build && node scripts/csp-check.ts
 
@@ -16,28 +16,32 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { preview } from 'vite';
 import { webkit } from 'playwright';
+import { standaloneTex } from '../src/latex/circuit.ts';
 
-// The sample's PDF, made with latexmk as the app makes it, in
-// node_modules/.cache/ (not in git). Null without TeX.
-function samplePdf(): Buffer | null {
+// A PDF made with latexmk as the app makes it, in node_modules/.cache/ (not
+// in git). Null without TeX.
+function texPdf(name: string, text: string | Buffer): Buffer | null {
   const dir = fileURLToPath(new URL('../node_modules/.cache/qutex-csp-check/', import.meta.url));
   mkdirSync(dir, { recursive: true });
-  writeFileSync(dir + 'grover-sample.tex', readFileSync(new URL('../tests/fixtures/grover-sample.tex', import.meta.url)));
+  writeFileSync(`${dir}${name}.tex`, text);
   const path = ['/Library/TeX/texbin', '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? ''].join(':');
-  const run = spawnSync('latexmk', ['-norc', '-pdf', '-interaction=nonstopmode', `-outdir=${dir}`, dir + 'grover-sample.tex'], {
+  const run = spawnSync('latexmk', ['-norc', '-pdf', '-interaction=nonstopmode', `-outdir=${dir}`, `${dir}${name}.tex`], {
     cwd: dir,
     env: { ...process.env, PATH: path },
     stdio: 'ignore',
   });
-  return run.status === 0 && existsSync(dir + 'grover-sample.pdf') ? readFileSync(dir + 'grover-sample.pdf') : null;
+  return run.status === 0 && existsSync(`${dir}${name}.pdf`) ? readFileSync(`${dir}${name}.pdf`) : null;
 }
+const samplePdf = () => texPdf('grover-sample', readFileSync(new URL('../tests/fixtures/grover-sample.tex', import.meta.url)));
+const circuitPdf = () => texPdf('circuit', standaloneTex('OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[2];\nh q[0];\ncx q[0],q[1];'));
 
 // Runs in the page before its own scripts: Tauri's side of the calls the app
 // makes, enough to start at the home screen, open the sample and compile it.
-function fakeTauri(pdfBase64: string) {
+function fakeTauri([pdfBase64, circuitBase64]: [string, string]) {
   const callbacks = new Map<number, (data: unknown) => void>();
   let next = 1;
   const bytes = Uint8Array.from(atob(pdfBase64), (c) => c.charCodeAt(0));
+  const circuit = Uint8Array.from(atob(circuitBase64), (c) => c.charCodeAt(0));
   const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
     autosave_setting: () => true,
     launch_path: () => null,
@@ -50,6 +54,7 @@ function fakeTauri(pdfBase64: string) {
     tex_info: () => ({ found: true, distribution: 'TeX Live 2026' }),
     compile: () => ({ exit: 0, timed_out: false, log: '', output: '', pdf: '/cache/builds/sample/view.pdf', source: '/cache/builds/sample/grover-sample.tex', seconds: 0.5 }),
     read_pdf: () => bytes.slice().buffer,
+    compile_circuit: () => circuit.slice().buffer,
     'plugin:event|listen': () => next++,
   };
   const w = window as unknown as Record<string, unknown>;
@@ -139,7 +144,8 @@ try {
 
   // ---- As the app runs it: a PDF drawn by pdf.js ----------------------------
   const pdf = samplePdf();
-  if (!pdf) console.log('PDF: skipped, no TeX found to make one');
+  const circuit = circuitPdf();
+  if (!pdf || !circuit) console.log('PDF: skipped, no TeX found to make one');
   else {
     const app = await browser.newPage({ viewport: { width: 1470, height: 956 } });
     app.on('console', (m) => {
@@ -151,10 +157,16 @@ try {
         console.error(`blocked by the policy: ${e.blockedURI} (${e.violatedDirective})`),
       ),
     );
-    await app.addInitScript(fakeTauri, pdf.toString('base64'));
+    await app.addInitScript(fakeTauri, [pdf.toString('base64'), circuit.toString('base64')] as [string, string]);
     await app.goto('http://localhost:1424/');
     await app.getByRole('button', { name: /grover-sample\.tex/ }).click();
     await app.waitForSelector('.blocks', { timeout: 10000 });
+    const figure = await app
+      .waitForSelector('.b-circuit canvas[data-rendered="yes"]', { timeout: 15000 })
+      .then(() => true)
+      .catch(() => false);
+    console.log(`circuit picture: drawn ${figure}`);
+    if (!figure) problems.push('pdf.js did not draw the circuit’s picture');
     await app.getByRole('radio', { name: 'Panes' }).click();
     const drawn = await app
       .waitForSelector('canvas.pdf-page[data-rendered="yes"]', { timeout: 15000 })

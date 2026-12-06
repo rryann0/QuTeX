@@ -21,6 +21,7 @@ export interface Fake {
   placed: { pdf: string; tex: string }[]; // PDFs put next to a document (src/compile/)
   recent: string[]; // Recent, newest first
   changed: Map<string, number>; // when each file last changed
+  copied: string[]; // text put on the pasteboard (Copy as quantikz)
 }
 
 export function makeFake(): Fake {
@@ -120,5 +121,6 @@ export function makeFake(): Fake {
     placed: [],
     recent,
     changed,
+    copied: [],
   };
 }

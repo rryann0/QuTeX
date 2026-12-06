@@ -10,6 +10,7 @@ export interface Numbers {
   // per numbered row (an align can have several, or none).
   heading: Map<string, string>;
   equation: Map<string, (string | null)[]>;
+  figure: Map<string, string>; // a circuit's figure number
   labels: Map<string, string>; // label -> number, for \ref and \eqref
 }
 
@@ -52,6 +53,7 @@ const RAW_COUNTED =
 export function numbering(blocks: Block[]): Numbers {
   const heading = new Map<string, string>();
   const equation = new Map<string, (string | null)[]>();
+  const figure = new Map<string, string>();
   const labels = new Map<string, string>();
   const sec = [0, 0, 0];
   let eq = 0;
@@ -81,6 +83,7 @@ export function numbering(blocks: Block[]): Numbers {
       equation.set(b.id, nums);
     } else if (b.kind === 'circuit') {
       current = String(++fig);
+      figure.set(b.id, current);
       if (b.label) labels.set(b.label, current);
     } else if (b.kind === 'raw') {
       for (const m of b.latex.matchAll(RAW_COUNTED)) {
@@ -92,5 +95,5 @@ export function numbering(blocks: Block[]): Numbers {
       }
     }
   }
-  return { heading, equation, labels };
+  return { heading, equation, figure, labels };
 }

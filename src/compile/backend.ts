@@ -31,6 +31,9 @@ export interface Builder {
   info(): Promise<TexInfo>;
   compile(request: CompileRequest): Promise<Compiled>;
   readPdf(path: string): Promise<Uint8Array>;
+  // A circuit's picture: `text` is the circuit on a page of its own. Throws
+  // with TeX's reason when it can't be drawn.
+  circuitPdf(text: string): Promise<Uint8Array>;
   placePdf(pdf: string, tex: string): Promise<void>; // next to the .tex, named after it
   openMacTeXPage(): Promise<void>;
 }
@@ -39,6 +42,14 @@ export const tauriBuilder: Builder = {
   info: () => invoke<TexInfo>('tex_info'),
   compile: (request) => invoke<Compiled>('compile', { ...request }),
   readPdf: async (path) => new Uint8Array(await invoke<ArrayBuffer>('read_pdf', { path })),
+  circuitPdf: async (text) => {
+    try {
+      return new Uint8Array(await invoke<ArrayBuffer>('compile_circuit', { text }));
+    } catch (e) {
+      // Tauri rejects with the command's message as a plain string.
+      throw new Error(String(e), { cause: e });
+    }
+  },
   placePdf: (pdf, tex) => invoke('place_pdf', { pdf, tex }),
   openMacTeXPage: () => invoke('open_mactex_page'),
 };
@@ -58,6 +69,11 @@ export function devBuilder(placed: { pdf: string; tex: string }[]): Builder {
     compile: async (request) => answer<Compiled>(await post('/__qutex/compile', request)),
     readPdf: async (path) => {
       const res = await fetch(`/__qutex/pdf?path=${encodeURIComponent(path)}`);
+      if (!res.ok) throw new Error(await res.text());
+      return new Uint8Array(await res.arrayBuffer());
+    },
+    circuitPdf: async (text) => {
+      const res = await post('/__qutex/circuit', { text });
       if (!res.ok) throw new Error(await res.text());
       return new Uint8Array(await res.arrayBuffer());
     },

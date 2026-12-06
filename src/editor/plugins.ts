@@ -12,6 +12,7 @@ import { newId } from '../latex/model.ts';
 import type { Block } from '../latex/model.ts';
 import { numbering } from '../latex/numbering.ts';
 import type { Numbers } from '../latex/numbering.ts';
+import { enterCaption, pasteQasm } from './circuits.ts';
 
 // ---- Shared between the plugins and the block views ---------------------------
 
@@ -29,6 +30,8 @@ export interface QutexStorage {
   // Opens the Document panel at a field (the window sets it): Enter on the
   // selected title block, or a double click on it.
   openDocument: ((field: 'title' | 'author' | 'date') => void) | null;
+  // Puts a line in the status bar for a few seconds (the window sets it).
+  note: ((text: string) => void) | null;
 }
 
 export const storageOf = (editorStorage: unknown): QutexStorage =>
@@ -108,6 +111,8 @@ function computeNumbers(doc: PMNode): { numbers: Numbers; decos: DecorationSet }
     else if (node.type.name === 'equation')
       blocks.push({ id, before: 'paragraph', kind: 'equation', env: a.env, numbered: a.numbered, latex: a.latex, label });
     else if (node.type.name === 'raw') blocks.push({ id, before: 'paragraph', kind: 'raw', latex: a.latex });
+    else if (node.type.name === 'circuit')
+      blocks.push({ id, before: 'paragraph', kind: 'circuit', marker: a.marker, qasm: '', placement: null, wide: false, label });
   });
   const numbers = numbering(blocks);
   const decos: Decoration[] = [];
@@ -118,6 +123,8 @@ function computeNumbers(doc: PMNode): { numbers: Numbers; decos: DecorationSet }
       if (n) decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': n }));
     } else if (node.type.name === 'equation') {
       decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { nums: numbers.equation.get(id) ?? [] }));
+    } else if (node.type.name === 'circuit') {
+      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { figure: numbers.figure.get(id) ?? '' }));
     }
   });
   doc.descendants((node, pos) => {
@@ -211,7 +218,7 @@ const currentPlugin = new Plugin<Current>({
 
 // ---- Typing -----------------------------------------------------------------
 
-const BLOCK_ATOMS = new Set(['title', 'equation', 'raw']);
+const BLOCK_ATOMS = new Set(['title', 'equation', 'raw', 'circuit']);
 const OPENS_QUOTE = /[\s([{\u00a0\u201c\u2018\u2014\u2013/]/; // space, brackets, opening quotes, dashes
 
 // `$` starts inline math; quotes become LaTeX's curly quotes; -- and ---
@@ -274,6 +281,10 @@ function keysPlugin(storage: () => QutexStorage) {
           event.preventDefault();
           return enterNode(view, sel.from, 'start', s);
         }
+        if (event.key === 'Enter' && sel instanceof NodeSelection && sel.node.type.name === 'circuit') {
+          event.preventDefault();
+          return enterCaption(view, sel.from);
+        }
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return false;
         const dir = event.key === 'ArrowDown' ? 1 : -1;
         let edge: number | null = null;
@@ -296,12 +307,27 @@ function keysPlugin(storage: () => QutexStorage) {
   });
 }
 
+// ---- Pasting ------------------------------------------------------------------
+
+// OpenQASM pasted into the document becomes circuit blocks (circuits.ts).
+function pastePlugin(storage: () => QutexStorage) {
+  return new Plugin({
+    key: new PluginKey('pasteQasm'),
+    props: {
+      handlePaste(view, event) {
+        const text = event.clipboardData?.getData('text/plain');
+        return !!text && pasteQasm(view, text, storage().note);
+      },
+    },
+  });
+}
+
 export const QutexPlugins = Extension.create<object, QutexStorage>({
   name: 'qutex',
-  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, slashKeys: null, openDocument: null }),
+  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, slashKeys: null, openDocument: null, note: null }),
   addProseMirrorPlugins() {
     const storage = () => this.storage;
-    return [uniqueIds, numbersPlugin, currentPlugin, textInputPlugin(storage), keysPlugin(storage)];
+    return [uniqueIds, numbersPlugin, currentPlugin, textInputPlugin(storage), keysPlugin(storage), pastePlugin(storage)];
   },
 });
 

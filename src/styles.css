@@ -1357,3 +1357,161 @@ kbd {
 .settings-note.warn {
   color: var(--danger);
 }
+
+/* ---- Circuit block (v0.2 step 2; the approved mockups' .b-fig) ------------- */
+.b-circuit-view .fig-picture {
+  text-align: center;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.fig-picture-in canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 4px auto 10px;
+}
+.fig-note {
+  padding: 18px 0 14px;
+  font: 13px/1.4 var(--ui);
+  color: var(--muted);
+}
+.fig-note.warn {
+  color: var(--danger);
+}
+.fig-caption {
+  position: relative;
+  font-size: 15.5px;
+  text-align: left;
+  padding: 0 24px;
+}
+.fig-caption .fl {
+  margin-right: 0.3em;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* An empty caption holds only ProseMirror's line break, which would put the
+   hint on the line under "Figure 1:"; boxed, the break stays inside. */
+.fig-caption.empty .caption-text {
+  display: inline-block;
+  min-width: 1px;
+}
+.fig-caption .caption-hint {
+  color: var(--faint);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* A figure selected whole shows by its outline; the browser's own selection
+   colour would paint a band under its caption. */
+.ProseMirror.ProseMirror-hideselection::selection,
+.b-circuit.ProseMirror-selectednode ::selection {
+  background: transparent;
+}
+/* Page: the toolbar and settings panel on the selected circuit. */
+.circuit-tools {
+  margin-bottom: 14px;
+  font: 13px/1.4 var(--ui);
+  font-style: normal;
+  text-align: left;
+}
+.circuit-tools .block-toolbar {
+  margin-bottom: 0;
+}
+.circuit-tools .block-toolbar .text-btn {
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 0 9px;
+  gap: 6px;
+}
+.circuit-tools .block-toolbar .text-btn:hover {
+  background: var(--hover);
+}
+.circuit-settings {
+  width: 460px;
+  max-width: 100%;
+  margin-top: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+/* The fields, there and in Three panes' Selected block. */
+.insp-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.insp-actions .text-btn {
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+}
+.field-row {
+  display: flex;
+  gap: 12px;
+}
+.field-row > .field {
+  flex: 1;
+  min-width: 0;
+}
+.field input[type='text'],
+.field select {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.field input[type='text']:focus-visible,
+.field select:focus-visible {
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+.field input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.field > .field-problem {
+  color: var(--danger);
+  font-weight: 400;
+}
+.tickbox {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.tickbox input {
+  margin: 0;
+  transform: translateY(1px);
+}
+.codebox.qasm .cm-gutters {
+  color: var(--faint);
+}
+.codebox.qasm .cm-content {
+  min-height: 60px;
+}
+/* A figure edited by hand: the offer above its LaTeX. */
+.hand-edit {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  font: 13px/1.45 var(--ui);
+  font-style: normal;
+  text-align: left;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.hand-edit p {
+  margin: 0;
+}
+.hand-edit-h {
+  font-weight: 600;
+}
+.hand-edit-actions {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0;
+}

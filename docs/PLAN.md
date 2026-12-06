@@ -61,7 +61,7 @@ The spec is `docs/SPEC.md`; the approved pictures are in `screens/phase2/round-2
 v0.2, circuits, began with round 1 of the circuit editor's mockups (`screens/v0.2-circuit-1/`): he picked look C, docked along the window's foot. Its steps, in the order Ryan approved on 2026-12-05, each on a branch off `main`:
 
 1. Circuits in the `.tex`: reading OpenQASM (QSound's export included, with its `mcx` definition), the `quantikz2` writer with the `adjustbox` that shrinks a wide circuit, reading a circuit figure back and the hand-edit check, with byte-for-byte tests and every written figure compiled by latexmk. Built and committed 2026-12-05 on the branch `v0.2-step-1` (`src/circuit/`, `src/latex/circuit.ts`); until step 2 the editor shows a circuit as the raw LaTeX it was read from. Step 2 starts when Ryan says so.
-2. The circuit block in the editor: its picture compiled on its own and kept, Selected block's caption, label, placement, Full width, OpenQASM and LaTeX, the Circuit button and insert list, copy as quantikz, save as `.tex` figure, paste OpenQASM.
+2. The circuit block in the editor: its picture compiled on its own and kept, Selected block's caption, label, placement, Full width, OpenQASM and LaTeX, the Circuit button and insert list, copy as quantikz, save as `.tex` figure, paste OpenQASM. Built 2026-12-05 on the branch `v0.2-step-2` (made from `v0.2-step-1`), not committed: in Page the caption is typed under the picture and the settings open from the block's toolbar; `scripts/circuit-check.ts` (`npm run test:circuit`) checks it in WebKit. Step 3 starts when Ryan says so.
 3. The circuit editor from round 1's look C, with its keyboard check.
 4. The notation helpers: `|psi>` to `\ket{\psi}`, and the insert list of common states and gates.
 

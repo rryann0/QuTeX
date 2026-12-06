@@ -39,8 +39,7 @@ function info() {
 // Compiles in one build folder take turns, as in the app.
 const turns = new Map<string, Promise<unknown>>();
 
-function compile(req: { key: string; name: string; folder: string | null; text: string }): Promise<object> {
-  const build = buildDir(req.key, req.name);
+function compile(req: { key: string; name: string; folder: string | null; text: string }, build = buildDir(req.key, req.name)): Promise<object> {
   const turn = (turns.get(build) ?? Promise.resolve()).then(() => compileNow(req, build));
   turns.set(build, turn.catch(() => {}));
   return turn;
@@ -85,6 +84,21 @@ function compileNow(req: { name: string; folder: string | null; text: string }, 
   });
 }
 
+// A circuit's picture, as compile.rs's circuit_picture makes it: compiled in
+// a folder of its own, named by the text's hash, and kept.
+async function circuitPicture(text: string): Promise<Buffer> {
+  let h = 0xcbf29ce484222325n;
+  for (const b of Buffer.from(text)) h = ((h ^ BigInt(b)) * 0x100000001b3n) & 0xffffffffffffffffn;
+  const build = join(builds, 'circuits', h.toString(16).padStart(16, '0'));
+  const tex = join(build, 'circuit.tex');
+  const shown = join(build, 'view.pdf');
+  if (existsSync(tex) && readFileSync(tex, 'utf8') === text && existsSync(shown)) return readFileSync(shown);
+  const done = (await compile({ key: build, name: 'circuit.tex', folder: null, text }, build)) as { pdf: string | null; log: string; timed_out: boolean };
+  if (done.pdf) return readFileSync(done.pdf);
+  const line = done.log.split('\n').find((l) => l.startsWith('! ') || /\.tex:\d+: /.test(l)) ?? '';
+  throw new Error(done.timed_out ? 'TeX took too long to draw the circuit.' : line.replace(/^! /, '').replace(/^.*\.tex:\d+: /, '').trim() || 'TeX stopped without saying why.');
+}
+
 async function body(req: IncomingMessage): Promise<string> {
   let s = '';
   for await (const chunk of req) s += chunk;
@@ -99,6 +113,18 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     // asking first, which this server never allows.
     if (url.pathname === '/compile' && req.method === 'POST' && req.headers['content-type'] === 'application/json')
       return json(res, await compile(JSON.parse(await body(req))));
+    if (url.pathname === '/circuit' && req.method === 'POST' && req.headers['content-type'] === 'application/json') {
+      const { text } = JSON.parse(await body(req)) as { text: string };
+      let pdf: Buffer;
+      try {
+        pdf = await circuitPicture(text);
+      } catch (e) {
+        res.statusCode = 422;
+        return res.end(String(e instanceof Error ? e.message : e));
+      }
+      res.setHeader('content-type', 'application/pdf');
+      return res.end(pdf);
+    }
     if (url.pathname === '/pdf') {
       const path = url.searchParams.get('path') ?? '';
       if (!path.startsWith(builds + '/') || !path.endsWith('/view.pdf') || dirname(dirname(path)) !== builds) throw new Error('Not a PDF QuTeX made.');

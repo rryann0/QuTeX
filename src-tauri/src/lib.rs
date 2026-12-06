@@ -1,6 +1,6 @@
 //! The app's back end: kept thin (docs/RESEARCH.md). It reads and writes
 //! `.tex` files, keeps recovery copies and the app's settings, runs latexmk,
-//! opens the PDF window and makes the menus. Everything about LaTeX, about
+//! opens the PDF window, makes the menus and copies text to the pasteboard. Everything about LaTeX, about
 //! when to save and when to compile lives in the TypeScript front end
 //! (src/latex/, src/file/, src/compile/).
 
@@ -8,6 +8,7 @@ mod compile;
 #[cfg(test)]
 mod scratch;
 mod files;
+mod pasteboard;
 #[cfg(target_os = "macos")]
 mod quit;
 mod recovery;
@@ -182,6 +183,23 @@ async fn read_pdf<R: Runtime>(app: AppHandle<R>, path: String) -> Result<tauri::
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("Couldn't read the PDF: {e}."))?;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// A circuit's picture for its block: `text` is the circuit on a page of its
+/// own; the PDF's bytes come back, or why TeX couldn't draw it.
+#[tauri::command]
+async fn compile_circuit<R: Runtime>(app: AppHandle<R>, text: String) -> Result<tauri::ipc::Response, String> {
+    let cache = cache_dir(&app)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || compile::circuit_picture(&cache, &text, compile::TIME_LIMIT))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Copy as quantikz: puts the text on the pasteboard.
+#[tauri::command]
+fn copy_text(text: String) -> Result<(), String> {
+    pasteboard::copy(&text)
 }
 
 /// Copies the PDF shown next to the `.tex` it was made from.
@@ -446,6 +464,8 @@ pub fn run() {
             compile,
             read_pdf,
             place_pdf,
+            compile_circuit,
+            copy_text,
             open_mactex_page,
             open_pdf_window,
             close_pdf_window,

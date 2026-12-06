@@ -76,11 +76,16 @@ fn distribution(version: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_string())
 }
 
+/// FNV-1a, so a folder's name stays the same from one version of Rust to the
+/// next.
+fn fnv(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+}
+
 /// The build folder for a document: one per file (`key` is its path), named
 /// so a person looking in the cache can tell which is which.
 pub fn build_dir(cache: &Path, key: &str, name: &str) -> PathBuf {
-    // FNV-1a, so the folder stays the same from one version of Rust to the next.
-    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    let hash = fnv(key);
     let stem = name.strip_suffix(".tex").unwrap_or(name);
     let stem: String = stem.chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).take(40).collect();
     cache.join("builds").join(format!("{stem}-{hash:016x}"))
@@ -231,6 +236,66 @@ fn tail(text: &str, max: usize) -> String {
     text[start..].to_string()
 }
 
+/// Circuit pictures kept in the cache; the ones least recently made go first.
+const PICTURES_KEPT: usize = 200;
+
+/// A circuit's picture in its block (docs/SPEC.md, "Circuit"): `text`, the
+/// circuit on a page of its own, compiled in a folder of its own under
+/// `circuits/` and kept there, so a circuit already drawn isn't compiled
+/// again, even after the app restarts. Err says why TeX couldn't draw it.
+pub fn circuit_picture(cache: &Path, text: &str, limit: Duration) -> Result<Vec<u8>, String> {
+    let folder = cache.join("circuits");
+    let build = folder.join(format!("{:016x}", fnv(text)));
+    let name = "circuit.tex";
+    // The text is compared too: two circuits whose names happened to match
+    // mustn't share a picture.
+    if fs::read_to_string(build.join(name)).is_ok_and(|t| t == text)
+        && let Ok(bytes) = fs::read(build.join(SHOWN))
+    {
+        return Ok(bytes);
+    }
+    let done = compile(&build, name, None, text, limit)?;
+    let Some(pdf) = done.pdf else {
+        return Err(if done.timed_out { "TeX took too long to draw the circuit.".into() } else { first_error(&done.log, &done.output) });
+    };
+    let bytes = fs::read(pdf).map_err(|e| format!("Couldn't read the picture: {e}."))?;
+    prune(&folder, &build, PICTURES_KEPT);
+    Ok(bytes)
+}
+
+/// TeX's first error, from its log: "Undefined control sequence."
+fn first_error(log: &str, output: &str) -> String {
+    let from_log = log.lines().find_map(|l| {
+        if let Some(rest) = l.strip_prefix("! ") {
+            return Some(rest.trim().to_string());
+        }
+        // -file-line-error: "/path/circuit.tex:5: Undefined control sequence."
+        let (_, rest) = l.split_once(".tex:")?;
+        let (line, message) = rest.split_once(": ")?;
+        line.chars().all(|c| c.is_ascii_digit()).then(|| message.trim().to_string())
+    });
+    from_log
+        .or_else(|| output.lines().rev().find(|l| !l.trim().is_empty()).map(|l| l.trim().to_string()))
+        .unwrap_or_else(|| "TeX stopped without saying why.".into())
+}
+
+/// Deletes the oldest folders in `folder` beyond `kept`, never `keep`.
+fn prune(folder: &Path, keep: &Path, kept: usize) {
+    let Ok(entries) = fs::read_dir(folder) else { return };
+    let mut dirs: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .flatten()
+        .filter(|e| e.path().is_dir() && e.path() != keep)
+        .map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()))
+        .collect();
+    if dirs.len() < kept {
+        return;
+    }
+    dirs.sort();
+    for (_, dir) in dirs.iter().take(dirs.len() + 1 - kept) {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
 /// Is `path` a PDF this app made, in its build folders?
 pub fn is_shown_pdf(cache: &Path, path: &Path) -> bool {
     let builds = cache.join("builds");
@@ -375,6 +440,52 @@ mod tests {
         let done = compile(&build_dir(&dir, "k", "a.tex"), "a.tex", Some(&folder), GOOD, TIME_LIMIT).unwrap();
         assert_eq!(done.exit, Some(0), "{}", done.output);
         assert!(!marker.exists());
+    }
+
+    const CIRCUIT: &str = "\\documentclass[border=4pt]{standalone}\n\\usepackage{tikz}\n\\usetikzlibrary{quantikz2}\n\\begin{document}\n\\begin{quantikz}\n  \\lstick{$\\ket{0}$} & \\gate{H} & \\meter{}\n\\end{quantikz}\n\\end{document}\n";
+
+    #[test]
+    fn draws_a_circuit_once_and_keeps_it() {
+        if !has_tex() {
+            return;
+        }
+        let dir = scratch();
+        let first = circuit_picture(&dir, CIRCUIT, TIME_LIMIT).unwrap();
+        assert!(first.starts_with(b"%PDF"));
+        let folders: Vec<_> = fs::read_dir(dir.join("circuits")).unwrap().flatten().collect();
+        assert_eq!(folders.len(), 1);
+        // Asked again, the picture kept is given at once, without TeX.
+        let start = Instant::now();
+        assert_eq!(circuit_picture(&dir, CIRCUIT, TIME_LIMIT).unwrap(), first);
+        assert!(start.elapsed() < Duration::from_millis(100));
+        // A circuit TeX can't draw says why.
+        let bad = CIRCUIT.replace("\\gate{H}", "\\nosuchgate{H}");
+        let why = circuit_picture(&dir, &bad, TIME_LIMIT).unwrap_err();
+        assert_eq!(why, "Undefined control sequence.");
+    }
+
+    #[test]
+    fn reads_the_first_error() {
+        let log = "This is pdfTeX\n/x/b/circuit.tex:6: Undefined control sequence.\nl.6 ...\n! Emergency stop.\n";
+        assert_eq!(first_error(log, ""), "Undefined control sequence.");
+        assert_eq!(first_error("! LaTeX Error: File `quantikz2' not found.\n", ""), "LaTeX Error: File `quantikz2' not found.");
+        assert_eq!(first_error("", "Latexmk: something\nlast words\n\n"), "last words");
+        assert_eq!(first_error("", ""), "TeX stopped without saying why.");
+    }
+
+    #[test]
+    fn keeps_only_the_newest_pictures() {
+        let dir = scratch();
+        let folder = dir.join("circuits");
+        for n in 0..5 {
+            fs::create_dir_all(folder.join(format!("p{n}"))).unwrap();
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        prune(&folder, &folder.join("p0"), 3);
+        let mut left: Vec<String> = fs::read_dir(&folder).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        // p0 is the one just made; the oldest others go.
+        assert_eq!(left, ["p0", "p3", "p4"]);
     }
 
     #[test]

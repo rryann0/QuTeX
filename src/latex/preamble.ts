@@ -145,7 +145,33 @@ export function loadedPackages(preamble: string): { names: Set<string>; lastEnd:
 }
 
 // What a block may need from the preamble (docs/SPEC.md, "The preamble").
-export type Package = 'amsmath' | 'braket' | 'enumitem' | 'adjustbox';
+// 'quantikz2' is TikZ's library, loaded with \usetikzlibrary, not a package.
+export type Package = 'amsmath' | 'braket' | 'enumitem' | 'tikz' | 'quantikz2' | 'adjustbox';
+
+// The order lines are added in when several are added at once: braket before
+// TikZ (quantikz2 defines a \braket of its own only when nothing has yet), and
+// TikZ before its library.
+const ORDER: Package[] = ['amsmath', 'braket', 'enumitem', 'tikz', 'quantikz2', 'adjustbox'];
+
+// The line that loads it.
+export const packageLine = (p: Package): string => (p === 'quantikz2' ? '\\usetikzlibrary{quantikz2}' : `\\usepackage{${p}}`);
+
+// The TikZ libraries the preamble loads with \usetikzlibrary, and where the
+// last of those lines ends.
+function tikzLibraries(preamble: string): { names: Set<string>; lastEnd: number | null } {
+  const names = new Set<string>();
+  let lastEnd: number | null = null;
+  for (let at = findToken(preamble, '\\usetikzlibrary'); at !== null; at = findToken(preamble, '\\usetikzlibrary', at + 1)) {
+    const arg = braceAfter(preamble, at, 'usetikzlibrary');
+    if (!arg) continue;
+    for (const name of preamble.slice(arg.open + 1, arg.close).split(',')) {
+      const n = name.replace(/%[^\n]*/g, '').trim();
+      if (n) names.add(n);
+    }
+    if (lastEnd === null || arg.close + 1 > lastEnd) lastEnd = arg.close + 1;
+  }
+  return { names, lastEnd };
+}
 
 function documentClass(preamble: string): { name: string; end: number } | null {
   const at = findToken(preamble, '\\documentclass');
@@ -155,26 +181,51 @@ function documentClass(preamble: string): { name: string; end: number } | null {
 
 // Does the preamble already give what `pkg` gives? amsmath also comes with
 // mathtools, physics and the AMS classes; \ket and \bra with physics, or
-// with the preamble's own definitions of them.
+// with the preamble's own definitions of them; TikZ and its quantikz2 library
+// with the quantikz package, which loads both.
 export function provides(preamble: string, pkg: Package): boolean {
   const { names } = loadedPackages(preamble);
   if (names.has(pkg)) return true;
   if (pkg === 'amsmath') return names.has('mathtools') || names.has('physics') || /^ams(art|book|proc)$/.test(documentClass(preamble)?.name ?? '');
   if (pkg === 'braket') return names.has('physics') || findToken(preamble, '\\ket') !== null || findToken(preamble, '\\bra') !== null;
+  if (pkg === 'tikz') return names.has('quantikz');
+  if (pkg === 'quantikz2') return names.has('quantikz') || tikzLibraries(preamble).names.has('quantikz2');
   return false;
 }
 
-// The preamble with a \usepackage line for each of `pkgs`, after the line of
+// The preamble with a line for each of `pkgs` (\usepackage, or
+// \usetikzlibrary for quantikz2), in ORDER, after the line of
 // the last \usepackage (or else after \documentclass's line, or else at the
 // top). Nothing is removed.
 export function addPackages(preamble: string, pkgs: Package[]): string {
   if (!pkgs.length) return preamble;
   const newline = preamble.includes('\r\n') ? '\r\n' : '\n';
-  const lines = pkgs.map((p) => `\\usepackage{${p}}`);
-  const after = loadedPackages(preamble).lastEnd ?? documentClass(preamble)?.end ?? null;
+  const lines = [...pkgs].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).map(packageLine);
+  // After the last line loading a package or a TikZ library, so a library
+  // stays next to TikZ.
+  const ends = [loadedPackages(preamble).lastEnd, tikzLibraries(preamble).lastEnd].filter((e) => e !== null);
+  const after = ends.length ? Math.max(...ends) : (documentClass(preamble)?.end ?? null);
   if (after === null) return lines.map((l) => l + newline).join('') + preamble;
   const eol = lineContentEnd(preamble, after);
   if (eol === preamble.length) return preamble + lines.map((l) => newline + l).join('');
   const next = preamble.startsWith('\r\n', eol) ? eol + 2 : eol + 1;
   return preamble.slice(0, next) + lines.map((l) => l + newline).join('') + preamble.slice(next);
+}
+
+// ---- Columns --------------------------------------------------------------------
+
+// Is the document set in two columns? A circuit can then be set across both
+// (Full width). Two columns: the class's twocolumn option, IEEEtran (two
+// columns unless told onecolumn), or a \twocolumn in the preamble or in
+// `body` (raw LaTeX blocks).
+export function twoColumn(preamble: string | null, body: string[] = []): boolean {
+  if (preamble !== null) {
+    const at = findToken(preamble, '\\documentclass');
+    const options = at === null ? null : /^\\documentclass\s*\[([^\]]*)\]/.exec(preamble.slice(at));
+    const list = new Set((options?.[1] ?? '').split(',').map((o) => o.replace(/%[^\n]*/g, '').trim()));
+    if (list.has('twocolumn')) return true;
+    if (documentClass(preamble)?.name === 'IEEEtran' && !list.has('onecolumn')) return true;
+    if (findToken(preamble, '\\twocolumn') !== null) return true;
+  }
+  return body.some((t) => findToken(t, '\\twocolumn') !== null);
 }

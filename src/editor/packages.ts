@@ -8,11 +8,13 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import type { Transaction } from '@tiptap/pm/state';
 import { provides } from '../latex/preamble.ts';
 import type { Package } from '../latex/preamble.ts';
+import { CIRCUIT_PACKAGES } from '../latex/circuit.ts';
 
 const KET = /\\(ket|bra|braket|Ket|Bra|Braket)(?![A-Za-z])/;
 
 // What a top-level block needs: amsmath for an equation (equation*, align)
-// and \eqref, braket for \ket and \bra in math, enumitem for a lettered list.
+// and \eqref, braket for \ket and \bra in math, enumitem for a lettered list,
+// TikZ, quantikz2 and adjustbox for a circuit.
 export function nodeNeeds(node: PMNode): Package[] {
   const needs = new Set<Package>();
   const math = (latex: unknown) => {
@@ -26,6 +28,7 @@ export function nodeNeeds(node: PMNode): Package[] {
     } else if (n.type.name === 'math') math(a.latex);
     else if (n.type.name === 'ref' && a.command === 'eqref') needs.add('amsmath');
     else if (n.type.name === 'list' && a.style === 'lettered') needs.add('enumitem');
+    else if (n.type.name === 'circuit') for (const p of CIRCUIT_PACKAGES) needs.add(p);
   };
   visit(node);
   node.descendants((n) => void visit(n));

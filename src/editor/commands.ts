@@ -9,6 +9,7 @@ import { liftListItem, sinkListItem, splitListItem } from '@tiptap/pm/schema-lis
 import { newId } from '../latex/model.ts';
 import type { ListStyle } from '../latex/model.ts';
 import { currentKey, currentTopPos, storageOf } from './plugins.ts';
+import { insertCircuit } from './circuits.ts';
 
 export type Style = 'paragraph' | 1 | 2 | 3;
 
@@ -63,11 +64,13 @@ export function setStyle(editor: Editor, style: Style) {
   view.focus();
 }
 
-export type InsertKind = 'paragraph' | 'equation' | 'list' | 'raw' | 1 | 2 | 3;
+export type InsertKind = 'paragraph' | 'equation' | 'list' | 'raw' | 'circuit' | 1 | 2 | 3;
 
 // Inserts a new block after the block holding the cursor, or in place of an
-// empty paragraph, and puts the cursor in it. An equation opens for typing.
+// empty paragraph, and puts the cursor in it. An equation opens for typing; a
+// circuit takes the cursor in its caption.
 export function insertBlock(editor: Editor, kind: InsertKind) {
+  if (kind === 'circuit') return insertCircuit(editor.view);
   const { state, view } = editor;
   const { schema } = state;
   const sel = state.selection;

@@ -10,7 +10,7 @@
 // the same editor on screen (only class names change around it), so the
 // cursor, the scroll and undo carry over.
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '@tiptap/core';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { Settings } from 'lucide-react';
@@ -25,7 +25,7 @@ import { compileState } from '../compile/status.ts';
 import { appExtensions } from '../editor/extensions.ts';
 import { fromEditor, toEditorContent } from '../editor/convert.ts';
 import { showErrors } from '../editor/errors.ts';
-import { currentTopPos } from '../editor/plugins.ts';
+import { currentTopPos, numbersKey } from '../editor/plugins.ts';
 import { kindLabel } from '../editor/schema.ts';
 import { PreambleContext } from '../editor/views/TitleView.tsx';
 import { CompileBar, TitleBar } from './TitleBar.tsx';
@@ -45,11 +45,23 @@ import { openSettings } from '../settings.ts';
 import type { FieldName } from '../latex/preamble.ts';
 import { storageOf } from '../editor/plugins.ts';
 import { missingAfter } from '../editor/packages.ts';
-import { addPackages } from '../latex/preamble.ts';
-import type { Package } from '../latex/preamble.ts';
+import { addPackages, packageLine, twoColumn } from '../latex/preamble.ts';
 import type { Transaction } from '@tiptap/pm/state';
+import { Atom } from 'lucide-react';
+import type { Pictures } from '../circuit/picture.ts';
+import { CircuitContext } from '../editor/views/circuitContext.ts';
+import type { CircuitSetting } from '../editor/views/circuitContext.ts';
+import { keepMyLatex, rewriteFromCircuit } from '../editor/circuits.ts';
+import { nodeData } from '../editor/convert.ts';
+import { writeInline } from '../latex/inline.ts';
+import { CaptionField, CopySave, HandEditOffer, LabelField, PlacementField, QasmField, QuantikzBox, WideField } from './CircuitFields.tsx';
+import type { CircuitAttrs } from './CircuitFields.tsx';
+import { fileName } from '../file/backend.ts';
 
-const ADDED_NOTE_MS = 6000; // as long as "Reloaded" shows
+const NOTE_MS = 6000; // as long as "Reloaded" shows
+
+// "A, B and C"
+const listed = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 
 // Where the person was in the document: kept across a reload, when another
 // app changed the file.
@@ -70,10 +82,17 @@ export interface WindowActions {
   noTex(): void; // explain, and offer MacTeX's page
   failure(message: string): void; // a compile that failed without TeX's errors
   readPdf: ReadPdf;
+  pictures: Pictures; // circuits' pictures, compiled on their own
+  copyText(text: string): Promise<void>; // onto the pasteboard
+  // Asks where with a Save dialog (starting at `suggested`, a path or a
+  // name), then writes the file; its path, or null when cancelled or failed.
+  saveFile(suggested: string, text: string, notOver: string | null): Promise<string | null>;
 }
 
 // The selected block's tab in Three panes: its kind and the LaTeX it
-// writes (exactly as in the file, when it hasn't been edited).
+// writes (exactly as in the file, when it hasn't been edited). A circuit has
+// its settings here (the approved mockup); a figure edited by hand, the offer
+// to keep its LaTeX or rewrite it.
 function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
   const shown = useEditorState({
     editor,
@@ -82,20 +101,57 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
       const node = pos === null ? null : e.state.doc.nodeAt(pos);
       if (!node || node.attrs.id == null) return null;
       const kind = kindLabel(node.type.name, node.attrs);
-      const block = fromEditor(e.state.doc, doc).blocks.find((b) => b.id === node.attrs.id);
-      if (!block) return { kind, latex: '' };
+      const id = node.attrs.id as string;
+      if (node.type.name === 'circuit') {
+        const d = nodeData(node);
+        const a = node.attrs;
+        const attrs: CircuitAttrs = { id, qasm: a.qasm, label: a.label, placement: a.placement, wide: a.wide };
+        const figure = numbersKey.getState(e.state)?.numbers.figure.get(id) ?? '';
+        return { kind, id, latex: '', circuit: { attrs, figure, caption: d?.kind === 'circuit' && d.caption ? writeInline(d.caption) : '' }, handEdited: false };
+      }
+      const block = fromEditor(e.state.doc, doc).blocks.find((b) => b.id === id);
+      const handEdited = node.type.name === 'raw' && node.attrs.circuit != null;
+      if (!block) return { kind, id, latex: '', circuit: null, handEdited };
       const alone: TexDocument = { ...doc, bom: false, preamble: '', blocks: [{ ...block, sourceBefore: '' }], trailing: '', end: '' };
       // Without the blank lines that part it from the block above.
-      return { kind, latex: writeDocument(alone).replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd() };
+      return { kind, id, latex: writeDocument(alone).replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd(), circuit: null, handEdited };
     },
-    equalityFn: (a, b) => a?.kind === b?.kind && a?.latex === b?.latex,
+    equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
   if (!shown) return <div className="inspector muted">Click a block to see it here.</div>;
+  if (shown.circuit) {
+    const { attrs, figure, caption } = shown.circuit;
+    return (
+      <section className="inspector" aria-label="Selected block">
+        <div className="insp-h">
+          <Atom size={16} aria-hidden />
+          <span className="pane-title">Circuit</span>
+          <span className="muted">Figure {figure}</span>
+        </div>
+        <div className="insp-actions">
+          <CopySave editor={editor} id={attrs.id} />
+        </div>
+        <CaptionField key={`c-${attrs.id}`} editor={editor} id={attrs.id} caption={caption} />
+        <div className="field-row">
+          <LabelField key={`l-${attrs.id}`} editor={editor} attrs={attrs} />
+          <PlacementField editor={editor} attrs={attrs} />
+        </div>
+        <TwoColumnOnly attrs={attrs}>
+          <WideField editor={editor} attrs={attrs} />
+        </TwoColumnOnly>
+        <QasmField key={`q-${attrs.id}`} editor={editor} attrs={attrs} />
+        <QuantikzBox qasm={attrs.qasm} />
+      </section>
+    );
+  }
   return (
     <section className="inspector" aria-label="Selected block">
       <div className="insp-h">
         <span className="pane-title">{shown.kind}</span>
       </div>
+      {shown.handEdited && (
+        <HandEditOffer onKeep={() => keepMyLatex(editor.view, shown.id)} onRewrite={() => rewriteFromCircuit(editor.view, shown.id)} />
+      )}
       {shown.latex ? (
         <div className="field">
           <span>LaTeX it writes</span>
@@ -106,6 +162,13 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
       )}
     </section>
   );
+}
+
+// Full width shows in a two-column document, or for a figure already across
+// both columns.
+function TwoColumnOnly({ attrs, children }: { attrs: CircuitAttrs; children: React.ReactNode }) {
+  const ctx = useContext(CircuitContext);
+  return ctx?.twoColumn || attrs.wide ? children : null;
 }
 
 // `place`: where to put the cursor and scroll to once the page is drawn.
@@ -155,8 +218,31 @@ export function Window(props: {
     props.panel ? { field: props.panel, fromPage: false } : null,
   );
   const [docButton, setDocButton] = useState<HTMLButtonElement | null>(null);
-  // "Added \usepackage{amsmath} to the preamble", for a few seconds.
-  const [added, setAdded] = useState<Package[] | null>(null);
+  // A line in the status bar for a few seconds: "Added \usepackage{amsmath}
+  // to the preamble", "Saved the figure as grover-2q.tex". A note that comes
+  // with the one showing, from the same change (a paste that left circuits out
+  // and added packages), waits its turn; a later one takes its place.
+  const [note, setNote] = useState<string | null>(null);
+  const notes = useRef({ timer: 0, shown: null as string | null, fresh: false, waiting: [] as string[] });
+  const showNote = useCallback((text: string) => {
+    const n = notes.current;
+    const show = (t: string | null) => {
+      clearTimeout(n.timer);
+      setNote(t);
+      n.shown = t;
+      n.timer = t === null ? 0 : window.setTimeout(() => show(n.waiting.shift() ?? null), NOTE_MS);
+    };
+    if (n.fresh) {
+      if (n.shown !== text && !n.waiting.includes(text)) n.waiting.push(text);
+      return;
+    }
+    n.waiting = [];
+    show(text);
+    // Until the code that made the change has run to its end.
+    n.fresh = true;
+    queueMicrotask(() => (n.fresh = false));
+  }, []);
+  useEffect(() => () => clearTimeout(notes.current.timer), []);
 
   // The session compares the file as it would be saved now with the file on
   // disk, and the compiler compiles it; both hear of every change.
@@ -180,35 +266,35 @@ export function Window(props: {
     };
   }, [editor, doc, session, compiler]);
 
-  // Enter or a double click on the title block opens the Document panel.
+  // Enter or a double click on the title block opens the Document panel;
+  // pasting OpenQASM may say something in the status bar.
   useEffect(() => {
     if (!editor) return;
     const storage = storageOf(editor.storage);
     storage.openDocument = (field) => setDocPanel({ field, fromPage: true });
+    storage.note = showNote;
     return () => {
       storage.openDocument = null;
+      storage.note = null;
     };
-  }, [editor]);
+  }, [editor, showNote]);
 
   // A block typed or changed that needs a package the preamble doesn't
   // load: the \usepackage line is added, and the status bar says so.
   useEffect(() => {
     if (!editor) return;
-    let timer = 0;
     const heard = ({ editor: e, transaction }: { editor: Editor; transaction: Transaction }) => {
       const missing = missingAfter(transaction, e.state.doc, preambleNow.current);
       if (!missing.length || preambleNow.current === null) return;
-      setPreamble(addPackages(preambleNow.current, missing));
-      setAdded(missing);
-      clearTimeout(timer);
-      timer = window.setTimeout(() => setAdded(null), ADDED_NOTE_MS);
+      const next = addPackages(preambleNow.current, missing);
+      setPreamble(next);
+      // In the order they were added.
+      const lines = next.split(/\r?\n/).filter((l) => missing.some((p) => l === packageLine(p)));
+      showNote(`Added ${listed(lines)} to the preamble`);
     };
     editor.on('transaction', heard);
-    return () => {
-      editor.off('transaction', heard);
-      clearTimeout(timer);
-    };
-  }, [editor, setPreamble]);
+    return () => void editor.off('transaction', heard);
+  }, [editor, setPreamble, showNote]);
 
   // The last compile's errors, on their blocks.
   useEffect(() => {
@@ -265,6 +351,34 @@ export function Window(props: {
     };
   }, [editor, doc]);
 
+  // What circuit blocks need from the window.
+  const rawTexts = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      if (!e) return '';
+      const texts: string[] = [];
+      e.state.doc.forEach((n) => void (n.type.name === 'raw' && texts.push(String(n.attrs.latex))));
+      return texts.join('\n');
+    },
+  });
+  const columns = twoColumn(preamble, rawTexts ? [rawTexts] : []);
+  const circuitSetting = useMemo<CircuitSetting>(
+    () => ({
+      pictures: actions.pictures,
+      layout,
+      twoColumn: columns,
+      actions: {
+        copy: actions.copyText,
+        note: showNote,
+        saveFile: (suggested, text) => {
+          const folder = status.path ? status.path.slice(0, status.path.length - fileName(status.path).length) : '';
+          return actions.saveFile(folder + suggested, text, status.path).then((path) => path && fileName(path));
+        },
+      },
+    }),
+    [actions, layout, columns, showNote, status.path],
+  );
+
   const compileNow = useCallback(() => compiler.compileNow(), [compiler]);
   // Closed with Esc or ×: the focus goes back where the panel was opened from.
   const closeDocPanel = useCallback(() => {
@@ -298,6 +412,7 @@ export function Window(props: {
           onLayout={props.onLayout}
         />
       </TitleBar>
+      <CircuitContext.Provider value={circuitSetting}>
       <div className="main">
         {sidebar && (
           <aside className="sidebar">
@@ -338,7 +453,8 @@ export function Window(props: {
           </div>
         )}
       </div>
-      <StatusBar session={session} compiler={compiler} pages={pdfDoc?.numPages ?? null} added={added} />
+      </CircuitContext.Provider>
+      <StatusBar session={session} compiler={compiler} pages={pdfDoc?.numPages ?? null} note={note} />
     </div>
   );
 }

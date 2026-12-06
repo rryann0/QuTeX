@@ -3,13 +3,13 @@
 // the Document panel, step 5), the
 // style menu, bold and italic, the buttons that insert an equation, a list or
 // a raw LaTeX block, then (step 4) whether the PDF is up to date, Compile,
-// Open PDF or the right pane's button, and the layout toggle. Circuit and the
-// ket arrive with v0.2.
+// Open PDF or the right pane's button, and the layout toggle. Circuit came
+// with v0.2 step 2; the ket comes in step 4.
 
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
-import { Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, Italic, List, PanelLeft, PanelRight, Play, Sigma } from 'lucide-react';
+import { Atom, Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, Italic, List, PanelLeft, PanelRight, Play, Sigma } from 'lucide-react';
 import { currentStyle, inText, insertBlock, isItalic, setStyle, toggleItalic } from '../editor/commands.ts';
 import type { InsertKind, Style } from '../editor/commands.ts';
 import { currentTopPos } from '../editor/plugins.ts';
@@ -188,6 +188,7 @@ export function TitleBar(props: {
         <InsertButton editor={editor} kind="equation" icon={<Sigma size={15} aria-hidden />} label="Equation" keys="⇧⌘E" />
         <InsertButton editor={editor} kind="list" icon={<List size={15} aria-hidden />} label="List" />
         <InsertButton editor={editor} kind="raw" icon={<Braces size={15} aria-hidden />} label="Raw LaTeX" keys="⇧⌘L" />
+        <InsertButton editor={editor} kind="circuit" icon={<Atom size={15} aria-hidden />} label="Circuit" />
       </div>
       <div className="spacer" data-tauri-drag-region />
       {props.children}

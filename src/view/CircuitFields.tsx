@@ -1,0 +1,275 @@
+// A circuit block's settings and buttons (docs/SPEC.md, "Circuit"), shared by
+// Page's settings panel on the block and Three panes' Selected block (the
+// approved mockup, mockups/src/Chrome.tsx): Copy as quantikz, Save as .tex
+// figure, Caption (as LaTeX), Label, Placement, Full width, the OpenQASM and
+// the quantikz it writes. A field holding text that can't go into the file
+// yet keeps it, with the reason under it, as the Document panel's fields do.
+
+import { useContext, useEffect, useId, useRef, useState } from 'react';
+import type { Editor } from '@tiptap/core';
+import { Check, Copy, FileDown } from 'lucide-react';
+import { EditorState } from '@codemirror/state';
+import { EditorView, keymap, lineNumbers } from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import type { CircuitData } from '../latex/model.ts';
+import { PLACEMENTS, figureFile, figureFileName, labelProblem, quantikzCopy, quantikzFor } from '../latex/circuit.ts';
+import { parseInline } from '../latex/inline.ts';
+import { fieldProblem } from '../latex/preamble.ts';
+import { readQasm } from '../circuit/qasm.ts';
+import { nodeData } from '../editor/convert.ts';
+import { changeCircuit, circuitAt, setCaption } from '../editor/circuits.ts';
+import { CircuitContext } from '../editor/views/circuitContext.ts';
+import { CodeBox } from './CodeBox.tsx';
+
+// The node's attributes the fields show.
+export interface CircuitAttrs {
+  id: string;
+  qasm: string;
+  label: string | null;
+  placement: string | null;
+  wide: boolean;
+}
+
+const data = (editor: Editor, id: string): CircuitData | null => {
+  const at = circuitAt(editor.state, id);
+  const d = at && nodeData(at.node);
+  return d?.kind === 'circuit' ? d : null;
+};
+
+// ---- The buttons --------------------------------------------------------------
+
+const COPIED_MS = 2000;
+
+export function CopySave({ editor, id }: { editor: Editor; id: string }) {
+  const ctx = useContext(CircuitContext);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), COPIED_MS);
+    return () => clearTimeout(t);
+  }, [copied]);
+  if (!ctx) return null;
+  const copy = async () => {
+    const d = data(editor, id);
+    if (!d) return;
+    try {
+      await ctx.actions.copy(quantikzCopy(d.qasm));
+      setCopied(true);
+    } catch (e) {
+      ctx.actions.note(`Couldn’t copy: ${String(e)}`);
+    }
+  };
+  const save = async () => {
+    const d = data(editor, id);
+    if (!d) return;
+    const name = await ctx.actions.saveFile(figureFileName(d.label), figureFile(d));
+    if (name) ctx.actions.note(`Saved the figure as ${name}`);
+  };
+  return (
+    <>
+      <button type="button" tabIndex={0} className="text-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => void copy()}>
+        {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />} {copied ? 'Copied' : 'Copy as quantikz'}
+      </button>
+      <button type="button" tabIndex={0} className="text-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => void save()}>
+        <FileDown size={14} aria-hidden /> Save as .tex figure
+      </button>
+    </>
+  );
+}
+
+// ---- Fields ---------------------------------------------------------------------
+
+// A text field that holds what can't be used yet, with the reason.
+function TextField(props: { label: string; value: string; problem: (v: string) => string | null; onValue: (v: string) => void; name: string }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const hint = useId();
+  const shown = draft ?? props.value;
+  const problem = draft === null ? null : props.problem(draft);
+  return (
+    <label className="field">
+      <span>{props.label}</span>
+      <input
+        type="text"
+        name={props.name}
+        spellCheck={false}
+        value={shown}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? hint : undefined}
+        onChange={(e) => {
+          const v = e.target.value;
+          setDraft(v);
+          if (!props.problem(v)) props.onValue(v);
+        }}
+        onBlur={() => {
+          if (draft !== null && !props.problem(draft)) setDraft(null);
+        }}
+      />
+      {problem && (
+        <span className="field-problem" id={hint}>
+          {problem}
+        </span>
+      )}
+    </label>
+  );
+}
+
+export function LabelField({ editor, attrs }: { editor: Editor; attrs: CircuitAttrs }) {
+  return (
+    <TextField
+      label="Label"
+      name="label"
+      value={attrs.label ?? ''}
+      problem={labelProblem}
+      onValue={(v) => changeCircuit(editor.view, attrs.id, { label: v || null })}
+    />
+  );
+}
+
+export function PlacementField({ editor, attrs }: { editor: Editor; attrs: CircuitAttrs }) {
+  const p = attrs.placement;
+  const known = p === null || PLACEMENTS.some((o) => o.value === p);
+  return (
+    <label className="field">
+      <span>Placement</span>
+      <select name="placement" value={p ?? ''} onChange={(e) => changeCircuit(editor.view, attrs.id, { placement: e.target.value || null })}>
+        {p === null && <option value="">LaTeX decides</option>}
+        {!known && <option value={p}>[{p}], as in the file</option>}
+        {PLACEMENTS.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+// In a two-column document (or for a figure already across both columns).
+// A click on it leaves the page's text selection alone: in Page it sits in the
+// document, where WebKit would otherwise move the selection to the click.
+export function WideField({ editor, attrs }: { editor: Editor; attrs: CircuitAttrs }) {
+  return (
+    <label className="tickbox" onMouseDown={(e) => e.preventDefault()}>
+      <input type="checkbox" tabIndex={0} name="wide" checked={attrs.wide} onChange={(e) => changeCircuit(editor.view, attrs.id, { wide: e.target.checked })} />
+      <span>
+        Full width
+        <span className="muted"> Across both columns, at the top of a page</span>
+      </span>
+    </label>
+  );
+}
+
+// Label, Placement and Full width: Page's settings panel.
+export function FigureFields({ editor, attrs }: { editor: Editor; attrs: CircuitAttrs }) {
+  const ctx = useContext(CircuitContext);
+  return (
+    <>
+      <div className="field-row">
+        <LabelField editor={editor} attrs={attrs} />
+        <PlacementField editor={editor} attrs={attrs} />
+      </div>
+      {(ctx?.twoColumn || attrs.wide) && <WideField editor={editor} attrs={attrs} />}
+    </>
+  );
+}
+
+// Why a caption typed as LaTeX can't go into the figure yet.
+function captionProblem(v: string): string | null {
+  return fieldProblem(v) ?? (parseInline(v) ? null : 'QuTeX can’t show this caption under the picture yet. Use text, $…$ math, \\textbf, \\emph and \\ref.');
+}
+
+export function CaptionField({ editor, id, caption }: { editor: Editor; id: string; caption: string }) {
+  return (
+    <TextField
+      label="Caption"
+      name="caption"
+      value={caption}
+      problem={captionProblem}
+      onValue={(v) => setCaption(editor.view, id, parseInline(v) ?? [])}
+    />
+  );
+}
+
+// The circuit as OpenQASM 2, typed or pasted: it goes into the figure each
+// time it reads; until then the figure keeps the last circuit that did.
+export function QasmField({ editor, attrs }: { editor: Editor; attrs: CircuitAttrs }) {
+  const host = useRef<HTMLDivElement>(null);
+  const cm = useRef<EditorView | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const hint = useId();
+  const { id } = attrs;
+  useEffect(() => {
+    const view = new EditorView({
+      parent: host.current!,
+      state: EditorState.create({
+        doc: attrs.qasm,
+        extensions: [
+          history(),
+          keymap.of([...defaultKeymap, ...historyKeymap]),
+          lineNumbers(),
+          EditorView.lineWrapping,
+          EditorView.contentAttributes.of({ 'aria-label': 'Circuit as OpenQASM 2', 'aria-describedby': hint }),
+          EditorView.updateListener.of((u) => {
+            if (!u.docChanged) return;
+            const text = u.state.doc.toString().trimEnd();
+            const read = readQasm(text);
+            if ('error' in read) return setProblem(read.error);
+            setProblem(null);
+            changeCircuit(editor.view, id, { qasm: text });
+          }),
+        ],
+      }),
+    });
+    cm.current = view;
+    return () => view.destroy();
+    // The box lives as long as the block is shown; later changes arrive below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, id]);
+  // The circuit changed elsewhere (undo, for one): show it.
+  useEffect(() => {
+    const v = cm.current;
+    if (v && v.state.doc.toString().trimEnd() !== attrs.qasm) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: attrs.qasm } });
+  }, [attrs.qasm]);
+  return (
+    <div className="field">
+      <span>Circuit, as OpenQASM 2</span>
+      <div className="codebox qasm" ref={host} />
+      {problem && (
+        <span className="field-problem" id={hint}>
+          {problem} The figure keeps the last circuit that read.
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function QuantikzBox({ qasm }: { qasm: string }) {
+  return (
+    <div className="field">
+      <span>LaTeX it writes</span>
+      <CodeBox source={quantikzFor(qasm)} label="quantikz the circuit writes" />
+    </div>
+  );
+}
+
+// ---- A figure edited by hand ------------------------------------------------------
+
+export function HandEditOffer({ onKeep, onRewrite }: { onKeep: () => void; onRewrite: () => void }) {
+  return (
+    <div className="hand-edit" role="group" aria-label="Figure edited by hand">
+      <p className="hand-edit-h">This figure’s LaTeX was changed by hand, so it no longer matches its circuit.</p>
+      <div className="hand-edit-actions">
+        <button type="button" tabIndex={0} className="text-btn bordered" onMouseDown={(e) => e.preventDefault()} onClick={onKeep}>
+          Keep my LaTeX
+        </button>
+        <button type="button" tabIndex={0} className="text-btn bordered" onMouseDown={(e) => e.preventDefault()} onClick={onRewrite}>
+          Rewrite from the circuit
+        </button>
+      </div>
+      <p className="muted">
+        Keep my LaTeX makes it raw LaTeX. Rewrite from the circuit writes the figure again from its OpenQASM, caption and label, and the
+        changes made by hand are lost.
+      </p>
+    </div>
+  );
+}

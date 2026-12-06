@@ -1,16 +1,24 @@
 // A raw LaTeX block: its source in CodeMirror, written exactly as typed.
 // Esc goes back to selecting the whole block; the arrow keys at the first or
 // last line move into the block above or below.
+//
+// A circuit figure edited by hand shows here too (docs/SPEC.md, "Circuit"):
+// its LaTeX, read-only, under the offer to keep it as raw LaTeX or rewrite it
+// from the circuit. Until he picks, the file keeps its text.
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { NodeViewWrapper } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
-import { EditorState } from '@codemirror/state';
+import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { latexLanguage } from '../codemirror.ts';
 import { leaveNode, setFocusBlock, storageOf } from '../plugins.ts';
 import { selectBlock } from './blockView.ts';
+import { keepMyLatex, rewriteFromCircuit } from '../circuits.ts';
+import { HandEditOffer } from '../../view/CircuitFields.tsx';
+
+const readOnly = (on: boolean) => [EditorState.readOnly.of(on), EditorView.editable.of(!on)];
 
 // Is the cursor on the first (or last) line it can reach?
 function atEdge(v: EditorView, forward: boolean): boolean {
@@ -24,6 +32,8 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
   const cm = useRef<EditorView | null>(null);
   const latex = node.attrs.latex as string;
   const id = node.attrs.id as string;
+  const pending = node.attrs.circuit != null;
+  const lock = useRef(new Compartment());
 
   useEffect(() => {
     const pm = editor.view;
@@ -47,6 +57,7 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
             ...historyKeymap,
           ]),
           ...latexLanguage,
+          lock.current.of(readOnly(pending)),
           EditorView.contentAttributes.of({ 'aria-label': 'Raw LaTeX' }),
           EditorView.domEventHandlers({ focus: () => setFocusBlock(pm, id) }),
           EditorView.updateListener.of((u) => {
@@ -65,6 +76,11 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
     // The CodeMirror view lives as long as the block; later text arrives below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Kept or rewritten (or undone): typing is allowed only in raw LaTeX.
+  useEffect(() => {
+    cm.current?.dispatch({ effects: lock.current.reconfigure(readOnly(pending)) });
+  }, [pending]);
 
   // The document changed the text (undo, for one): show it.
   useEffect(() => {
@@ -89,6 +105,11 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
 
   return (
     <NodeViewWrapper ref={wrapper} className="b-raw-view">
+      {pending && (
+        <div contentEditable={false}>
+          <HandEditOffer onKeep={() => keepMyLatex(editor.view, id)} onRewrite={() => rewriteFromCircuit(editor.view, id)} />
+        </div>
+      )}
       <div className="codebox" ref={host} />
     </NodeViewWrapper>
   );

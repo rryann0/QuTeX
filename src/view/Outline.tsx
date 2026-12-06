@@ -1,5 +1,6 @@
 // The outline in the sidebar: the title, the abstract, headings with their
-// numbers and numbered equations, in document order. Clicking one goes there.
+// numbers, numbered equations and circuit figures, in document order.
+// Clicking one goes there.
 
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
@@ -34,6 +35,8 @@ function outlineItems(state: EditorState): Item[] {
     } else if (name === 'equation' && node.attrs.numbered) {
       const nums = (numbers.equation.get(id) ?? []).filter(Boolean);
       if (nums.length) items.push({ label: `Equation (${nums.join(', ')})`, num: '', depth: 1, pos, active: false });
+    } else if (name === 'circuit') {
+      items.push({ label: `Figure ${numbers.figure.get(id) ?? ''}, circuit`, num: '', depth: 1, pos, active: false });
     } else return;
     if (here !== null && pos <= here) activeAt = items.length - 1;
   });
@@ -49,7 +52,8 @@ export function Outline({ editor }: { editor: Editor }) {
     const { state, view } = editor;
     const node = state.doc.nodeAt(pos);
     if (!node) return;
-    const sel = node.isAtom ? NodeSelection.create(state.doc, pos) : TextSelection.near(state.doc.resolve(pos + 1));
+    // A figure is selected whole; its caption could be empty.
+    const sel = node.isAtom || node.type.name === 'circuit' ? NodeSelection.create(state.doc, pos) : TextSelection.near(state.doc.resolve(pos + 1));
     view.dispatch(state.tr.setSelection(sel));
     (view.nodeDOM(pos) as HTMLElement | null)?.scrollIntoView({ block: 'center' });
     view.focus();

@@ -122,7 +122,9 @@ try {
   // Another app changes the file: reloaded, scrolled where it was.
   {
     const path = await open(page, 'grover-sample.tex');
-    await page.evaluate(() => (document.querySelector('.editor-scroll')!.scrollTop = 700));
+    // Once the circuit is drawn: until then the page is too short to scroll to 400.
+    await page.waitForSelector('.b-circuit canvas[data-rendered="yes"]', { timeout: 30000 });
+    await page.evaluate(() => (document.querySelector('.editor-scroll')!.scrollTop = 400));
     await page.waitForTimeout(100);
     const changed = load('grover-sample.tex').replace('One iteration', 'A single iteration');
     await put(page, path, changed);
@@ -130,7 +132,7 @@ try {
     check('a change made in another app is reloaded', (await tex(page)) === changed);
     await page.waitForTimeout(300);
     const top = await page.evaluate(() => document.querySelector('.editor-scroll')!.scrollTop);
-    check('the reload keeps the scroll position', Math.abs(top - 700) <= 2, `scrollTop ${top}`);
+    check('the reload keeps the scroll position', Math.abs(top - 400) <= 2, `scrollTop ${top}`);
     check('the status bar says it was reloaded', (await statusText(page)) === 'Reloaded: grover-sample.tex was changed in another app', await statusText(page));
     check('no question was asked', (await asked(page)).length === 0);
   }
