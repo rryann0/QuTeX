@@ -1,9 +1,10 @@
 % Sample file for the histogram tests (docs/SPEC.md, "Histogram"): histograms
 % as the app writes them (written by its writer on 2026-12-06 from the
-% simulator's runs), two edited by hand afterwards (a height changed, an
-% outcome taken out), and one whose begin line was given a word by hand that
-% the app doesn't know, which stays raw LaTeX. Sample content:
-% Grover's search and a made-up 4-qubit circuit. The counts are simulated.
+% simulator's runs; the exact one set to 3 decimals), two edited by hand
+% afterwards (a height changed, an outcome taken out), and one whose begin
+% line was given a word by hand that the app doesn't know, which stays raw
+% LaTeX. Sample content: Grover's search and a made-up 4-qubit circuit. The
+% counts are simulated.
 \documentclass[11pt,twocolumn]{article}
 \usepackage{amsmath}
 \usepackage{braket}
@@ -149,7 +150,7 @@ On three qubits one iteration finds the marked item with probability $25/32$.
         xlabel={Outcome ($q_2q_1q_0$)}, ylabel={Probability}, ymin=0,
         width={min(\linewidth,210pt)}, height=5cm, bar width=13pt,
         axis lines*=left, ymajorgrids, grid style={black!12},
-        nodes near coords, nodes near coords style={font=\footnotesize, /pgf/number format/.cd, fixed, fixed zerofill, precision=2},
+        nodes near coords, nodes near coords style={font=\footnotesize, rotate=90, anchor=west, /pgf/number format/.cd, fixed, fixed zerofill, precision=3},
         enlarge x limits=0.107,
         enlarge y limits={upper, value=0.12}]
       \addplot[fill=black!25, draw=black] coordinates {(000,0.03125) (001,0.03125) (010,0.03125) (011,0.78125) (100,0.03125) (101,0.03125) (110,0.03125) (111,0.03125)};
@@ -221,7 +222,7 @@ Four qubits give sixteen outcomes, set across both columns.
         x tick label style={rotate=90, font=\footnotesize},
         axis lines*=left, ymajorgrids, grid style={black!12},
         scaled y ticks=false,
-        nodes near coords, nodes near coords style={font=\scriptsize},
+        nodes near coords, nodes near coords style={font=\scriptsize, rotate=90, anchor=west},
         enlarge x limits=0.05,
         enlarge y limits={upper, value=0.12}]
       \addplot[fill=black!25, draw=black] coordinates {(0000,11634) (0001,345) (0010,3328) (0011,939) (0100,21582) (0101,742) (0110,8419) (0111,2352)

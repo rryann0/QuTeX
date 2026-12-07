@@ -149,3 +149,10 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-06: The simulator takes circuits of up to 24 qubits (his pick, against mine of 20).
 - 2026-12-06: A histogram keeps its counts in the file even when its bars show chances (pgfplots divides them by the shots), its begin line says which bars it shows (`chances`, `exact`) and whether the outcomes are written the other way round (`reversed`), and exact chances are written to six decimals (my call in step 1).
 - 2026-12-06: A histogram's size goes by the bits measured: up to 8 bars 210pt wide or the line's width when less; 16 to 64 bars the line's width less 6em, with smaller and fewer labels as the bars grow; up to 6 bits until he picks the limit (my call in step 1, the limit provisional).
+- 2026-12-06: A histogram shows up to 6 measured qubits, 64 bars (his pick, with step 1's pictures; it was mine).
+- 2026-12-06: How many decimals chance bars show is a histogram setting, 2 by default (his pick; mine was a fixed 2).
+- 2026-12-06: QuTeX's counts for a seed stay its own; they are not made to match Qiskit Aer's counts for that seed (his pick, as mine).
+- 2026-12-06: In a two-column document, Run ticks Full width by itself for a histogram of 32 or 64 bars (his pick, as mine; built in step 2).
+- 2026-12-06: Step 1 is committed on `v0.3-step-1` (his word).
+- 2026-12-06: The numbers on the bars turn upright where flat ones can't fit: at 8 bars with 3 or 4 decimals or with counts from 2000 shots, and at 16 bars always. Decided from the settings, never the counts, so a count changed by hand doesn't turn them (my call after his decimals pick; flat, they ran together in a two-column page's column).
+- 2026-12-06: His answers to step 1 (the decimals setting, upright numbers) are committed on `v0.3-step-1` (his word).

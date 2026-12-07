@@ -10,6 +10,7 @@ import {
   defaultCaption,
   histogramLatex,
   histogramValues,
+  MAX_DECIMALS,
   MAX_HISTOGRAM_BITS,
   pgfplotsCopy,
   readHistogram,
@@ -120,12 +121,35 @@ describe('writing a histogram', () => {
     const text = histogramLatex(made(four, 'counts'), '\n');
     expect(text).toContain('scale only axis, width=\\linewidth-6em, height=4cm, bar width=9pt,');
     expect(text).toContain('x tick label style={rotate=90, font=\\footnotesize},');
+    // Flat, 16 bars' numbers ran together in a two-column page's column.
+    expect(text).toContain('nodes near coords style={font=\\scriptsize, rotate=90, anchor=west},');
     expect(text).toContain('symbolic x coords={0000,0001,0010,0011,0100,0101,0110,0111,\n        1000,1001,1010,1011,1100,1101,1110,1111},\n        xtick=data,');
     expect(text).toContain('enlarge x limits=0.05,');
     const six = HEAD + 'qreg q[6];\ncreg c[6];\nh q;\nmeasure q -> c;';
     const big = histogramLatex(made(six, 'counts'), '\n');
     expect(big).not.toContain('nodes near coords');
     expect(big).toContain('xtick={000000,000100,001000,001100,010000,010100,011000,011100,');
+  });
+
+  it('shows the decimals the setting asks for on chance bars, 2 unless set (his pick of 2026-12-06)', () => {
+    const at = (bars: HistogramData['bars'], decimals?: number) =>
+      /nodes near coords style=\{([^}]*)\}/.exec(histogramLatex(made(GROVER_3Q, bars, decimals === undefined ? {} : { decimals }), '\n'))![1];
+    expect(at('chances')).toBe('font=\\footnotesize, /pgf/number format/.cd, fixed, fixed zerofill, precision=2');
+    expect(at('exact', 1)).toBe('font=\\footnotesize, /pgf/number format/.cd, fixed, fixed zerofill, precision=1');
+    // From 3 decimals, 8 bars' numbers turn upright to fit.
+    expect(at('chances', 3)).toBe('font=\\footnotesize, rotate=90, anchor=west, /pgf/number format/.cd, fixed, fixed zerofill, precision=3');
+    expect(at('exact', 4)).toContain('rotate=90, anchor=west');
+    // Counts have no decimals, whatever the setting.
+    expect(at('counts', 3)).toBe('font=\\footnotesize');
+    expect(MAX_DECIMALS).toBe(4);
+  });
+
+  it('turns 8 bars’ counts upright from 2000 shots, decided by the shots and not the counts', () => {
+    const style = (shots: number) => /nodes near coords style=\{([^}]*)\}/.exec(histogramLatex(made(GROVER_3Q, 'counts', {}, shots), '\n'))![1];
+    expect(style(1999)).toBe('font=\\footnotesize');
+    expect(style(2000)).toBe('font=\\footnotesize, rotate=90, anchor=west');
+    const two = HEAD + 'qreg q[2];\ncreg c[2];\nh q;\nmeasure q -> c;';
+    expect(histogramLatex(made(two, 'counts', {}, 1000000), '\n')).toContain('nodes near coords style={font=\\footnotesize},');
   });
 
   it('writes plain numbers on the axis for 10,000 counts and more', () => {
@@ -187,6 +211,8 @@ describe('a histogram read back', () => {
       made(GROVER_3Q, 'counts', { reversed: true }),
       made(GROVER_3Q, 'chances', {}, 2000, 7),
       made(GROVER_3Q, 'exact'),
+      made(GROVER_3Q, 'chances', { decimals: 3 }),
+      made(GROVER_3Q, 'exact', { decimals: 4, reversed: true }),
       made(HEAD + 'qreg q[4];\ncreg c[4];\nh q;\nmeasure q -> c;', 'counts', { wide: true }),
       made(HEAD + 'qreg q[6];\ncreg c[6];\nh q;\nmeasure q -> c;', 'counts', { placement: null }),
     ]) {
@@ -205,6 +231,21 @@ describe('a histogram read back', () => {
     const b = read(SAMPLE.replace('(11,1000)', '(11,999)').replace('(00,0)', '(00,1)'))!;
     expect(b.handEdited).toBeUndefined();
     expect(b.values).toEqual([1, 0, 0, 999]);
+  });
+
+  it('takes the decimals changed by hand as the setting, from 1 to 4', () => {
+    const chances = histogramLatex(made(GROVER_3Q, 'chances', { marker: 'fig:grover-2q-counts' }), '\n');
+    expect(read(chances)!.decimals).toBeUndefined();
+    // Upright too, as the app would write 3 decimals: read as the setting.
+    const three = read(chances.replace('precision=2', 'precision=3').replace('font=\\footnotesize,', 'font=\\footnotesize, rotate=90, anchor=west,'))!;
+    expect(three.decimals).toBe(3);
+    expect(three.handEdited).toBeUndefined();
+    // Flat with 3 decimals isn't what the app writes.
+    expect(read(chances.replace('precision=2', 'precision=3'))!.handEdited).toBe(true);
+    const one = read(chances.replace('precision=2', 'precision=1'))!;
+    expect(one.decimals).toBe(1);
+    expect(one.handEdited).toBeUndefined();
+    for (const n of ['0', '5']) expect(read(chances.replace('precision=2', `precision=${n}`))!.handEdited).toBe(true);
   });
 
   it('notices the figure edited by hand', () => {

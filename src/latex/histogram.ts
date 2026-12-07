@@ -37,15 +37,22 @@ import { MAX_SEED } from '../sim/random.ts';
 export const HISTOGRAM_PACKAGES: Package[] = ['pgfplots'];
 
 // The most qubits a histogram can show the outcomes of: every outcome gets a
-// bar (his pick of 2026-12-06), 2^6 = 64 bars across the line.
-// [Provisional: his pick, with pictures, at the end of v0.3 step 1.]
+// bar, 2^6 = 64 bars across the line (his picks of 2026-12-06, the limit
+// with step 1's pictures).
 export const MAX_HISTOGRAM_BITS = 6;
+
+// Digits after the point on chance bars: a setting, 2 unless changed (his
+// pick of 2026-12-06). Exact chances are kept to six; more than 4 don't fit
+// over a bar.
+export const DEFAULT_DECIMALS = 2;
+export const MAX_DECIMALS = 4;
 
 // ---- Writing ---------------------------------------------------------------------
 
 // How the axis is set for a number of outcome bits: up to 8 bars as round 1's
 // style B; 16 and 32 across the whole line with smaller labels, the outcomes
-// turned upright, and at 32 the counts too; 64 with no number on each bar and
+// and the numbers on the bars turned upright (flat, 16 bars' numbers ran
+// together in a two-column page's column); 64 with no number on each bar and
 // every fourth outcome named. Up to 8 bars the figure is 210pt wide, or the
 // line's width if that is less (0.6 of the line ran 8 bars and their labels
 // together in a two-column page's column). Bar widths stay in points:
@@ -61,7 +68,7 @@ function look(m: number): Look {
   const ends = `enlarge x limits=${Number((0.75 / (2 ** m - 1)).toFixed(3))}`;
   if (m <= 3) return { size: 'width={min(\\linewidth,210pt)}, height=5cm', barWidth: '13pt', ticks: null, nodes: 'font=\\footnotesize', every: 1, ends };
   const size = 'scale only axis, width=\\linewidth-6em, height=4cm';
-  if (m === 4) return { size, barWidth: '9pt', ticks: 'rotate=90, font=\\footnotesize', nodes: 'font=\\scriptsize', every: 1, ends };
+  if (m === 4) return { size, barWidth: '9pt', ticks: 'rotate=90, font=\\footnotesize', nodes: 'font=\\scriptsize, rotate=90, anchor=west', every: 1, ends };
   if (m === 5) return { size, barWidth: '5pt', ticks: 'rotate=90, font=\\scriptsize', nodes: 'font=\\tiny, rotate=90, anchor=west', every: 1, ends };
   return { size, barWidth: '3pt', ticks: 'rotate=90, font=\\scriptsize', nodes: null, every: 4, ends };
 }
@@ -106,7 +113,13 @@ export function pgfplotsLines(b: HistogramData): string[] {
   const outcomes = written(b);
   const names = b.reversed ? [...b.bits].reverse() : b.bits;
   const chance = b.bars !== 'counts';
-  const number = chance ? ', /pgf/number format/.cd, fixed, fixed zerofill, precision=2' : '';
+  const decimals = b.decimals ?? DEFAULT_DECIMALS;
+  const number = chance ? `, /pgf/number format/.cd, fixed, fixed zerofill, precision=${decimals}` : '';
+  // 8 bars have about 19pt each: a number wider than 4 digits (0.031, or
+  // 1,000 beside 1,000) turns upright. Decided from the settings, never the
+  // counts, so a count changed by hand doesn't turn them.
+  const upright = m === 3 && (chance ? decimals >= 3 : (b.shots ?? 0) >= 2000);
+  const nodes = L.nodes && upright ? `${L.nodes}, rotate=90, anchor=west` : L.nodes;
   const value = (i: number) => (b.bars === 'exact' ? chanceText(b.values[i]) : String(b.values[i]));
   const named = outcomes.filter((_, k) => k % L.every === 0).map(([o]) => o);
   const options = [
@@ -121,7 +134,7 @@ export function pgfplotsLines(b: HistogramData): string[] {
     'axis lines*=left, ymajorgrids, grid style={black!12},',
     // pgfplots writes 10,000 and up as a factor of 10^4 at the axis's top.
     ...(b.bars !== 'exact' && Math.max(...b.values) >= 10000 ? ['scaled y ticks=false,'] : []),
-    ...(L.nodes ? [`nodes near coords, nodes near coords style={${L.nodes}${number}},`] : []),
+    ...(nodes ? [`nodes near coords, nodes near coords style={${nodes}${number}},`] : []),
     ...(b.bars === 'chances' ? [`y filter/.expression={y/${b.shots}},`] : []),
     `${L.ends},`,
     'enlarge y limits={upper, value=0.12}]',
@@ -258,12 +271,18 @@ export function readHistogram(source: string, marker: string): HistogramData | n
     caption = parsed;
   }
 
+  // The decimals on chance bars are read from pgfplots' own option, so a
+  // number changed there by hand is the setting, not an edit by hand.
+  const precision = /precision=(\d+)/.exec(inner);
+  const decimals = precision && head.bars !== 'counts' ? Number(precision[1]) : DEFAULT_DECIMALS;
+
   const data: HistogramData = {
     kind: 'histogram',
     marker,
     ...head,
     bits: head.reversed ? names.reverse() : names,
     values,
+    ...(decimals !== DEFAULT_DECIMALS && decimals >= 1 && decimals <= MAX_DECIMALS && { decimals }),
     ...(caption && { caption }),
     ...(label !== undefined && { label }),
     placement: begin[2] ?? null,

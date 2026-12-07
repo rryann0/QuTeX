@@ -91,6 +91,9 @@ export interface HistogramData {
   // values[3]. Never an object's keys, which JavaScript puts out of order.
   values: number[];
   reversed: boolean; // outcomes written lowest bit first (q_0q_1)
+  // Digits after the point in the number on each bar when the bars show
+  // chances, a setting (his pick of 2026-12-06): 1 to 4, left out for 2.
+  decimals?: number;
   caption?: Inline[];
   label?: string;
   placement: string | null; // the figure's [ht], without brackets; null when it has none
