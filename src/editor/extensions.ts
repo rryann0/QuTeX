@@ -27,6 +27,7 @@ import { TitleView } from './views/TitleView.tsx';
 import { CircuitView } from './views/CircuitView.tsx';
 import { HistogramView } from './views/HistogramView.tsx';
 import { ImageView } from './views/ImageView.tsx';
+import { BlochView } from './views/BlochView.tsx';
 import { RawOrLook, V03 } from '../looks/v03/index.tsx';
 import { leaveCaption, selectFigure } from './circuits.ts';
 
@@ -59,6 +60,7 @@ const VIEWS: Record<string, () => ReturnType<typeof ReactNodeViewRenderer>> = {
   circuit: () => blockView(CircuitView, 'b-circuit', 'figure'),
   histogram: () => blockView(HistogramView, 'b-histogram', 'figure'),
   image: () => blockView(ImageView, 'b-image', 'figure'),
+  bloch: () => blockView(BlochView, 'b-bloch', 'figure'),
   math: () => ReactNodeViewRenderer(MathView, { as: 'span', className: 'math' }),
 };
 

@@ -8,6 +8,7 @@ import { writeInline } from './inline.ts';
 import { circuitLatex } from './circuit.ts';
 import { histogramLatex } from './histogram.ts';
 import { imageLatex } from './image.ts';
+import { blochLatex } from './bloch.ts';
 import { gapKind } from './read.ts';
 
 const HEADING_COMMANDS = ['section', 'subsection', 'subsubsection'] as const;
@@ -66,6 +67,8 @@ export function blockLatex(b: Block, nl = '\n'): string {
       return histogramLatex(b, nl);
     case 'image':
       return imageLatex(b, nl);
+    case 'bloch':
+      return blochLatex(b, nl);
     case 'raw':
       return b.latex;
   }

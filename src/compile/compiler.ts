@@ -78,6 +78,7 @@ export class Compiler {
   private again = false; // a compile was asked for while one was running
   private editedSince = false; // edited since the running or last compile took its text
   private compiledText: string | null = null;
+  private filesNew = false; // a figure's file written since the last compile began
   private errors: PlacedError[] = [];
   private failure: string | null = null;
   private pdf: ShownPdf | null = null;
@@ -138,6 +139,18 @@ export class Compiler {
     this.update();
   }
 
+  // A file the document includes was written beside it (a Bloch sphere
+  // drawn into figures/, v0.3 step 4): the same text now makes a different
+  // PDF, so it compiles again, at once (there is no typing to wait out), and
+  // a figure missing when TeX ran last is in the PDF moments later.
+  filesChanged() {
+    if (this.closed) return;
+    this.filesNew = true;
+    this.editedSince = true;
+    clearTimeout(this.timer);
+    void this.run();
+  }
+
   // ⌘↩ or Compile.
   compileNow() {
     clearTimeout(this.timer);
@@ -173,7 +186,9 @@ export class Compiler {
     if (!this.tex.found || this.closed || !this.snapshot) return;
     const snap = this.snapshot();
     this.editedSince = false;
-    if (snap.text === this.compiledText && !asked) return this.update();
+    const files = this.filesNew;
+    this.filesNew = false;
+    if (snap.text === this.compiledText && !asked && !files) return this.update();
     const { path, name } = this.file.getStatus();
     this.running = true;
     this.update();

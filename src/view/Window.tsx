@@ -14,7 +14,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import type { Editor } from '@tiptap/core';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { Save, Settings } from 'lucide-react';
-import { NodeSelection } from '@tiptap/pm/state';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -55,15 +55,22 @@ import type { Selection, Transaction } from '@tiptap/pm/state';
 import { Atom } from 'lucide-react';
 import type { Pictures } from '../circuit/picture.ts';
 import { CircuitContext } from '../editor/views/circuitContext.ts';
-import type { CircuitSetting, ImageActions } from '../editor/views/circuitContext.ts';
+import type { BlochActions, CircuitSetting, ImageActions } from '../editor/views/circuitContext.ts';
 import { changeImage, dropTarget, insertImages } from '../editor/images.ts';
 import type { DropAt } from '../editor/images.ts';
 import { MISSING, fileSource, sourceName } from '../file/images.ts';
 import type { ImageFiles, ImageSource, Imported } from '../file/images.ts';
 import { graphicsPath, imageFileKind, refusal } from '../latex/image.ts';
 import { ImageInspector } from './ImageInspector.tsx';
+import { BlochInspector } from './BlochInspector.tsx';
+import { blochAttrs } from './BlochFields.tsx';
+import { OPEN_BLOCH, insertBloch, takenFigures } from '../editor/bloch.ts';
+import { python, pythonPlace } from '../file/python.ts';
+import { NO_CIRCUITS, failedNotes, qiskitCircuits } from '../circuit/qiskit.ts';
+import { leftOutNote } from '../circuit/paste.ts';
+import { pythonNow, refreshPython } from './pythonStatus.ts';
 import { imageAttrs } from '../editor/views/ImageView.tsx';
-import { OPEN_CIRCUIT, backToFigure, circuitAt, keepMyLatex, rewriteFromCircuit, rewriteFromHistogram } from '../editor/circuits.ts';
+import { OPEN_CIRCUIT, backToFigure, circuitAt, follow, insertCircuits, insertionRange, keepMyLatex, placeAfterWait, rewriteFromCircuit, rewriteFromHistogram } from '../editor/circuits.ts';
 import { HistogramInspector } from './HistogramInspector.tsx';
 import { useNarrow } from './useNarrow.ts';
 import { RunCircuitButton } from './HistogramFields.tsx';
@@ -75,7 +82,7 @@ import type { CircuitAttrs } from './CircuitFields.tsx';
 import { fileName } from '../file/backend.ts';
 import { saveLine } from '../file/status.ts';
 import { Notices } from './Notices.tsx';
-import { BlochDock, CitePicker, LookInspector, ReferencesPanel, V03, lookKind, useLook } from '../looks/v03/index.tsx';
+import { CitePicker, LookInspector, ReferencesPanel, V03, lookKind, useLook } from '../looks/v03/index.tsx';
 import type { Notice } from './Notices.tsx';
 
 const NOTES_SHOWN = 3; // the newest notes, when several are up at once
@@ -124,6 +131,7 @@ export interface WindowActions {
   saveFile(suggested: string, text: string, notOver: string | null): Promise<string | null>;
   images: ImageFiles; // image figures' files
   pickImage(): Promise<string | null>; // the Open dialog for Image… and Replace…
+  pickPython(): Promise<string | null>; // the Open dialog for Choose Python…
 }
 
 // "Copied Plot One.png into figures/ as plot-one.png", and the like: what
@@ -140,6 +148,12 @@ function copiedNote(doc: string, source: ImageSource, { path, existing }: Import
   if (imageFileKind(name) === 'convert') return `Made ${name} into a PNG: ${path}`;
   return `Copied ${name} into figures/${path.slice('figures/'.length) === name ? '' : ` as ${path.slice('figures/'.length)}`}`;
 }
+
+// Qiskit code (docs/SPEC.md, "Circuit"): the question a paste puts up, the
+// note while it runs, and what is said when there is no Python to run it.
+const QISKIT_ASK = 'qiskit-paste';
+const RUNNING = 'Running the Qiskit code with Python…';
+const NO_PYTHON_FOR_CODE = 'Qiskit code is run by Python with Qiskit, and QuTeX found none. Pick one with Choose Python… in Settings, or install Qiskit.';
 
 // The selected block's tab in Three panes: its kind and the LaTeX it
 // writes (exactly as in the file, when it hasn't been edited). A circuit has
@@ -173,6 +187,11 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
         const figure = numbersKey.getState(e.state)?.numbers.figure.get(id) ?? '';
         return { kind, id, latex, circuit: null, handEdited, offer, histogram: { figure, caption: d?.kind === 'histogram' && d.caption ? writeInline(d.caption) : '' } };
       }
+      if (node.type.name === 'bloch') {
+        const d = nodeData(node);
+        const figure = numbersKey.getState(e.state)?.numbers.figure.get(id) ?? '';
+        return { kind, id, latex, circuit: null, handEdited, offer, bloch: { attrs: blochAttrs(node.attrs), figure, caption: d?.kind === 'bloch' && d.caption ? writeInline(d.caption) : '' } };
+      }
       if (node.type.name === 'image') {
         const d = nodeData(node);
         const figure = numbersKey.getState(e.state)?.numbers.figure.get(id) ?? '';
@@ -187,6 +206,8 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
   if (V03 && !shown.circuit && lookKind(shown.latex)) return <LookInspector editor={editor} latex={shown.latex} />;
   if ('histogram' in shown && shown.histogram)
     return <HistogramInspector key={shown.id} editor={editor} id={shown.id} figure={shown.histogram.figure} caption={shown.histogram.caption} latex={shown.latex} />;
+  if ('bloch' in shown && shown.bloch)
+    return <BlochInspector key={shown.id} editor={editor} attrs={shown.bloch.attrs} figure={shown.bloch.figure} caption={shown.bloch.caption} latex={shown.latex} />;
   if ('image' in shown && shown.image)
     return <ImageInspector key={shown.id} editor={editor} attrs={shown.image.attrs} figure={shown.image.figure} caption={shown.image.caption} latex={shown.latex} />;
   if (shown.circuit) {
@@ -311,7 +332,6 @@ export function Window(props: {
   const [tab, setTab] = useState<'pdf' | 'block'>('pdf');
   const [sheet, setSheet] = useState<HTMLElement | null>(null);
   const look = useLook(); // round 1 of v0.3 (src/looks/v03/)
-  const lookDock = V03 === 'b' && look.blochDock;
   const refsPanel = V03 === 'a' && look.refs;
   const scroller = useRef<HTMLElement>(null);
   // The Document panel, and the field it opened at; `fromPage`: opened from
@@ -361,6 +381,10 @@ export function Window(props: {
     const heard = ({ transaction }: { transaction: Transaction }) => {
       const id = transaction.getMeta(OPEN_CIRCUIT);
       if (typeof id === 'string') editCircuit(id);
+      if (typeof transaction.getMeta(OPEN_BLOCH) === 'string') {
+        setRightPane(true);
+        setTab('block');
+      }
     };
     editor.on('transaction', heard);
     return () => void editor.off('transaction', heard);
@@ -387,10 +411,18 @@ export function Window(props: {
     const note: Notice = { id: ++noteId.current, key: text, text, problem };
     setNotes((list) => keepShown([...list.filter((n) => n.key !== text), note]));
   }, []);
+  // A question with buttons, under its own key.
+  const showAsk = useCallback((key: string, text: string, actions: NonNullable<Notice['actions']>) => {
+    const note: Notice = { id: ++noteId.current, key, text, problem: false, actions };
+    setNotes((list) => keepShown([...list.filter((n) => n.key !== key), note]));
+  }, []);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const onCloseNotice = useRef<Map<string, () => void>>(new Map());
   const closeNotice = useCallback((key: string) => {
     setNotes((list) => list.filter((n) => n.key !== key));
     setClosed((c) => new Set(c).add(key));
+    onCloseNotice.current.get(key)?.();
+    onCloseNotice.current.delete(key);
   }, []);
   const problems: Notice[] = [];
   if (status.problem) {
@@ -570,6 +602,138 @@ export function Window(props: {
       storage.images = null;
     };
   }, [editor, pickImage, addImages]);
+
+  // ---- Bloch spheres (docs/SPEC.md, "Bloch sphere") ----
+  // A new sphere is drawn into figures/ beside the document, so the sample
+  // is saved first, as for an image. The drawing waits for Python; the block
+  // goes in even when there is none, and says so in the sphere's place.
+  const addBloch = useCallback(async () => {
+    const docPath = await folderFor();
+    if (!docPath || !editor || editor.isDestroyed) return;
+    try {
+      const path = await python.freeFigure(docPath, 'bloch', takenFigures(editor.state));
+      insertBloch(editor.view, path, editor.storage);
+    } catch (e) {
+      showNote(`Couldn’t put in a Bloch sphere: ${String(e)}`, true);
+    }
+  }, [folderFor, editor, showNote]);
+  const choosePython = useCallback(async () => {
+    const path = await actions.pickPython();
+    if (!path) return;
+    try {
+      const got = await python.pick(path);
+      await refreshPython();
+      // A pick that failed before is answered now.
+      setNotes((list) => list.filter((n) => !n.text.startsWith('Couldn’t use ')));
+      showNote(`Using Qiskit ${got.qiskit}, with the Python in ${pythonPlace(got.path, pythonNow()?.home ?? null)}`);
+    } catch (e) {
+      // "Error: " from the dev server's thrown Error isn't wanted in the note.
+      const home = pythonNow()?.home ?? null;
+      const shown = home && path.startsWith(home + '/') ? `~${path.slice(home.length)}` : path;
+      showNote(`Couldn’t use ${shown}: ${String(e).replace(/^Error: /, '')}`, true);
+    }
+  }, [actions, showNote]);
+  useEffect(() => {
+    if (!editor) return;
+    const storage = storageOf(editor.storage);
+    storage.bloch = { insert: () => void addBloch() };
+    return () => {
+      storage.bloch = null;
+    };
+  }, [editor, addBloch]);
+
+  // ---- Circuits from Qiskit code (docs/SPEC.md, "Circuit") ----
+  // Run by his own Python; each QuantumCircuit left in a variable becomes a
+  // circuit block. `range`: where a paste put it, followed while the code
+  // ran; else the cursor. The answer is null when it went in, or what went
+  // wrong, for the caller to show.
+  const runQiskit = useCallback(
+    async (code: string, range: (() => [number, number]) | null): Promise<string | null> => {
+      if (!editor) return null;
+      if (!pythonNow()) await refreshPython();
+      const s = pythonNow();
+      if (!s?.python) return s?.problem ?? NO_PYTHON_FOR_CODE;
+      showNote(RUNNING);
+      let answer;
+      try {
+        answer = await python.runQiskit(code);
+      } catch (e) {
+        return `Couldn’t run the code: ${String(e)}`;
+      } finally {
+        setNotes((list) => list.filter((n) => n.key !== RUNNING));
+      }
+      const got = qiskitCircuits(answer);
+      if ('error' in got) return got.error;
+      if (!got.circuits.length && !got.tooBig.length && !got.failed.length) return NO_CIRCUITS;
+      if (editor.isDestroyed) return null;
+      insertCircuits(editor.view, got.circuits, range ? placeAfterWait(editor.state, range()) : null);
+      editor.view.focus();
+      const left = leftOutNote(got.tooBig);
+      if (left) showNote(left);
+      for (const f of failedNotes(got.failed)) showNote(f, true);
+      return null;
+    },
+    [editor, showNote],
+  );
+  // ⌘V of Qiskit code asks first (his pick of 2026-12-06): Run, or Paste as
+  // text. The place it was pasted is followed meanwhile.
+  const offerQiskit = useCallback(
+    (text: string) => {
+      if (!editor) return;
+      const { from, to } = editor.state.selection;
+      const followed = follow(editor, [[from, to], insertionRange(editor.state)]);
+      onCloseNotice.current.get(QISKIT_ASK)?.();
+      onCloseNotice.current.set(QISKIT_ASK, followed.stop);
+      const done = () => {
+        setNotes((list) => list.filter((n) => n.key !== QISKIT_ASK));
+        onCloseNotice.current.delete(QISKIT_ASK);
+        followed.stop();
+      };
+      showAsk(QISKIT_ASK, 'This is Qiskit code. Run it to put in its circuits?', [
+        {
+          label: 'Run',
+          run: () => {
+            const block = followed.ranges()[1];
+            done();
+            void runQiskit(text, () => block).then((problem) => problem && showNote(problem, true));
+          },
+        },
+        {
+          label: 'Paste as text',
+          run: () => {
+            const [a, b] = followed.ranges()[0];
+            done();
+            if (editor.isDestroyed) return;
+            const storage = storageOf(editor.storage);
+            const size = editor.state.doc.content.size;
+            editor.view.dispatch(editor.state.tr.setSelection(TextSelection.between(editor.state.doc.resolve(Math.min(a, size)), editor.state.doc.resolve(Math.min(b, size)))));
+            editor.view.focus();
+            if (storage.qiskit) storage.qiskit.asText = true;
+            try {
+              editor.view.pasteText(text);
+            } finally {
+              if (storage.qiskit) storage.qiskit.asText = false;
+            }
+          },
+        },
+      ]);
+    },
+    [editor, showAsk, runQiskit, showNote],
+  );
+  useEffect(() => {
+    if (!editor) return;
+    const storage = storageOf(editor.storage);
+    storage.qiskit = {
+      offer: offerQiskit,
+      run: (code) => runQiskit(code, null),
+      choosePython: () => void choosePython(),
+      installPage: () => python.openInstallPage(),
+      asText: false,
+    };
+    return () => {
+      storage.qiskit = null;
+    };
+  }, [editor, offerQiskit, runQiskit, choosePython]);
   // The files are read again when the window comes forward: an image may
   // have been exported again under the same name meanwhile.
   const [seen, setSeen] = useState(0);
@@ -751,10 +915,21 @@ export function Window(props: {
     }),
     [actions, status.path, search, pickImage, addImages, replaceImage, seen],
   );
+  const blochActions = useMemo<BlochActions>(
+    () => ({
+      // A sphere drawn makes the last PDF out of date, its file having been
+      // missing or old when TeX ran.
+      draw: (path, v) => (status.path === null ? Promise.reject(new Error('Save the document first.')) : python.drawBloch(status.path, path, v).then(() => compiler.filesChanged())),
+      choosePython: () => void choosePython(),
+      installPage: () => python.openInstallPage(),
+    }),
+    [status.path, choosePython, compiler],
+  );
   const circuitSetting = useMemo<CircuitSetting>(
     () => ({
       pictures: actions.pictures,
       images: imageActions,
+      bloch: blochActions,
       layout,
       twoColumn: columns,
       editing: editingId ?? null,
@@ -768,7 +943,7 @@ export function Window(props: {
         },
       },
     }),
-    [actions, imageActions, layout, columns, showNote, status.path, editingId, editCircuit],
+    [actions, imageActions, blochActions, layout, columns, showNote, status.path, editingId, editCircuit],
   );
 
   const compileNow = useCallback(() => compiler.compileNow(), [compiler]);
@@ -783,7 +958,7 @@ export function Window(props: {
   if (!editor) return null;
   const panes = layout === 'panes';
   return (
-    <div className={`app layout-${layout}${circuitEditor ? ' with-circuit-editor' : ''}${lookDock && !circuitEditor ? ' with-look-dock' : ''}`}>
+    <div className={`app layout-${layout}${circuitEditor ? ' with-circuit-editor' : ''}`}>
       <TitleBar
         editor={editor}
         name={status.name}
@@ -871,7 +1046,6 @@ export function Window(props: {
       {circuitEditor && (
         <CircuitEditor editor={editor} id={circuitEditor.id} figure={editedFigure} focus={circuitEditor.focus} onClose={closeCircuitEditor} />
       )}
-      {lookDock && !circuitEditor && <BlochDock editor={editor} />}
       </CircuitContext.Provider>
       {dropLine && <div className="drop-line" style={dropLine} aria-hidden />}
       <Notices notices={notices} onClose={closeNotice} ref={noticesEl} />

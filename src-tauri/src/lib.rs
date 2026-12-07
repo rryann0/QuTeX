@@ -10,6 +10,7 @@ mod scratch;
 mod files;
 mod images;
 mod pasteboard;
+mod python;
 #[cfg(target_os = "macos")]
 mod quit;
 mod recovery;
@@ -285,6 +286,110 @@ async fn place_pdf<R: Runtime>(app: AppHandle<R>, pdf: String, tex: String) -> R
         .map_err(|e| e.to_string())?
 }
 
+// ---- The user's Python (python.rs; v0.3 step 4) ----
+
+fn python_work<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    Ok(cache_dir(app)?.join("python"))
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
+}
+
+/// The Python for Bloch spheres and Qiskit code: the one picked in Settings,
+/// or the one found. `picked` says whether it was picked; `problem` why the
+/// picked one can't be used; `home` lets the page write paths with `~`.
+#[derive(serde::Serialize)]
+struct PythonStatus {
+    python: Option<python::Python>,
+    picked: Option<String>,
+    problem: Option<String>,
+    home: String,
+}
+
+fn python_now<R: Runtime>(app: &AppHandle<R>, again: bool) -> Result<PythonStatus, String> {
+    let picked = settings::load(&settings_dir(app)?).python;
+    let work = python_work(app)?;
+    Ok(match python::current(picked.as_deref(), &home(), &work, again) {
+        Ok(python) => PythonStatus { python, picked, problem: None, home: home().to_string_lossy().into_owned() },
+        Err(problem) => PythonStatus { python: None, picked, problem: Some(problem), home: home().to_string_lossy().into_owned() },
+    })
+}
+
+fn python_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    let status = python_now(app, false)?;
+    match status.python {
+        Some(p) => Ok(PathBuf::from(p.path)),
+        None => Err(status.problem.unwrap_or_else(|| "no-python".into())),
+    }
+}
+
+/// Which Python is used; `again`: look for one again.
+#[tauri::command]
+async fn python_status<R: Runtime>(app: AppHandle<R>, again: bool) -> Result<PythonStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || python_now(&app, again)).await.map_err(|e| e.to_string())?
+}
+
+/// Choose Python…: uses the Python at `path` from now on, once it is seen to
+/// have Qiskit and matplotlib.
+#[tauri::command]
+async fn pick_python<R: Runtime>(app: AppHandle<R>, path: String) -> Result<python::Python, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let found = python::check(Path::new(&path), &python_work(&app)?)?;
+        settings::change(&settings_dir(&app)?, |s| s.python = Some(path))?;
+        python::checked(&found);
+        Ok(found)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Forgets the Python picked in Settings, so one is looked for again.
+#[tauri::command]
+fn forget_python<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    settings::change(&settings_dir(&app)?, |s| s.python = None)
+}
+
+/// Draws a Bloch sphere for the vector (x, y, z) into `figure` beside the
+/// document at `doc`. "no-python" when there is no Python with Qiskit.
+#[tauri::command]
+async fn draw_bloch<R: Runtime>(app: AppHandle<R>, doc: String, figure: String, x: f64, y: f64, z: f64) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let py = python_path(&app)?;
+        python::draw_bloch(&py, Path::new(&doc), &figure, [x, y, z], &python_work(&app)?)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Runs Qiskit code for its circuits: qiskit_code.py's answer as JSON.
+#[tauri::command]
+async fn run_qiskit<R: Runtime>(app: AppHandle<R>, code: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let py = python_path(&app)?;
+        python::run_code(&py, &code, &python_work(&app)?)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A name for a new Bloch sphere's PDF that no file has: figures/bloch.pdf,
+/// figures/bloch-2.pdf …, none of `taken`.
+#[tauri::command]
+fn free_figure(doc: String, stem: String, taken: Vec<String>) -> Result<String, String> {
+    python::free_figure(Path::new(&doc), &stem, &taken)
+}
+
+/// Qiskit's install guide, offered when there is no Python with Qiskit.
+const QISKIT_PAGE: &str = "https://quantum.cloud.ibm.com/docs/en/qiskit/install-qiskit";
+
+#[tauri::command]
+fn open_qiskit_page() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    std::process::Command::new("/usr/bin/open").arg(QISKIT_PAGE).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Opens MacTeX's download page in the browser (offered when there is no TeX).
 #[tauri::command]
 fn open_mactex_page() -> Result<(), String> {
@@ -342,7 +447,8 @@ fn open_settings_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     }
     WebviewWindowBuilder::new(app, SETTINGS_WINDOW, WebviewUrl::App("index.html".into()))
         .title("Settings")
-        .inner_size(460.0, 460.0)
+        // 620 tall since v0.3 step 4's Python group (it needs about 571).
+        .inner_size(460.0, 620.0)
         .resizable(false)
         .minimizable(false)
         .maximizable(false)
@@ -549,6 +655,13 @@ pub fn run() {
             compile_circuit,
             copy_text,
             open_mactex_page,
+            python_status,
+            pick_python,
+            forget_python,
+            draw_bloch,
+            run_qiskit,
+            free_figure,
+            open_qiskit_page,
             open_pdf_window,
             close_pdf_window,
             launch_path,
@@ -560,6 +673,7 @@ pub fn run() {
         .run(|_app, event| {
             if let tauri::RunEvent::Exit = event {
                 compile::stop_all();
+                python::stop_all();
             }
         });
 }

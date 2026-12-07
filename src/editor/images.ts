@@ -135,7 +135,8 @@ export interface ImageChange {
 // had (a share of \textwidth stays one).
 export function changeImage(view: EditorView, id: string, change: ImageChange) {
   const at = circuitAt(view.state, id);
-  if (!at || at.node.type.name !== 'image') return;
+  // A Bloch sphere's width too: it is an image figure of the PDF Qiskit drew.
+  if (!at || (at.node.type.name !== 'image' && at.node.type.name !== 'bloch')) return;
   const attrs: Record<string, unknown> = { ...at.node.attrs, ...change };
   if (JSON.stringify(attrs) === JSON.stringify(at.node.attrs)) return;
   view.dispatch(view.state.tr.setNodeMarkup(at.pos, undefined, attrs));

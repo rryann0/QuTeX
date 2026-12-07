@@ -4,7 +4,8 @@
 //! switched to with the toggle (Page or Three panes; docs/SPEC.md, "The main
 //! window"), Settings' "Layout for documents", the documents opened last, for
 //! the home screen's Recent (step 5), and whether the |ψ⟩ menu puts in a
-//! state's or gate's symbol alone (v0.2 step 4). Never in the `.tex`.
+//! state's or gate's symbol alone (v0.2 step 4), and the Python picked for
+//! Bloch spheres and Qiskit code (v0.3 step 4). Never in the `.tex`.
 
 use crate::files;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,10 @@ pub struct Settings {
     /// gate's matrix instead of the definition.
     #[serde(default)]
     pub ket_symbols: bool,
+    /// The Python picked in Settings for Bloch spheres and Qiskit code; none
+    /// means QuTeX looks for one (python.rs).
+    #[serde(default)]
+    pub python: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
@@ -56,7 +61,7 @@ fn by_document() -> String {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false }
+        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false, python: None }
     }
 }
 
@@ -128,6 +133,10 @@ mod tests {
         change(&dir, |s| s.ket_symbols = true).unwrap();
         assert!(load(&dir).ket_symbols);
         assert!(!load(&dir).autosave);
+        assert_eq!(load(&dir).python, None);
+        change(&dir, |s| s.python = Some("/a/env/bin/python".into())).unwrap();
+        assert_eq!(load(&dir).python.as_deref(), Some("/a/env/bin/python"));
+        assert!(load(&dir).ket_symbols);
     }
 
     #[test]

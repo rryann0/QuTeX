@@ -8,20 +8,22 @@
 // Inline math came with his rule that a main feature has a button
 // (2026-12-05). In a narrow window the text and insert buttons move to a
 // second row (his pick of look B, 2026-12-06; useTight below). Figure came
-// with v0.3 step 3: it puts in an image (his pick is one Figure button, with
-// a menu of Image and Bloch sphere once Bloch spheres are built in step 4).
+// with v0.3 step 3, and its menu of Image… and Bloch sphere with step 4, as
+// did the chevron beside Circuit: From Qiskit code… and From OpenQASM…
+// (InsertMenus.tsx).
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
-import { Atom, Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, House, Image, Italic, List, PanelLeft, PanelRight, Play, Radical, Sigma } from 'lucide-react';
+import { Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, House, Italic, List, PanelLeft, PanelRight, Play, Radical, Sigma } from 'lucide-react';
 import { currentStyle, inText, insertBlock, insertInlineMath, isItalic, setStyle, toggleItalic } from '../editor/commands.ts';
 import type { InsertKind, Style } from '../editor/commands.ts';
 import { currentTopPos } from '../editor/plugins.ts';
 import { kindLabel } from '../editor/schema.ts';
 import { KetButton } from './KetMenu.tsx';
-import { CiteButton, InsertButtons } from '../looks/v03/index.tsx';
+import { CiteButton } from '../looks/v03/index.tsx';
+import { CircuitButtons, FigureMenu } from './InsertMenus.tsx';
 
 // Buttons that act on the document keep the cursor where it is. Every
 // button says tabIndex={0}: WebKit's Tab skips a button without one unless
@@ -257,9 +259,8 @@ export function TitleBar(props: {
         <InsertButton editor={editor} kind="equation" icon={<Sigma size={15} aria-hidden />} label="Equation" keys="⇧⌘E" />
         <InsertButton editor={editor} kind="list" icon={<List size={15} aria-hidden />} label="List" />
         <InsertButton editor={editor} kind="raw" icon={<Braces size={15} aria-hidden />} label="Raw LaTeX" keys="⇧⌘L" />
-        <InsertButton editor={editor} kind="circuit" icon={<Atom size={15} aria-hidden />} label="Circuit" />
-        <InsertButton editor={editor} kind="image" icon={<Image size={15} aria-hidden />} label="Figure" title="Insert a figure from an image or PDF" />
-        <InsertButtons />
+        <CircuitButtons editor={editor} />
+        <FigureMenu editor={editor} />
         <KetButton editor={editor} />
       </div>
     </>

@@ -85,7 +85,7 @@ export function numbering(blocks: Block[]): Numbers {
       });
       if (b.label) labels.set(b.label, current);
       equation.set(b.id, nums);
-    } else if (b.kind === 'circuit' || b.kind === 'histogram' || b.kind === 'image') {
+    } else if (b.kind === 'circuit' || b.kind === 'histogram' || b.kind === 'image' || b.kind === 'bloch') {
       // Numbered only with a caption, as LaTeX numbers a figure at its
       // \caption (his pick of 2026-12-06); a label without one takes the
       // number from before the figure, as in LaTeX, and so does any label

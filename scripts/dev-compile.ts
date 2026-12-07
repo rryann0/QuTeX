@@ -11,6 +11,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { importImage, readImage } from './dev-images.ts';
+import * as python from './dev-python.ts';
 
 const TEX_DIRS = ['/Library/TeX/texbin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/texbin'];
 const TIME_LIMIT_MS = 120_000;
@@ -153,6 +154,18 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (url.pathname === '/image-save' && req.method === 'POST' && req.headers['content-type'] === 'application/octet-stream') {
       const h = (name: string) => decodeURIComponent(String(req.headers[name] ?? ''));
       return json(res, importImage(h('x-doc'), { bytes: await bytes(req), kind: h('x-kind') }, h('x-stem'), h('x-ext'), h('x-numbered') === 'yes'));
+    }
+    // The user's Python (dev-python.ts): JSON in, JSON out.
+    if (url.pathname.startsWith('/python-') || url.pathname === '/bloch-draw' || url.pathname === '/qiskit-run' || url.pathname === '/free-figure') {
+      if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json') throw new Error('Send JSON.');
+      const r = JSON.parse(await body(req));
+      if (url.pathname === '/python-status') return json(res, await python.status(!!r.again));
+      if (url.pathname === '/python-pick') return json(res, await python.pick(r.path));
+      if (url.pathname === '/python-forget') return json(res, python.forget() ?? null);
+      if (url.pathname === '/python-off') return json(res, python.setOff(!!r.on) ?? null);
+      if (url.pathname === '/bloch-draw') return json(res, (await python.drawBloch(r.doc, r.figure, r.v)) ?? null);
+      if (url.pathname === '/qiskit-run') return json(res, await python.runQiskit(r.code));
+      if (url.pathname === '/free-figure') return json(res, python.freeFigure(r.doc, r.stem, r.taken));
     }
     if (url.pathname === '/pdf') {
       const path = url.searchParams.get('path') ?? '';

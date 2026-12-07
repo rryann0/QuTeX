@@ -1,0 +1,89 @@
+% Sample file for the Bloch sphere tests (docs/SPEC.md, "Bloch sphere"): a
+% sphere of a typed state and one taken from a qubit of a circuit, as the app
+% writes them; one with its caption above, at another width, as a person
+% might edit it; and one with a line added between its marker lines, which
+% stays raw LaTeX. The PDFs in figures/ were drawn by Qiskit's
+% plot_bloch_vector (src-tauri/python/bloch.py).
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{braket}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{quantikz2}
+\usepackage{adjustbox}
+
+\begin{document}
+
+\section{States}
+
+A state typed as a ket, on the sphere's equator (Figure~\ref{fig:bloch}).
+
+% begin bloch fig:bloch vector=0.707107,0.707107,0
+% state (|0> + e^(i pi/4)|1>)/sqrt(2)
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.45\linewidth]{figures/bloch.pdf}
+  \caption{The state $(\ket{0} + e^{i\pi/4}\ket{1})/\sqrt{2}$.}
+  \label{fig:bloch}
+\end{figure}
+% end bloch fig:bloch
+
+A Bell pair, and its first qubit after the Hadamard gate.
+
+% begin circuit fig:bell
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% qreg q[2];
+% creg c[2];
+% h q[0];
+% cx q[0],q[1];
+% measure q[0] -> c[0];
+% measure q[1] -> c[1];
+\begin{figure}[ht]
+  \centering
+  \begin{adjustbox}{max width=\linewidth}
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{H} & \ctrl{1} & \meter{} \\
+    \lstick{$\ket{0}$} &  & \targ{} & \meter{}
+  \end{quantikz}
+  \end{adjustbox}
+  \caption{A Bell pair, measured.}
+  \label{fig:bell}
+\end{figure}
+% end circuit fig:bell
+
+% begin bloch fig:bell-q0 from fig:bell qubit=0 after=1 vector=1,0,0
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.45\linewidth]{figures/bloch-bell.pdf}
+  \caption{Qubit $q_0$ of Figure~\ref{fig:bell} after its first gate.}
+  \label{fig:bell-q0}
+\end{figure}
+% end bloch fig:bell-q0
+
+The same sphere with its caption above, a third of the column wide, as a person might edit it.
+
+% begin bloch fig:above vector=0.707107,0.707107,0
+% state (|0> + e^(i pi/4)|1>)/sqrt(2)
+\begin{figure}[htbp]
+\centering
+\caption{The caption above the sphere.}
+\label{fig:above}
+\includegraphics[width=.33\columnwidth]{figures/bloch.pdf}
+\end{figure}
+% end bloch fig:above
+
+A line added between the marker lines keeps the whole figure as raw LaTeX.
+
+% begin bloch fig:kept vector=0,0,1
+% state |0>
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.45\linewidth]{figures/bloch.pdf}
+  \caption{Kept as written.}
+  \label{fig:kept}
+\end{figure}
+\clearpage
+% end bloch fig:kept
+
+\end{document}

@@ -16,13 +16,11 @@ export const V03: Look | null = import.meta.env.DEV && params ? ((['a', 'b'] as 
 export const scene = (): string => params?.get('scene') ?? '';
 export const hasScene = (name: string): boolean => scene().split(',').includes(name);
 
-export type LookKind = 'Bloch sphere' | 'References';
+export type LookKind = 'References';
 
 // Which new block a raw LaTeX block stands for in round 1.
 export function lookKind(latex: string): LookKind | null {
   if (!V03) return null;
   if (/\\begin\{thebibliography\}|\\bibliography\{/.test(latex)) return 'References';
-  if (!/^\s*\\begin\{figure\}/.test(latex)) return null;
-  if (/\\includegraphics(\[[^\]]*\])?\{figures\/bloch/.test(latex)) return 'Bloch sphere';
   return null;
 }

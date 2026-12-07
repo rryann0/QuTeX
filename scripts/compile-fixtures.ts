@@ -2,7 +2,7 @@
 // round-trip tests write: each sample file saved unchanged, and saved with
 // every block written fresh from its data (and, as the app does for a changed
 // circuit or histogram, \usepackage{adjustbox} or pgfplots added when one
-// needs it, graphicx for an image). Build files go to a temporary folder,
+// needs it, graphicx for an image or a Bloch sphere). Build files go to a temporary folder,
 // with a copy of the fixtures' figures/ for the image figures.
 //
 //   node scripts/compile-fixtures.ts
@@ -17,6 +17,7 @@ import { writeDocument } from '../src/latex/write.ts';
 import { CIRCUIT_PACKAGES } from '../src/latex/circuit.ts';
 import { HISTOGRAM_PACKAGES } from '../src/latex/histogram.ts';
 import { IMAGE_PACKAGES } from '../src/latex/image.ts';
+import { BLOCH_PACKAGES } from '../src/latex/bloch.ts';
 import { addPackages, provides } from '../src/latex/preamble.ts';
 
 // Files that are meant not to compile on their own, and why.
@@ -39,6 +40,7 @@ const allEdited = (doc: TexDocument): TexDocument => {
     ...(doc.blocks.some((b) => b.kind === 'circuit') ? CIRCUIT_PACKAGES : []),
     ...(doc.blocks.some((b) => b.kind === 'histogram') ? HISTOGRAM_PACKAGES : []),
     ...(doc.blocks.some((b) => b.kind === 'image') ? IMAGE_PACKAGES : []),
+    ...(doc.blocks.some((b) => b.kind === 'bloch') ? BLOCH_PACKAGES : []),
   ];
   return {
     ...doc,

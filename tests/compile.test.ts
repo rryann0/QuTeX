@@ -270,6 +270,29 @@ describe('when to compile', () => {
     expect(t.calls).toHaveLength(2);
   });
 
+  it('compiles the same text again, at once, when a file it includes is written (a Bloch sphere drawn)', async () => {
+    const t = setup();
+    t.attach();
+    await flush();
+    t.calls[0].finish({});
+    await flush();
+    t.compiler.edited();
+    await vi.advanceTimersByTimeAsync(COMPILE_DELAY);
+    expect(t.calls).toHaveLength(1);
+    t.compiler.filesChanged();
+    await flush();
+    expect(t.calls).toHaveLength(2);
+    expect(t.calls[1].request.text).toBe('One.\n');
+    expect(compileState(t.status()).text).toBe('Compiling…');
+    // One written while it runs compiles again after it.
+    t.compiler.filesChanged();
+    await flush();
+    expect(t.calls).toHaveLength(2);
+    t.calls[1].finish({});
+    await flush();
+    expect(t.calls).toHaveLength(3);
+  });
+
   it('runs one compile at a time; one asked for meanwhile starts when it ends', async () => {
     const t = setup();
     // React's development double effect attaches twice at once.

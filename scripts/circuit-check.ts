@@ -434,7 +434,7 @@ try {
   {
     check('the template starts without TikZ', !paper.includes('tikz'));
     await cursorAfter(page, 'Introduction');
-    await page.getByRole('toolbar', { name: 'Insert' }).getByRole('button', { name: 'Circuit' }).click();
+    await page.getByRole('toolbar', { name: 'Insert' }).getByRole('button', { name: 'Circuit', exact: true }).click();
     await page.waitForTimeout(200);
     const fig = await figure(page, 'fig:circuit-1');
     check('the toolbar’s Circuit adds a circuit block, labeled fig:circuit-1', (await fig.count()) === 1);
@@ -473,7 +473,7 @@ try {
     check('⇧⌘Z puts it back', (await page.locator('.b-circuit').count()) === 1);
 
     await layout(page, 'panes');
-    await page.locator('.insert').getByRole('button', { name: 'Circuit' }).click();
+    await page.locator('.insert').getByRole('button', { name: 'Circuit', exact: true }).click();
     await page.waitForTimeout(200);
     const sorted = async () => JSON.stringify((await labels(page)).sort());
     check('the insert list’s Circuit adds one too, labeled fig:circuit-2', (await sorted()) === '["fig:circuit-1","fig:circuit-2"]', await sorted());

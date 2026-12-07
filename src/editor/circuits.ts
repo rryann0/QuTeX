@@ -7,6 +7,7 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
+import type { Editor } from '@tiptap/core';
 import { newId } from '../latex/model.ts';
 import type { Inline } from '../latex/model.ts';
 import { NEW_CIRCUIT_QASM } from '../latex/circuit.ts';
@@ -30,7 +31,7 @@ export function takenLabels(state: EditorState): Set<string> {
 
 // Where new blocks go: in place of the empty paragraph holding the cursor, or
 // after the block holding it.
-function insertionRange(state: EditorState): [number, number] {
+export function insertionRange(state: EditorState): [number, number] {
   const sel = state.selection;
   if (sel.$from.depth === 0) {
     const at = sel instanceof NodeSelection ? sel.to : sel.from;
@@ -88,24 +89,58 @@ export function pasteQasm(view: EditorView, text: string, note: ((text: string, 
     note?.(`Couldn’t read the pasted OpenQASM. ${pasted.error}`, true);
     return true;
   }
+  const left = leftOutNote(pasted.tooBig);
+  if (left) note?.(left);
+  insertCircuits(view, pasted.circuits, null);
+  return true;
+}
+
+// Places followed through the document's changes while something takes a
+// moment (Qiskit code run after ⌘V): each range's start keeps left of what
+// is typed there, its end right.
+export interface Followed {
+  ranges(): [number, number][];
+  stop(): void;
+}
+export function follow(editor: Editor, ranges: [number, number][]): Followed {
+  let now = ranges.map((r) => [...r] as [number, number]);
+  const heard = ({ transaction }: { transaction: Transaction }) => {
+    if (transaction.docChanged) now = now.map(([a, b]) => [transaction.mapping.map(a, -1), transaction.mapping.map(b, 1)]);
+  };
+  editor.on('transaction', heard);
+  return { ranges: () => now, stop: () => void editor.off('transaction', heard) };
+}
+
+// Where blocks go once the wait is over, for a range insertionRange gave:
+// the empty paragraph still there, else just after the block now holding
+// the place (what was typed there meanwhile stays).
+export function placeAfterWait(state: EditorState, [from, to]: [number, number]): [number, number] {
+  const node = from < to ? state.doc.nodeAt(from) : null;
+  if (node?.type.name === 'paragraph' && node.content.size === 0 && from + node.nodeSize === to) return [from, to];
+  const $to = state.doc.resolve(Math.min(to, state.doc.content.size));
+  const at = $to.depth === 0 ? $to.pos : $to.after(1);
+  return [at, at];
+}
+
+// Circuit blocks for `circuits`, each labeled from its name, in place of
+// `range` (from a paste that took a moment: Qiskit code run), or at the
+// cursor when null.
+export function insertCircuits(view: EditorView, circuits: { name: string | null; qasm: string }[], range: [number, number] | null) {
   const { state } = view;
   const taken = takenLabels(state);
-  const nodes = pasted.circuits.map((c) => {
+  const nodes = circuits.map((c) => {
     const label = labelFor(c.name, taken);
     taken.add(label);
     return circuitNode(state, c.qasm, label);
   });
-  const left = leftOutNote(pasted.tooBig);
-  if (left) note?.(left);
-  if (!nodes.length) return true;
-  const [from, to] = insertionRange(state);
+  if (!nodes.length) return;
+  const [from, to] = range ?? insertionRange(state);
   const tr = state.tr.replaceWith(from, to, Fragment.from(nodes));
   // The cursor ends where a paste leaves it, after what was pasted: in the
   // last figure's caption, as in a new circuit.
   const end = from + nodes.reduce((size, n) => size + n.nodeSize, 0) - 1;
   tr.setSelection(TextSelection.create(tr.doc, end));
   view.dispatch(tr.scrollIntoView());
-  return true;
 }
 
 // Enter in a caption: a caption is one line, so the cursor goes to the line

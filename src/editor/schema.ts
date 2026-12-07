@@ -10,10 +10,10 @@ import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
 import { NEW_CIRCUIT_QASM } from '../latex/circuit.ts';
 import { lookKind } from '../looks/v03/flag.ts';
 
-export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram', 'image'] as const;
+export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram', 'image', 'bloch'] as const;
 
 // The blocks that are figures with a caption typed under their picture.
-export const FIGURES = new Set(['circuit', 'histogram', 'image']);
+export const FIGURES = new Set(['circuit', 'histogram', 'image', 'bloch']);
 
 // What the left margin says next to the selected block.
 export function kindLabel(type: string, attrs: Record<string, unknown>): string {
@@ -25,6 +25,8 @@ export function kindLabel(type: string, attrs: Record<string, unknown>): string 
       if (attrs.circuit) return 'Circuit, edited by hand';
       if (attrs.histogram) return 'Histogram, edited by hand';
       return lookKind(attrs.latex as string) ?? 'Raw LaTeX';
+    case 'bloch':
+      return 'Bloch sphere';
     default:
       return type[0].toUpperCase() + type.slice(1);
   }
@@ -313,6 +315,38 @@ const Image = Node.create({
   ],
 });
 
+// A Bloch sphere figure (docs/SPEC.md, "Bloch sphere"): an image figure's
+// attributes, with where its state comes from (`state`: { typed } or { from,
+// qubit, after }) and the vector its picture shows. `marker` names its marker
+// lines in the file.
+const Bloch = Node.create({
+  name: 'bloch',
+  group: 'block',
+  content: 'inline*',
+  isolating: true,
+  defining: true,
+  selectable: true,
+  addAttributes: () => ({
+    marker: json('marker', 'bloch'),
+    state: json('state', { typed: '|0>' }),
+    vector: json('vector', [0, 0, 1]),
+    path: json('path', ''),
+    width: json('width', 0.45),
+    unit: json('unit', 'linewidth'),
+    centered: json('centered', true),
+    captionAbove: json('captionAbove', false),
+    label: json('label', null),
+    placement: json('placement', 'ht'),
+    wide: json('wide', false),
+  }),
+  parseHTML: () => [{ tag: 'figure[data-type="bloch"]', contentElement: 'figcaption' }],
+  renderHTML: ({ HTMLAttributes }) => [
+    'figure',
+    mergeAttributes({ class: 'block b-bloch', 'data-type': 'bloch', 'data-kind': 'Bloch sphere' }, HTMLAttributes),
+    ['figcaption', 0],
+  ],
+});
+
 // Inline math, $…$ or \(…\).
 const MathInline = Node.create({
   name: 'math',
@@ -387,6 +421,7 @@ export const schemaExtensions = [
   Circuit,
   Histogram,
   Image,
+  Bloch,
   MathInline,
   Ref,
   RunIn, // first, so a run-in title made of several styles is one bold span

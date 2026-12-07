@@ -4,7 +4,8 @@
 // or later while the pointer rests on it. A problem (a save that failed, a
 // file moved, a paste that didn't read) is red and stays until it is fixed or
 // closed. Each can be closed with its ×. Notes are read out politely by a
-// screen reader; a problem is read out at once.
+// screen reader; a problem is read out at once. A question (Qiskit code
+// pasted) has buttons, and stays until one is picked or it is closed.
 
 import { useEffect, useState } from 'react';
 import type { Ref } from 'react';
@@ -16,6 +17,9 @@ export interface Notice {
   text: string;
   problem: boolean;
   detail?: string; // the whole message, shown when the pointer rests on it
+  // A question (Qiskit code pasted: Run, or Paste as text): its buttons, and
+  // it stays until one is picked or it is closed.
+  actions?: { label: string; run: () => void }[];
 }
 
 export const NOTE_MS = 6000;
@@ -23,10 +27,10 @@ export const NOTE_MS = 6000;
 function NoticeView({ notice, onClose }: { notice: Notice; onClose: (key: string) => void }) {
   const [held, setHeld] = useState(false);
   useEffect(() => {
-    if (notice.problem || held) return;
+    if (notice.problem || notice.actions || held) return;
     const t = setTimeout(() => onClose(notice.key), NOTE_MS);
     return () => clearTimeout(t);
-  }, [notice.id, notice.key, notice.problem, held, onClose]);
+  }, [notice.id, notice.key, notice.problem, notice.actions, held, onClose]);
   const Icon = notice.problem ? CircleAlert : Info;
   return (
     <div
@@ -38,6 +42,11 @@ function NoticeView({ notice, onClose }: { notice: Notice; onClose: (key: string
     >
       <Icon size={16} className="notice-icon" aria-hidden />
       <span className="notice-text">{notice.text}</span>
+      {notice.actions?.map((a, i) => (
+        <button key={a.label} type="button" tabIndex={0} className={i === 0 ? 'text-btn primary notice-act' : 'text-btn bordered notice-act'} onMouseDown={(e) => e.preventDefault()} onClick={a.run}>
+          {a.label}
+        </button>
+      ))}
       <button type="button" tabIndex={0} className="notice-close" aria-label="Close notice" onMouseDown={(e) => e.preventDefault()} onClick={() => onClose(notice.key)}>
         <X size={14} aria-hidden />
       </button>

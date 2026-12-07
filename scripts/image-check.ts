@@ -183,7 +183,11 @@ async function cursorAfter(page: Page, text: string) {
   await page.waitForTimeout(100);
   return ok;
 }
-const pickFigure = (page: Page) => page.locator('.titlebar, .toolrow').getByRole('button', { name: 'Figure', exact: true }).click();
+// Figure ▾ Image… (the menu came with v0.3 step 4).
+async function pickFigure(page: Page) {
+  await page.locator('.titlebar, .toolrow').getByRole('button', { name: 'Figure', exact: true }).click();
+  await page.getByRole('menu', { name: 'Insert a figure' }).getByRole('menuitem', { name: 'Image…' }).click();
+}
 const toolbar = (page: Page) => page.getByRole('toolbar', { name: 'Image block' });
 async function select(page: Page, nth: number) {
   await figure(page, nth).locator('.fig-picture').click();
@@ -251,7 +255,7 @@ try {
   check('the toolbar has a Figure button', (await page.locator('.titlebar').getByRole('button', { name: 'Figure', exact: true }).count()) === 1);
   check(
     'its tooltip says what it does',
-    (await page.locator('.titlebar').getByRole('button', { name: 'Figure', exact: true }).getAttribute('title')) === 'Insert a figure from an image or PDF',
+    (await page.locator('.titlebar').getByRole('button', { name: 'Figure', exact: true }).getAttribute('title')) === 'Insert a figure: an image, or a Bloch sphere',
   );
   await cursorAfter(page, 'First paragraph.');
   await queue(page, join(from, 'Plot One.png'));

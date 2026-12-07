@@ -6,9 +6,10 @@
 // The body is read line by line. At each line that isn't blank, these are
 // tried in order:
 //   1. "% begin <kind> <id>" through "% end <kind> <id>": a circuit block
-//      for kind "circuit" or a histogram block for kind "histogram" when it
-//      reads as one (circuit.ts, histogram.ts), else one raw block. Other
-//      comment lines: a raw block.
+//      for kind "circuit", a histogram block for kind "histogram" or a Bloch
+//      sphere block for kind "bloch" when it reads as one (circuit.ts,
+//      histogram.ts, bloch.ts), else one raw block. Other comment lines: a
+//      raw block.
 //   2. \begin{name} through its matching \end{name}: an equation, abstract,
 //      list or image figure block when its contents fit (image.ts), else a
 //      raw block.
@@ -27,6 +28,7 @@ import { parseInline } from './inline.ts';
 import { readCircuit } from './circuit.ts';
 import { readHistogram } from './histogram.ts';
 import { readImage } from './image.ts';
+import { readBloch } from './bloch.ts';
 import {
   findEnvEnd,
   findToken,
@@ -267,7 +269,8 @@ class BodyReader {
       for (let j = i + 1; j < this.lines.length; j++) {
         if (!end.test(this.text(j))) continue;
         const text = this.s.slice(this.lines[i].start, this.lines[j].contentEnd);
-        const data = marker[1] === 'circuit' ? readCircuit(text, marker[2]) : marker[1] === 'histogram' ? readHistogram(text, marker[2]) : null;
+        const read = { circuit: readCircuit, histogram: readHistogram, bloch: readBloch }[marker[1]];
+        const data = read ? read(text, marker[2]) : null;
         return data ? { last: j, data } : this.raw(i, j);
       }
     }

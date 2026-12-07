@@ -43,6 +43,8 @@
   --k-hist-soft: #e8f5ec;
   --k-img: #475569; /* his pick of 2026-12-06 */
   --k-img-soft: #eef2f6;
+  --k-bloch: #a21caf; /* his pick of 2026-12-06 */
+  --k-bloch-soft: #fbeefc;
 }
 
 * {
@@ -944,6 +946,74 @@ button.compile-state:hover {
 .titlebar.tight .tb-group .text-btn {
   padding: 0 7px;
 }
+/* With icons only, the menus' chevrons sit close and small (v0.3 step 4), so
+   Circuit's chevron and Figure's cost about 20px, not 37 (the kets' button's
+   chevron matches them), and the toolbar takes its steps at the widths it
+   did before them. */
+@media (max-width: 1360px) {
+  .titlebar .tb-group {
+    padding: 0 6px;
+  }
+  .titlebar .menu-box > .text-btn[aria-haspopup] {
+    padding-right: 3px;
+  }
+  .titlebar .menu-box .menu-more {
+    width: 10px;
+    height: 10px;
+    margin-left: -5px;
+  }
+  .titlebar .menu-box.split .split-main {
+    padding-right: 3px;
+  }
+  .titlebar .menu-box.split .split-more {
+    width: 12px;
+    padding: 0;
+  }
+  .titlebar .menu-box.split .split-more svg {
+    width: 10px;
+    height: 10px;
+    flex: none;
+  }
+  .titlebar .tb-group .text-btn.ket {
+    padding-right: 3px;
+  }
+  .titlebar .ket-more {
+    width: 10px;
+    height: 10px;
+    margin-left: -1px;
+  }
+}
+.titlebar.tight .tb-group {
+  padding: 0 6px;
+}
+.titlebar.tight .menu-box > .text-btn[aria-haspopup] {
+  padding-right: 3px;
+}
+.titlebar.tight .menu-box .menu-more {
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+}
+.titlebar.tight .menu-box.split .split-main {
+  padding-right: 3px;
+}
+.titlebar.tight .menu-box.split .split-more {
+  width: 12px;
+  padding: 0;
+}
+.titlebar.tight .menu-box.split .split-more svg {
+  width: 10px;
+  height: 10px;
+  flex: none;
+}
+.titlebar.tight .tb-group .text-btn.ket {
+  padding-right: 3px;
+}
+.titlebar.tight .ket-more {
+  width: 10px;
+  height: 10px;
+  margin-left: -1px;
+}
 /* Less room still: the buttons on the right show their icons only (their
    words stay for VoiceOver, and in their tooltips), and the file name is cut
    short. */
@@ -1421,7 +1491,8 @@ kbd {
 /* ---- Circuit block (v0.2 step 2; the approved mockups' .b-fig) ------------- */
 .b-circuit-view .fig-picture,
 .b-histogram-view .fig-picture,
-.b-image-view .fig-picture {
+.b-image-view .fig-picture,
+.b-bloch-view .fig-picture {
   text-align: center;
   user-select: none;
   -webkit-user-select: none;
@@ -1468,7 +1539,8 @@ kbd {
 .ProseMirror.ProseMirror-hideselection::selection,
 .b-circuit.ProseMirror-selectednode ::selection,
 .b-histogram.ProseMirror-selectednode ::selection,
-.b-image.ProseMirror-selectednode ::selection {
+.b-image.ProseMirror-selectednode ::selection,
+.b-bloch.ProseMirror-selectednode ::selection {
   background: transparent;
 }
 /* Page: the toolbar and settings panel on the selected circuit. */
@@ -1641,6 +1713,8 @@ kbd {
 .notice-text {
   flex: 1;
   min-width: 0;
+  /* A long path breaks where it must rather than running out of the card. */
+  overflow-wrap: anywhere;
 }
 .notice-close {
   flex: none;
@@ -2152,7 +2226,9 @@ kbd {
   border-left-color: var(--brand-line);
 }
 .titlebar .docname-more,
-.titlebar .ket-more {
+.titlebar .ket-more,
+.titlebar .menu-box .menu-more,
+.titlebar .menu-box.split .split-more {
   color: var(--on-brand-soft);
 }
 .titlebar .tag {
@@ -2242,12 +2318,18 @@ kbd {
 .pane-title[data-kind='Image'] {
   color: var(--k-img);
 }
+.insert button[data-kind='bloch'] > span,
+.pop-item[data-kind='bloch'] .pop-icon,
+.pane-title[data-kind='Bloch sphere'] {
+  color: var(--k-bloch);
+}
 /* The outline: a dot of its kind's colour before each equation and figure
    (the row's words already say which it is). */
 .outline button[data-kind='equation']::before,
 .outline button[data-kind='circuit']::before,
 .outline button[data-kind='histogram']::before,
-.outline button[data-kind='image']::before {
+.outline button[data-kind='image']::before,
+.outline button[data-kind='bloch']::before {
   content: '';
   flex: none;
   align-self: center;
@@ -2268,6 +2350,9 @@ kbd {
 }
 .outline button[data-kind='image']::before {
   background: var(--k-img);
+}
+.outline button[data-kind='bloch']::before {
+  background: var(--k-bloch);
 }
 /* The selected block: its name in a tinted tag beside it, and for the kinds
    with a colour, its outline in that colour too (red stays red when the
@@ -2317,6 +2402,13 @@ kbd {
 .ProseMirror > .block.selected[data-kind='Image']::after {
   color: var(--k-img);
   background: var(--k-img-soft);
+}
+.ProseMirror > .block.selected[data-kind='Bloch sphere']:not(.has-error) {
+  outline-color: var(--k-bloch);
+}
+.ProseMirror > .block.selected[data-kind='Bloch sphere']::after {
+  color: var(--k-bloch);
+  background: var(--k-bloch-soft);
 }
 /* Raw LaTeX's box on the page is warm, so code stands apart from the paper. */
 .b-raw .codebox {
@@ -2381,13 +2473,26 @@ kbd {
 .toolrow .tb-group:first-child {
   border-left: 0;
 }
-/* The second row near the window's narrowest: its buttons sit closer so
-   they keep their words down to 720 (with Figure the row needs about 746px
-   at the usual spacing). */
+/* The second row near the window's narrowest: its buttons and groups sit
+   closer, and the menus' chevrons too, so they keep their words down to 720
+   (with Figure ▾ and Circuit's chevron the row needs about 774px at the
+   usual spacing). */
 @container (max-width: 760px) {
   .toolrow .text-btn {
+    padding: 0 5px;
+    gap: 4px;
+  }
+  .toolrow .tb-group {
     padding: 0 6px;
-    gap: 5px;
+  }
+  .toolrow .menu-box .menu-more {
+    margin-left: -3px;
+  }
+  .toolrow .menu-box.split .split-main {
+    padding-right: 3px;
+  }
+  .toolrow .menu-box.split .split-more {
+    width: 14px;
   }
 }
 @container (max-width: 660px) {
@@ -2647,4 +2752,228 @@ kbd {
   border-radius: 2px;
   background: var(--accent);
   pointer-events: none;
+}
+
+/* ---- Bloch sphere (v0.3 step 4; round 1's look A) ----------------------------
+   The State panel under the block's toolbar (and in Three panes' Selected
+   block): where the state comes from, typed or from a circuit, the state as
+   math, its vector, and the Python that draws it. */
+.circuit-settings.bloch-panel {
+  width: 560px;
+}
+.seg-tabs {
+  align-self: flex-start;
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 7px;
+  background: var(--chrome);
+}
+.seg-tabs button {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font: 13px var(--ui);
+  color: var(--text);
+}
+.seg-tabs button[aria-checked='true'] {
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--line-strong);
+  font-weight: 600;
+}
+.bloch-state {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font: 13px/1.45 var(--ui);
+}
+.field input.mono,
+.field textarea.mono {
+  font: 12.5px var(--mono);
+}
+.bloch-shown {
+  font-size: 15px;
+}
+.bloch-readout,
+.bloch-why,
+.bloch-python {
+  margin: 0;
+}
+.bloch-readout b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.bloch-why,
+.bloch-python {
+  color: var(--muted);
+}
+.bloch-python {
+  font-size: 12px;
+}
+.bloch-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bloch-presets .text-btn {
+  height: 30px;
+  padding: 0 10px;
+}
+.bloch-presets .text-btn[aria-pressed='true'] {
+  border-color: var(--k-bloch);
+  background: var(--k-bloch-soft);
+}
+.bloch-range {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.bloch-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.bloch-steps button {
+  padding: 1px 5px;
+  font: 11.5px var(--ui);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  background: var(--bg);
+}
+.bloch-steps button:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.bloch-steps button.on {
+  color: var(--k-bloch);
+  border-color: var(--k-bloch);
+  background: var(--k-bloch-soft);
+  font-weight: 600;
+}
+/* No Python with Qiskit: in the sphere's place. */
+.bloch-nopython {
+  max-width: 430px;
+  margin: 8px auto 14px;
+  padding: 16px 18px;
+  text-align: left;
+  font: 13px/1.5 var(--ui);
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  background: var(--chrome);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.bloch-nopython p {
+  margin: 0 0 10px;
+}
+.bloch-nopython p:last-child {
+  margin-bottom: 0;
+}
+.bloch-np-h {
+  font-weight: 600;
+}
+.bloch-nopython .insp-actions {
+  margin-bottom: 10px;
+}
+.fig-note-btn {
+  margin-left: 10px;
+  vertical-align: middle;
+}
+
+/* ---- The toolbar's menus (v0.3 step 4) ---------------------------------------
+   Figure ▾: Image… and Bloch sphere. The chevron beside Circuit: From Qiskit
+   code… and From OpenQASM…, each a card to paste the code into. */
+.menu-box {
+  position: relative;
+  display: inline-flex;
+}
+.menu-box .menu-more {
+  margin-left: -2px;
+  color: var(--muted);
+}
+.menu-box.split .split-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  padding-right: 6px;
+}
+.menu-box.split .split-more {
+  width: 20px;
+  padding: 0;
+  justify-content: center;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  color: var(--muted);
+}
+.insert-menu {
+  top: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+}
+.insert-menu .pop-item {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  white-space: nowrap;
+}
+.insert-menu .pop-item:hover,
+.insert-menu .pop-item:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+.code-card {
+  top: calc(100% + 6px);
+  left: 0;
+  width: 460px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.code-card-h {
+  font-weight: 600;
+}
+.code-card textarea {
+  width: 100%;
+  min-height: 150px;
+  padding: 6px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  resize: vertical;
+  color: var(--text);
+  background: var(--bg);
+}
+.code-card-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.code-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.code-card-actions .text-btn.bordered {
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+}
+/* A notice that asks (Qiskit code pasted): its buttons after the text. */
+.notice .notice-act {
+  flex: none;
+  height: 24px;
+  margin-top: -3px;
+  padding: 0 9px;
+}
+.notice .notice-act.bordered {
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+}
+.settings-group .python-line {
+  display: block;
+  margin: 0 0 8px;
 }

@@ -30,10 +30,13 @@ import { createServer } from 'vite';
 import { webkit } from 'playwright';
 import type { Page } from 'playwright';
 import type { DevHooks } from '../src/App.tsx';
+import { blockLatex } from '../src/latex/write.ts';
+import { roundVector } from '../src/latex/bloch.ts';
+import { blochFrom } from '../src/sim/bloch.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation', 'narrow', 'v03', 'histogram' or 'image': one set of pictures alone
+const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation', 'narrow', 'v03', 'histogram', 'image' or 'bloch': one set of pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -587,7 +590,7 @@ const circuits: CompileShot[] = [
     run: async (page) => {
       await showFile(page, 'paper.tex', fixture('template-paper.tex'));
       await cursorAt(page, 'Introduction');
-      await page.getByRole('toolbar', { name: 'Insert' }).getByRole('button', { name: 'Circuit' }).click();
+      await page.getByRole('toolbar', { name: 'Insert' }).getByRole('button', { name: 'Circuit', exact: true }).click();
       await figuresDrawn(page);
       await bringUp(page, '.b-circuit');
       await page.waitForTimeout(200);
@@ -722,7 +725,7 @@ const editor: CompileShot[] = [
     run: async (page) => {
       await showFile(page, 'paper.tex', fixture('template-paper.tex'));
       await cursorAt(page, 'Introduction');
-      await page.getByRole('toolbar', { name: 'Insert' }).getByRole('button', { name: 'Circuit' }).click();
+      await page.getByRole('toolbar', { name: 'Insert' }).getByRole('button', { name: 'Circuit', exact: true }).click();
       await ceDock(page).waitFor();
       await page.waitForTimeout(300);
       for (const k of ['h', 'c', 'm']) await page.keyboard.press(k);
@@ -1649,6 +1652,7 @@ async function figureIn(page: Page, name: string) {
   await cursorAt(page, 'queries.');
   await inPage(page, (q, p: string) => void q.fake.answers.push(p), join(from, 'Grover Success.png'));
   await page.locator('.titlebar').getByRole('button', { name: 'Figure', exact: true }).click();
+  await page.getByRole('menu', { name: 'Insert a figure' }).getByRole('menuitem', { name: 'Image…' }).click();
   await imagesDrawn(page);
   await page.keyboard.type('The chance of finding the marked item after k iterations.');
   await page.waitForTimeout(300);
@@ -1806,9 +1810,270 @@ const image: CompileShot[] = [
   },
 ];
 
+// v0.3 step 4: Bloch spheres (docs/SPEC.md, "Bloch sphere") and circuits from
+// Qiskit code. The documents are opened under real folders, so the dev
+// server's Python with Qiskit draws each sphere into a real PDF beside them.
+const blochDrawn = (page: Page, n = 1) =>
+  page.waitForFunction((count) => document.querySelectorAll('.b-bloch canvas[data-rendered="yes"]').length >= count, n, { timeout: 90000 });
+const PARTIAL_QASM = 'OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[2];\ncreg c[2];\nh q[0];\nry(pi/3) q[1];\ncry(pi/2) q[0],q[1];\ns q[1];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];';
+function blochDoc(qasm = PARTIAL_QASM): string {
+  const got = blochFrom(PARTIAL_QASM, 1, 3);
+  const v = 'vector' in got ? roundVector(got.vector) : [0, 0, 1];
+  const circuit = blockLatex(
+    { id: 'c', before: 'paragraph', kind: 'circuit', marker: 'fig:partial', qasm, caption: [{ type: 'text', text: 'A controlled rotation leaves the two qubits partly entangled.', marks: [] }], label: 'fig:partial', placement: 'ht', wide: false } as never,
+    '\n',
+  );
+  const typed = '% begin bloch fig:bloch vector=0.707107,0.707107,0\n% state (|0> + e^(i pi/4)|1>)/sqrt(2)\n\\begin{figure}[ht]\n  \\centering\n  \\includegraphics[width=0.45\\linewidth]{figures/bloch.pdf}\n  \\caption{The state $(\\ket{0} + e^{i\\pi/4}\\ket{1})/\\sqrt{2}$, on the equator.}\n  \\label{fig:bloch}\n\\end{figure}\n% end bloch fig:bloch';
+  const from = `% begin bloch fig:q1 from fig:partial qubit=1 after=3 vector=${v.join(',')}\n\\begin{figure}[ht]\n  \\centering\n  \\includegraphics[width=0.45\\linewidth]{figures/bloch-q1.pdf}\n  \\caption{Qubit $q_1$ of Figure~\\ref{fig:partial} after the controlled rotation: inside the sphere.}\n  \\label{fig:q1}\n\\end{figure}\n% end bloch fig:q1`;
+  return SMALL.replace('\\section{One iteration}', `${typed}\n\n${circuit}\n\n${from}\n\n\\section{One iteration}`).replace('\\usepackage{braket}', '\\usepackage{braket}\n\\usepackage{graphicx}\n\\usepackage{adjustbox}');
+}
+async function openBloch(page: Page, name: string, text = blochDoc()) {
+  const { dir } = imageFolder(name);
+  await openReal(page, join(dir, 'grover.tex'), text);
+  await blochDrawn(page, 2);
+  // The spheres drawn, the document compiles again with them.
+  await page.waitForTimeout(500);
+  await compiledNow(page);
+  return dir;
+}
+async function selectSphere(page: Page, nth = 0) {
+  await bringUp(page, '.b-bloch', nth);
+  await page.locator('.b-bloch .fig-picture').nth(nth).click();
+  await page.waitForTimeout(200);
+}
+async function openState(page: Page, nth = 0) {
+  await selectSphere(page, nth);
+  await page.getByRole('toolbar', { name: 'Bloch sphere block' }).getByRole('button', { name: 'State' }).click();
+  await page.waitForTimeout(300);
+  await bringUp(page, '.b-bloch', nth);
+}
+const QISKIT_CODE = 'from qiskit import QuantumCircuit\n\nqc = QuantumCircuit(2, 2)\nqc.h(0)\nqc.cx(0, 1)\nqc.measure([0, 1], [0, 1])\n\nghz = QuantumCircuit(3)\nghz.h(0)\nghz.cx(0, 1)\nghz.cx(1, 2)\n';
+async function qiskitCard(page: Page, which = 'From Qiskit code…') {
+  await page.locator('.titlebar').getByRole('button', { name: 'More ways to put in a circuit' }).click();
+  await page.getByRole('menuitem', { name: which }).click();
+  await page.waitForTimeout(200);
+}
+const setPythonOff = (page: Page, on: boolean) =>
+  page.evaluate((o) => fetch('/__qutex/python-off', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: o }) }), on);
+
+const bloch: CompileShot[] = [
+  {
+    png: 'figure-menu.png',
+    about: 'The toolbar’s Figure button now opens a menu (his pick of round 1): Image… as before, and Bloch sphere.',
+    run: async (page) => {
+      const { dir } = imageFolder('menu');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+      await cursorAt(page, 'queries.');
+      await page.locator('.titlebar').getByRole('button', { name: 'Figure', exact: true }).click();
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'new.png',
+    about:
+      'Figure ▾ Bloch sphere picked with the cursor after the first paragraph: a sphere of |0⟩, drawn by Qiskit’s plot_bloch_vector into figures/bloch.pdf beside the file, its State panel open with the state’s box ready to type in. The line at the foot says which Qiskit and Python drew it.',
+    run: async (page) => {
+      const { dir } = imageFolder('new');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+      await cursorAt(page, 'queries.');
+      await page.locator('.titlebar').getByRole('button', { name: 'Figure', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Bloch sphere' }).click();
+      await blochDrawn(page);
+      await bringUp(page, '.b-bloch');
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'typed.png',
+    about:
+      'A typed state, (|0> + e^(i pi/4)|1>)/sqrt(2), with its State panel open (look A): the state as math, θ = π/2 and φ = π/4, its Bloch vector, and the six common states as buttons. The sphere above is Qiskit’s, for the vector in the file’s marker line.',
+    run: async (page) => {
+      await openBloch(page, 'typed');
+      await openState(page, 0);
+    },
+  },
+  {
+    png: 'from-circuit.png',
+    about:
+      'A sphere taken from a circuit: q1 of Figure 2 after its third gate, the controlled rotation. The slider and the gates’ chips pick the gate; q1 is partly entangled with q0, so its vector is inside the sphere (length 0.71), and the panel says so.',
+    run: async (page) => {
+      await openBloch(page, 'from');
+      await openState(page, 1);
+    },
+  },
+  {
+    png: 'changed.png',
+    about:
+      'Its circuit changed after the sphere was drawn (here the H became an X): a note says so, the sphere fades, and Draw again takes the vector the circuit gives now (his pick: it isn’t drawn again by itself).',
+    run: async (page) => {
+      await openBloch(page, 'changed');
+      await page.evaluate(() => {
+        const ed = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor;
+        ed.state.doc.forEach((n, pos) => {
+          if (n.type.name === 'circuit' && n.attrs.marker === 'fig:partial') ed.view.dispatch(ed.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, qasm: String(n.attrs.qasm).replace('h q[0];', 'x q[0];') }));
+        });
+      });
+      await page.waitForTimeout(300);
+      await bringUp(page, '.b-bloch', 1);
+    },
+  },
+  {
+    png: 'bloch-settings.png',
+    about: 'A sphere’s Settings: Label and Placement, the width (45% of the text width for a new one), and its file in figures/.',
+    run: async (page) => {
+      await openBloch(page, 'settings');
+      await selectSphere(page, 0);
+      await page.getByRole('toolbar', { name: 'Bloch sphere block' }).getByRole('button', { name: 'Settings' }).click();
+      await page.waitForTimeout(300);
+      await bringUp(page, '.b-bloch', 0);
+    },
+  },
+  {
+    png: 'panes.png',
+    about: 'Three panes, the sphere taken from the circuit selected: where its state comes from, then Caption, Label, Placement, the width, the file and the LaTeX it writes, marker lines and all.',
+    run: async (page) => {
+      await openBloch(page, 'panes');
+      await toPanes(page);
+      await page.getByRole('tab', { name: 'Selected block' }).click();
+      await selectSphere(page, 1);
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'no-python.png',
+    about:
+      'No Python with Qiskit found (the dev server told to act as a Mac without one): the new sphere still goes in, its state in the file, and its place says what to do: Choose Python… or How to install Qiskit (Qiskit’s install guide in the browser).',
+    run: async (page) => {
+      const { dir } = imageFolder('nopython');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+      await setPythonOff(page, true);
+      try {
+        await page.evaluate(() => (window as unknown as Required<DevHooks>).qutex.refreshPython(true));
+        await cursorAt(page, 'queries.');
+        await page.locator('.titlebar').getByRole('button', { name: 'Figure', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Bloch sphere' }).click();
+        await page.waitForSelector('.bloch-nopython');
+        await bringUp(page, '.b-bloch');
+        await page.waitForTimeout(300);
+      } finally {
+        await setPythonOff(page, false);
+      }
+    },
+  },
+  {
+    png: 'circuit-menu.png',
+    about: 'The chevron beside Circuit (his pick): From Qiskit code… and From OpenQASM…. Circuit itself still puts in an empty circuit at once.',
+    run: async (page) => {
+      const { dir } = imageFolder('circuitmenu');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+      await cursorAt(page, 'queries.');
+      await page.locator('.titlebar').getByRole('button', { name: 'More ways to put in a circuit' }).click();
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'qiskit-card.png',
+    about: 'From Qiskit code…: a card to paste or type the code into, saying what happens and which Qiskit and Python run it. ⌘↩ or Run.',
+    run: async (page) => {
+      const { dir } = imageFolder('card');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+      await cursorAt(page, 'queries.');
+      await qiskitCard(page);
+      await page.locator('.code-card textarea').fill(QISKIT_CODE);
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'qiskit-error.png',
+    about: 'Code that stops: the card stays, with why and on which line (here qc.h(5) on a circuit of two qubits).',
+    run: async (page) => {
+      const { dir } = imageFolder('cardError');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+      await cursorAt(page, 'queries.');
+      await qiskitCard(page);
+      await page.locator('.code-card textarea').fill('from qiskit import QuantumCircuit\n\nqc = QuantumCircuit(2)\nqc.h(5)\n');
+      await page.getByRole('button', { name: 'Run' }).click();
+      await page.waitForSelector('.code-card .field-problem', { timeout: 60000 });
+    },
+  },
+  {
+    png: 'qiskit-circuits.png',
+    about: 'Run: each QuantumCircuit the code left in a variable became a circuit block after the paragraph, labelled from its name (fig:qc, fig:ghz; the second’s Settings open), its picture compiled by TeX as any circuit’s.',
+    run: async (page) => {
+      const { dir } = imageFolder('cardRun');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+      await cursorAt(page, 'queries.');
+      await qiskitCard(page);
+      await page.locator('.code-card textarea').fill(QISKIT_CODE);
+      await page.getByRole('button', { name: 'Run' }).click();
+      await page.waitForFunction(() => document.querySelectorAll('.b-circuit canvas[data-rendered="yes"]').length >= 3, null, { timeout: 90000 });
+      await page.getByRole('toolbar', { name: 'Circuit block' }).getByRole('button', { name: 'Settings' }).click();
+      await page.waitForTimeout(300);
+      await bringUp(page, '.b-circuit', 0);
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'paste-ask.png',
+    about: '⌘V of Qiskit code (anything that imports qiskit) asks first (his pick): Run puts in its circuits where it was pasted; Paste as text pastes the code as text.',
+    run: async (page) => {
+      const { dir } = imageFolder('paste');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+      await cursorAt(page, 'queries.');
+      await page.keyboard.press('Enter');
+      await page.evaluate((t) => {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', t);
+        const e = new Event('paste', { bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'clipboardData', { value: dt });
+        (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor.view.dom.dispatchEvent(e);
+      }, QISKIT_CODE);
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'settings-window.png',
+    width: 460,
+    height: 620,
+    url: '?window=settings',
+    about: 'The Settings window, now 620 tall, not 460: a new last group, the Python that draws Bloch spheres and runs Qiskit code, with Choose Python… and Look again (Use the one QuTeX finds, once one is picked here).',
+    run: async (page) => {
+      await page.waitForSelector('.settings-window input:checked');
+      await page.waitForFunction(() => document.querySelector('.python-line')?.textContent?.startsWith('Qiskit'), null, { timeout: 30000 });
+    },
+  },
+  {
+    png: 'test-file.png',
+    about:
+      'The Bloch sphere test file where it is (tests/fixtures/bloch.tex): its PDFs, drawn by Qiskit, are in step with their marker lines, so nothing is drawn again. Read as Bloch sphere blocks and written back byte for byte.',
+    run: async (page) => {
+      await openReal(page, fileURLToPath(new URL('../tests/fixtures/bloch.tex', import.meta.url)), fixture('bloch.tex'));
+      await blochDrawn(page, 2);
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'toolbar-1470.png',
+    about: 'The toolbar at 1470 wide with a saved file: Circuit with its chevron, Figure with its own; the insert buttons show their icons only here, as before this step.',
+    run: async (page) => {
+      const { dir } = imageFolder('toolbar');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+    },
+  },
+  {
+    png: 'narrow-720.png',
+    width: 720,
+    about: 'The window at its narrowest, 720: the second row holds the insert buttons with their words, the chevrons with them.',
+    run: async (page) => {
+      const { dir } = imageFolder('narrow');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'v03' ? v03 : only === 'histogram' ? histogram : only === 'image' ? image : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'v03' ? v03 : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();
@@ -1890,6 +2155,13 @@ const real = [
   { png: 'real-forward.png', about: 'The real app: Figure 4 replaced with a HEIC through Replace… (made into figures/photo.png by sips in the Rust back end); then that file rotated from outside while the app was behind. Brought forward, the window read it again and drew it turned.' },
   { png: 'real-drop-line.png', about: 'The real app: “Plot One.png” dragged from a Finder window and held over the page: the blue line under the first paragraph. Let go, the figure went there (before Figure 1). The first try put it at the cursor instead: Tauri’s drop position on macOS is in points, not pixels as it says, and was halved; fixed here.' },
   { png: 'real-numbers.png', about: 'The real app after his answers: an image pasted twice. The first, with a caption typed, is Figure 1; the second has no caption yet, so no number, as in LaTeX (the Outline says “Image, no caption”). The same image again used the file already there: “Used the existing figures/pasted-1.png”.' },
+  { png: 'real-no-python.png', about: 'The real app (Tauri, macOS; release build, scratch home, so it finds no Python) on a copy of the sample with two Bloch spheres: each sphere’s place says Python with Qiskit draws it, with Choose Python… and How to install Qiskit. Its figure file isn’t there yet, so LaTeX says so under the block.' },
+  { png: 'real-wrong-pick.png', about: 'The real app: Choose Python… with python3.10-config picked by mistake in the Open dialog. Refused in plain words. (Since then the path is shown from ~ when it is in the home folder, as the WebKit check sees.)' },
+  { png: 'real-drawn.png', about: 'The real app: python3.10 picked next. Both spheres drawn by Qiskit (plot_bloch_vector) in the user’s own Python, their files read back with the vectors in their Subject; the document compiled again at once: PDF up to date. The refusal from before stayed: it now goes when a pick works (checked in WebKit).' },
+  { png: 'real-qiskit-run.png', about: 'The real app: Circuit’s chevron, From Qiskit code…, a Bell pair typed in and Run. The circuit, written as OpenQASM 2 by Qiskit, went in where the cursor was (in the Title) as fig:bell, named from its variable, with no caption.' },
+  { png: 'real-paste-ask.png', about: 'The real app: Qiskit code put on the pasteboard and ⌘V pressed with the cursor at the end of the first paragraph: QuTeX asks first, Run or Paste as text.' },
+  { png: 'real-paste-run.png', about: 'The real app: Run picked. The code’s circuit (duo: H, then CZ) went in under the paragraph as fig:duo. The pasteboard held the same text afterwards.' },
+  { png: 'real-python-settings.png', about: 'The real Settings window (620 high now): the Python group says which Qiskit and Python are used, picked here, with Choose Python… and Use the one QuTeX finds. The path is in full since the scratch home holds no Python.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

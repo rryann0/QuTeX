@@ -8,6 +8,7 @@ import type { Pictures } from '../../circuit/picture.ts';
 import type { RunOptions } from '../histograms.ts';
 import type { DropAt } from '../images.ts';
 import type { ImageSource } from '../../file/images.ts';
+import type { Vec3 } from '../../latex/model.ts';
 
 export interface CircuitActions {
   copy(text: string): Promise<void>; // onto the pasteboard
@@ -27,9 +28,19 @@ export interface ImageActions {
   seen: number; // grows when the files may have changed: the window came forward
 }
 
+// What a Bloch sphere needs (docs/SPEC.md, "Bloch sphere").
+export interface BlochActions {
+  // Draws the vector with Qiskit into `path` beside the document; throws
+  // NO_PYTHON (src/file/python.ts) when there is no Python with Qiskit.
+  draw(path: string, v: Vec3): Promise<void>;
+  choosePython(): void; // Choose Python…: the Open dialog, then Settings keeps it
+  installPage(): void; // How to install Qiskit: its guide in the browser
+}
+
 export interface CircuitSetting {
   pictures: Pictures;
   images: ImageActions;
+  bloch: BlochActions;
   actions: CircuitActions;
   layout: 'page' | 'panes';
   twoColumn: boolean;

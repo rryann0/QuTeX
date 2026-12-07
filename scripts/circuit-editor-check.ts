@@ -557,7 +557,7 @@ try {
   await layout(page, 'page');
   {
     await cursorAfter(page, 'Introduction');
-    await page.getByRole('toolbar', { name: 'Insert' }).getByRole('button', { name: 'Circuit' }).click();
+    await page.getByRole('toolbar', { name: 'Insert' }).getByRole('button', { name: 'Circuit', exact: true }).click();
     await dock.waitFor({ timeout: 5000 });
     await settle(page, 300);
     check('a new circuit opens the editor on it, empty, the keys in its grid (his pick)', (await ops.count()) === 0 && (await dock.locator('.ce-wire').count()) === 2 && (await active(page)) === 'grid');

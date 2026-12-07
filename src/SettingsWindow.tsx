@@ -3,7 +3,10 @@
 // documents opened from then on, Autosave (docs/SPEC.md, "Files"), the same
 // switch as File > Autosave, which applies at once, and the |ψ⟩ menu's "Put
 // in the symbol alone" (docs/SPEC.md, "Notation helpers"; v0.2 step 4), which
-// applies the next time the menu opens.
+// applies the next time the menu opens, and the Python that draws Bloch
+// spheres and runs Qiskit code (docs/SPEC.md, "Bloch sphere"; v0.3 step 4),
+// which applies at once (a document window asks again when it comes
+// forward).
 
 import { useEffect, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
@@ -19,6 +22,8 @@ import {
   setLayoutMode,
 } from './settings.ts';
 import type { LayoutMode } from './settings.ts';
+import { pickPythonFile, python, pythonPlace } from './file/python.ts';
+import type { PythonStatus } from './file/python.ts';
 
 // The window grows to fit what it shows. Asked for 460 high, macOS 27 gives
 // a window 460 high with its title bar, so the page came 12 short and the
@@ -45,19 +50,39 @@ export function SettingsWindow() {
   const [autosave, setAutosave] = useState<boolean | null>(null);
   const [symbols, setSymbols] = useState<boolean | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [py, setPy] = useState<PythonStatus | null>(null);
+  const [pyBusy, setPyBusy] = useState<string | null>(null); // what it is doing
+  const [pyProblem, setPyProblem] = useState<string | null>(null);
 
   useEffect(() => {
     document.title = 'Settings';
     void layoutMode().then(setMode);
     void autosaveSetting().then(setAutosave);
     void ketSymbolsSetting().then(setSymbols);
+    void python.status(false).then(setPy, (e) => setPyProblem(String(e)));
     return onAutosaveChange(setAutosave);
   }, []);
+
+  const pythonDo = async (doing: string, job: () => Promise<unknown>) => {
+    setPyBusy(doing);
+    setPyProblem(null);
+    try {
+      await job();
+    } catch (e) {
+      setPyProblem(String(e));
+    }
+    setPy(await python.status(false).catch(() => null));
+    setPyBusy(null);
+  };
+  const choosePython = async () => {
+    const path = await pickPythonFile(py?.home ?? null);
+    if (path) await pythonDo('Checking that Python…', () => python.pick(path));
+  };
 
   const loaded = mode !== null && autosave !== null && symbols !== null;
   useEffect(() => {
     if (loaded && isTauri()) void fitWindow().catch(() => {});
-  }, [loaded, problem]);
+  }, [loaded, problem, py, pyProblem]);
 
   const saved = (p: Promise<void>) =>
     p.then(
@@ -116,6 +141,34 @@ export function SettingsWindow() {
             </span>
           </span>
         </label>
+      </fieldset>
+      <fieldset className="settings-group" disabled={py === null || pyBusy !== null}>
+        <legend>Python, for Bloch spheres and Qiskit code</legend>
+        <p className="settings-about python-line">
+          {pyBusy ??
+            (py?.python
+              ? `Qiskit ${py.python.qiskit}, with the Python in ${pythonPlace(py.python.path, py.home)}${py.picked ? ', picked here' : ', found by QuTeX'}.`
+              : py?.problem
+                ? py.problem
+                : py
+                  ? 'QuTeX found no Python with Qiskit and matplotlib. Install Qiskit, then look again, or choose its Python.'
+                  : 'Looking for Python with Qiskit…')}
+        </p>
+        <div className="insp-actions">
+          <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void choosePython()}>
+            Choose Python…
+          </button>
+          {py?.picked ? (
+            <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void pythonDo('Looking for Python with Qiskit…', () => python.forget().then(() => python.status(true)))}>
+              Use the one QuTeX finds
+            </button>
+          ) : (
+            <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void pythonDo('Looking for Python with Qiskit…', () => python.status(true))}>
+              Look again
+            </button>
+          )}
+        </div>
+        {pyProblem && <p className="settings-note warn">{pyProblem}</p>}
       </fieldset>
       {problem && <p className="settings-note warn">{problem}</p>}
     </div>

@@ -3,7 +3,7 @@
 
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
-import { Atom, Braces, Heading, Image, List, Pilcrow, Plus, Sigma } from 'lucide-react';
+import { Atom, Braces, Heading, Image, List, Orbit, Pilcrow, Plus, Sigma } from 'lucide-react';
 import { insertBlock } from '../editor/commands.ts';
 import type { InsertKind } from '../editor/commands.ts';
 import { LOOK_ITEMS } from '../looks/v03/index.tsx';
@@ -16,6 +16,7 @@ const ITEMS: { kind: InsertKind; label: string; icon: ReactNode }[] = [
   { kind: 'raw', label: 'Raw LaTeX', icon: <Braces size={15} /> },
   { kind: 'circuit', label: 'Circuit', icon: <Atom size={15} /> },
   { kind: 'image', label: 'Image', icon: <Image size={15} /> },
+  { kind: 'bloch', label: 'Bloch sphere', icon: <Orbit size={15} /> },
 ];
 
 export function InsertList({ editor }: { editor: Editor }) {

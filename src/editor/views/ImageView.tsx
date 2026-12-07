@@ -12,13 +12,9 @@ import type { ReactNodeViewProps } from '@tiptap/react';
 import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { ImageSettings, ReplaceButton, WidthButtons } from '../../view/ImageFields.tsx';
 import type { ImageAttrs } from '../../view/ImageFields.tsx';
-import { imageLatex } from '../../latex/image.ts';
-import { nodeData } from '../convert.ts';
-import type { ImageData } from '../../latex/model.ts';
 import { CircuitContext } from './circuitContext.ts';
 import { keepFocusInView, selectBlock } from './blockView.ts';
 import { ImagePicture } from './ImagePicture.tsx';
-import { LookBlock, V03 } from '../../looks/v03/index.tsx';
 
 export const imageAttrs = (a: Record<string, unknown>): ImageAttrs => ({
   id: a.id as string,
@@ -43,9 +39,6 @@ export function ImageView(props: ReactNodeViewProps) {
     e.preventDefault();
     selectBlock(editor.view, getPos());
   };
-  // Round 1 of v0.3 (src/looks/v03/): a Bloch sphere's look, until step 4 builds it.
-  if (V03 && attrs.path.startsWith('figures/bloch'))
-    return <LookBlock {...props} node={{ attrs: { latex: imageLatex(nodeData(node) as ImageData, '\n') } } as unknown as typeof node} />;
   const caption = (
     <div className={node.content.size === 0 ? 'fig-caption empty' : 'fig-caption'}>
       {/* LaTeX numbers a figure at its caption, so one with none has no number. */}

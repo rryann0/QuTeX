@@ -150,7 +150,11 @@ function steps(c: Circuit): Prim[] {
 export function stateAfter(qasm: string): State | SimError {
   const read = readQasm(qasm);
   if ('error' in read) return { error: read.error, why: 'qasm' };
-  const c = read.circuit;
+  return stateOf(read.circuit);
+}
+
+// The same for a circuit already read (a Bloch sphere's, cut after a gate).
+export function stateOf(c: Circuit): State | SimError {
   if (c.qubits > MAX_QUBITS) return { error: `The circuit has ${c.qubits} qubits; the simulator takes up to ${MAX_QUBITS}.`, why: 'too-many-qubits' };
   try {
     const state = new State(c.qubits);

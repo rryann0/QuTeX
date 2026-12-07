@@ -20,6 +20,7 @@ import { nodeData } from '../editor/convert.ts';
 import { changeCircuit, circuitAt, setCaption } from '../editor/circuits.ts';
 import { changeHistogram } from '../editor/histograms.ts';
 import { changeImage } from '../editor/images.ts';
+import { changeBloch } from '../editor/bloch.ts';
 import type { RunOptions } from '../editor/histograms.ts';
 import { CircuitContext, useRunOptions } from '../editor/views/circuitContext.ts';
 import { CodeBox } from './CodeBox.tsx';
@@ -35,13 +36,14 @@ export interface CircuitAttrs extends FigureAttrs {
   qasm: string;
 }
 
-// A figure's label, placement or width changed: a circuit's, a histogram's
-// or an image's.
+// A figure's label, placement or width changed: a circuit's, a histogram's,
+// an image's or a Bloch sphere's.
 type FigureChange = { label?: string | null; placement?: string | null; wide?: boolean };
 function changeFigure(editor: Editor, id: string, change: FigureChange, opts: RunOptions) {
   const at = circuitAt(editor.state, id);
   if (at?.node.type.name === 'histogram') void changeHistogram(editor.view, id, change, opts);
   else if (at?.node.type.name === 'image') changeImage(editor.view, id, change);
+  else if (at?.node.type.name === 'bloch') changeBloch(editor.view, id, change);
   else changeCircuit(editor.view, id, change);
 }
 

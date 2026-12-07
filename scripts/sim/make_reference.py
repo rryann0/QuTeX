@@ -6,6 +6,9 @@
 #     (Statevector), to check every gate's matrix and angles.
 #   runs: circuits with measurements, each with the exact chance of every
 #     outcome and Qiskit Aer's counts for some shots and seeds.
+#   bloch: circuits with each qubit's Bloch vector after each gate before the
+#     first measurement or reset (its reduced state's <X>, <Y>, <Z>), for
+#     Bloch spheres taken from a circuit (tests/bloch.test.ts).
 # An outcome is the classical bits some measurement writes, highest first, as
 # Qiskit writes its counts; bits no measurement writes are left out.
 
@@ -18,7 +21,7 @@ import qiskit
 import qiskit_aer
 from qiskit import QuantumCircuit, transpile
 from qiskit.circuit.library import XGate
-from qiskit.quantum_info import Statevector
+from qiskit.quantum_info import Pauli, Statevector
 from qiskit_aer import AerSimulator
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -242,6 +245,39 @@ def label(i, m):
     return format(i, f"0{m}b") if m else ""
 
 
+# Bloch spheres from a circuit: entangled qubits come inside the sphere.
+BLOCH = [
+    ("bell", HEAD + "qreg q[2];\ncreg c[2];\nh q[0];\ncx q[0],q[1];\nmeasure q -> c;\n"),
+    ("scrambled", HEAD + SCRAMBLE),
+    (
+        "three, with a barrier and gates after the measurements",
+        HEAD
+        + "qreg q[3];\ncreg c[3];\nh q[0];\nh q[1];\nh q[2];\nbarrier q;\nccx q[0],q[1],q[2];\nrz(0.7) q[1];\n"
+        + "cry(1.1) q[1],q[0];\nsx q[2];\nmeasure q -> c;\nx q[0];\n",
+    ),
+]
+
+
+def bloch_steps(qasm):
+    qc = QuantumCircuit.from_qasm_str(qasm)
+    prefix = QuantumCircuit(*qc.qregs, *qc.cregs)
+    vectors = []
+
+    def now():
+        sv = Statevector(prefix)
+        return [[float(sv.expectation_value(Pauli(p), [q]).real) for p in "XYZ"] for q in range(qc.num_qubits)]
+
+    vectors.append(now())
+    for inst in qc.data:
+        name = inst.operation.name
+        if name in ("measure", "reset"):
+            break
+        prefix.append(inst)
+        if name != "barrier":
+            vectors.append(now())
+    return vectors
+
+
 states = []
 for name, qasm in STATES:
     sv = Statevector(QuantumCircuit.from_qasm_str(qasm))
@@ -273,6 +309,7 @@ with open(os.path.join(OUT, "reference.json"), "w") as f:
             "made_with": {"qiskit": qiskit.__version__, "qiskit_aer": qiskit_aer.__version__, "numpy": np.__version__},
             "states": states,
             "runs": runs,
+            "bloch": [{"name": name, "qasm": qasm, "after": bloch_steps(qasm)} for name, qasm in BLOCH],
         },
         f,
         indent=1,

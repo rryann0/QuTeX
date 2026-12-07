@@ -50,7 +50,9 @@ const ratios = new Map<string, number>();
 
 const MISSING_WORDS = (path: string, saved: boolean) => (saved ? `${path} isn’t there. Use Replace… to pick it again.` : 'Save the document to show its images.');
 
-export function ImagePicture({ path, width }: { path: string; width: number | null }) {
+// `again`: grows when the file has just been written anew (a Bloch sphere
+// drawn again), so it is read again.
+export function ImagePicture({ path, width, again = 0 }: { path: string; width: number | null; again?: number }) {
   const ctx = useContext(CircuitContext)!;
   const [loaded, setLoaded] = useState<{ path: string; got: Loaded } | null>(null);
   const [natural, setNatural] = useState<number | null>(null); // its own width in points, with no width given
@@ -77,7 +79,7 @@ export function ImagePicture({ path, width }: { path: string; width: number | nu
     return () => {
       live = false;
     };
-  }, [read, path, seen]);
+  }, [read, path, seen, again]);
 
   const got = loaded?.path === path ? loaded.got : null;
   const bytes = got && 'bytes' in got ? got.bytes : null;

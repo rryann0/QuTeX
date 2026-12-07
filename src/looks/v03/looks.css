@@ -1,16 +1,13 @@
 /* Round 1 of v0.3 (src/looks/v03/): the new blocks' looks. Loaded only with
-   ?v03=a or ?v03=b in development. The colours proposed for the new kinds:
-   Bloch sphere magenta, references stone (histogram green is in styles.css
-   since step 2, image slate since step 3). Red stays for errors. */
+   ?v03=a or ?v03=b in development. The colour proposed for References:
+   stone (histogram green is in styles.css since step 2, image slate since
+   step 3, Bloch sphere magenta since step 4). Red stays for errors. */
 :root {
-  --k-bloch: #a21caf;
-  --k-bloch-soft: #fbeefc;
   --k-refs: #78716c;
   --k-refs-soft: #f3f1ef;
 }
 
 /* The new blocks are raw LaTeX blocks underneath: none of raw LaTeX's box. */
-.ProseMirror > .block.b-raw[data-kind='Bloch sphere'],
 .ProseMirror > .block.b-raw[data-kind='References'] {
   font-family: var(--paper);
 }
@@ -19,27 +16,11 @@
   user-select: none;
   -webkit-user-select: none;
 }
-.look-canvas {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin: 4px auto 10px;
-}
-.look-picture.faded .look-canvas {
-  opacity: 0.45;
-}
 .m-static .katex {
   font-size: 1.05em;
 }
 
 /* Kind colours: outline dots, the insert list, the selected block, pane titles. */
-.ProseMirror > .block.selected[data-kind='Bloch sphere']:not(.has-error) {
-  outline-color: var(--k-bloch);
-}
-.ProseMirror > .block.selected[data-kind='Bloch sphere']::after {
-  color: var(--k-bloch);
-  background: var(--k-bloch-soft);
-}
 .ProseMirror > .block.selected[data-kind='References']:not(.has-error) {
   outline-color: var(--k-refs);
 }
@@ -47,26 +28,9 @@
   color: var(--k-refs);
   background: var(--k-refs-soft);
 }
-.pane-title[data-kind='Bloch sphere'],
-.insert button[data-kind='bloch'] > span {
-  color: var(--k-bloch);
-}
 .pane-title[data-kind='References'],
 .insert button[data-kind='references'] > span {
   color: var(--k-refs);
-}
-.outline button[data-kind='Bloch sphere']::before {
-  content: '';
-  flex: none;
-  align-self: center;
-  width: 7px;
-  height: 7px;
-  margin-left: -13px;
-  margin-right: -2px;
-  border-radius: 50%;
-}
-.outline button[data-kind='Bloch sphere']::before {
-  background: var(--k-bloch);
 }
 
 /* Toolbar pieces */
@@ -102,10 +66,6 @@
 .look-settings.wide {
   width: 560px;
 }
-.look-range {
-  width: 100%;
-  accent-color: var(--accent);
-}
 .look-file code,
 .look-refs-where code {
   font: 12px var(--mono);
@@ -122,108 +82,7 @@
 }
 
 /* Out of date */
-/* Bloch sphere: the state */
-.look-bloch-state {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  font: 13px/1.45 var(--ui);
-}
-.look-bloch-state .look-seg {
-  align-self: flex-start;
-}
-.look-state-shown {
-  font-size: 15px;
-}
-.look-readout-line {
-  margin: 0;
-  color: var(--text);
-}
-.look-readout-line b {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.look-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.look-presets .text-btn {
-  height: 30px;
-  padding: 0 10px;
-}
-.look-python {
-  margin: 0;
-  font-size: 12px;
-}
-.look-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-}
-.look-steps span {
-  padding: 1px 5px;
-  font: 11.5px var(--ui);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  color: var(--muted);
-}
-.look-steps span.on {
-  color: var(--k-bloch);
-  border-color: var(--k-bloch);
-  background: var(--k-bloch-soft);
-  font-weight: 600;
-}
-.look-nopython {
-  max-width: 430px;
-  margin: 8px auto 14px;
-  padding: 16px 18px;
-  text-align: left;
-  font: 13px/1.5 var(--ui);
-  border: 1px dashed var(--line-strong);
-  border-radius: 8px;
-  background: var(--chrome);
-  user-select: text;
-}
-.look-nopython p {
-  margin: 0 0 10px;
-}
-.look-np-h {
-  font-weight: 600;
-}
-.look-nopython .insp-actions {
-  margin-bottom: 10px;
-}
 
-/* Look B: the Bloch sphere dock */
-.look-bloch-dock .ce-body {
-  gap: 0;
-}
-.look-dock-left {
-  width: 560px;
-  flex: none;
-  overflow-y: auto;
-  padding: 14px 18px;
-  border-right: 1px solid var(--line);
-}
-.look-dock-sphere {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-.look-dock-sphere .look-canvas {
-  margin: 0 auto;
-}
-.look-dock-vec {
-  font-size: 14px;
-  color: var(--muted);
-}
-.with-look-dock .notices {
-  bottom: calc(40px + 364px);
-}
 
 /* References: the block as LaTeX prints it */
 .look-refs {

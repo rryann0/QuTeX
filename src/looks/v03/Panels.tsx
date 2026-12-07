@@ -1,18 +1,19 @@
 // Round 1 of v0.3: the looks' parts outside the blocks. The References panel
 // (look A), the cite picker opened by typing [@ or the toolbar's Cite button,
-// the new blocks' fields in Three panes, and the new insert buttons. (The
-// histogram's parts became the real ones in step 2.)
+// the References block's fields in Three panes, and its row in the insert
+// list. (The histogram's parts became the real ones in step 2, the Bloch
+// sphere's in step 4.)
 
 import { useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import type { EditorState } from '@tiptap/pm/state';
-import { BookMarked, ClipboardPaste, FileUp, Orbit, Quote, Search, X } from 'lucide-react';
-import { numbersKey, storageOf } from '../../editor/plugins.ts';
+import { BookMarked, ClipboardPaste, FileUp, Quote, Search, X } from 'lucide-react';
+import { storageOf } from '../../editor/plugins.ts';
 import { CodeBox } from '../../view/CodeBox.tsx';
 import { V03, hasScene, lookKind } from './flag.ts';
-import { Field, Select, figureParts, placementWords, useRound } from './parts.tsx';
+import { useRound } from './parts.tsx';
 import type { BibEntry } from './parts.tsx';
 import { entriesOf, useBibSource } from './Blocks.tsx';
 import { setLook, useLook } from './store.ts';
@@ -209,47 +210,20 @@ export function CitePicker({ editor, sheet }: { editor: Editor; sheet: HTMLEleme
 
 // ---- Three panes: the selected block's fields -------------------------------------------
 
-export function LookInspector({ editor, latex }: { editor: Editor; latex: string }) {
+export function LookInspector({ latex }: { editor: Editor; latex: string }) {
   const kind = lookKind(latex);
   const round = useRound();
   if (!kind || !round) return null;
-  const parts = figureParts(latex);
-  const labels = numbersKey.getState(editor.state)?.numbers.labels ?? new Map<string, string>();
-  const icon: Record<string, ReactNode> = {
-    'Bloch sphere': <Orbit size={16} aria-hidden />,
-    References: <BookMarked size={16} aria-hidden />,
-  };
-  const head = (
-    <div className="insp-h">
-      {icon[kind]}
-      <span className="pane-title" data-kind={kind}>
-        {kind}
-      </span>
-      {parts.label && <span className="muted">Figure {labels.get(parts.label)}</span>}
-    </div>
-  );
-  if (kind === 'References') {
-    const { entries } = entriesOf(latex, round.bib);
-    return (
-      <section className="inspector" aria-label="Selected block">
-        {head}
-        <p className="muted">{entries.length} references. Edit them in References.</p>
-        <div className="field">
-          <span>LaTeX it writes</span>
-          <CodeBox source={latex} label="LaTeX the block writes" />
-        </div>
-      </section>
-    );
-  }
+  const { entries } = entriesOf(latex, round.bib);
   return (
     <section className="inspector" aria-label="Selected block">
-      {head}
-      <Field label="Caption, as LaTeX" value={parts.caption} mono />
-      <div className="field-row">
-        <Field label="Label" value={parts.label} />
-        <Select label="Placement" value={placementWords(parts.placement)} />
+      <div className="insp-h">
+        <BookMarked size={16} aria-hidden />
+        <span className="pane-title" data-kind={kind}>
+          {kind}
+        </span>
       </div>
-      <Field label="Width" value={`${Math.round(parts.width * 100)}% of the text width`} />
+      <p className="muted">{entries.length} references. Edit them in References.</p>
       <div className="field">
         <span>LaTeX it writes</span>
         <CodeBox source={latex} label="LaTeX the block writes" />
@@ -282,20 +256,8 @@ export function CiteButton({ editor, disabled }: { editor: Editor; disabled: boo
   );
 }
 
-export function InsertButtons() {
-  if (!V03) return null;
-  return (
-    <>
-      <button type="button" tabIndex={0} className="text-btn" aria-label="Bloch sphere" title="Insert a Bloch sphere" onMouseDown={keep}>
-        <Orbit size={15} aria-hidden /> <span className="lbl">Bloch sphere</span>
-      </button>
-    </>
-  );
-}
-
 export const LOOK_ITEMS: { kind: string; label: string; icon: ReactNode }[] = V03
   ? [
-      { kind: 'bloch', label: 'Bloch sphere', icon: <Orbit size={15} /> },
       { kind: 'references', label: 'References', icon: <BookMarked size={15} /> },
     ]
   : [];

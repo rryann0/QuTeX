@@ -10,7 +10,7 @@ import { TextSelection } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { newId } from '../latex/model.ts';
-import type { HistogramData, Inline } from '../latex/model.ts';
+import type { BlochState, HistogramData, Inline } from '../latex/model.ts';
 import { DEFAULT_DECIMALS, defaultCaption } from '../latex/histogram.ts';
 import { writeInline } from '../latex/inline.ts';
 import { simulate } from '../sim/client.ts';
@@ -328,10 +328,14 @@ export async function runCircuit(view: EditorView, circuitId: string, opts: RunO
 // ---- A circuit's label and marker -------------------------------------------------
 
 // A circuit's marker or label changed (changeCircuit): the histograms run
-// from it follow the marker, and their captions' \ref the label.
+// from it follow the marker, and their captions' \ref the label; so do the
+// Bloch spheres taken from it, the marker.
 export function followCircuit(tr: Transaction, was: { marker: string; label: string | null }, now: { marker: string; label: string | null }) {
   if (was.marker === now.marker && was.label === now.label) return;
   tr.doc.forEach((node, pos) => {
+    const state = node.attrs.state as BlochState | undefined;
+    if (node.type.name === 'bloch' && state && 'from' in state && state.from === was.marker && was.marker !== now.marker)
+      tr.setNodeMarkup(pos, undefined, { ...node.attrs, state: { ...state, from: now.marker } });
     if (node.type.name !== 'histogram' || node.attrs.from !== was.marker) return;
     if (was.marker !== now.marker) tr.setNodeMarkup(pos, undefined, { ...node.attrs, from: now.marker });
     if (was.label && now.label && was.label !== now.label)

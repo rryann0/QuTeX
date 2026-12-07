@@ -4,40 +4,30 @@
 // selected block with a settings panel under it.
 //
 // The histogram's look became the real block in step 2 (src/editor/views/
-// HistogramView.tsx), and the image figure's in step 3 (ImageView.tsx), which
-// draws a Bloch sphere's figure through here until step 4. Bloch sphere: the
-// PDF Qiskit drew. References: BibTeX's printed entries, or the file's own
-// thebibliography.
+// HistogramView.tsx), the image figure's in step 3 (ImageView.tsx) and the
+// Bloch sphere's in step 4 (BlochView.tsx). References: BibTeX's printed
+// entries, or the file's own thebibliography.
 
 import { useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { NodeViewWrapper } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
-import type { Editor } from '@tiptap/core';
 import {
-  ChevronDown,
   ClipboardPaste,
   FileUp,
   Pencil,
   Plus,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { CircuitContext } from '../../editor/views/circuitContext.ts';
 import { selectBlock } from '../../editor/views/blockView.ts';
-import { numbersKey } from '../../editor/plugins.ts';
 import { CodeBox } from '../../view/CodeBox.tsx';
-import { V03, hasScene, lookKind } from './flag.ts';
+import { V03, lookKind } from './flag.ts';
 import type { LookKind } from './flag.ts';
-import { BibText, Field, InlineText, PdfPicture, Select, blochPicture, figureParts, placementWords, useFile, useRound } from './parts.tsx';
+import { BibText, Field, useRound } from './parts.tsx';
 import type { RoundData } from './parts.tsx';
 import { setLook, useLook } from './store.ts';
-import { BlochState } from './Bloch.tsx';
-import { cites, writtenNumbers } from './cites.ts';
 
-const SCALE = 1.5; // CSS pixels per TeX point, as the circuit's picture
-const LINEWIDTH = 360; // \linewidth of an 11pt article, in points
 
-const labelsOf = (editor: Editor) => numbersKey.getState(editor.state)?.numbers.labels ?? new Map<string, string>();
 
 function ToolButton({ icon, children, onClick, on, title }: { icon: ReactNode; children?: ReactNode; onClick?: () => void; on?: boolean; title?: string }) {
   return (
@@ -46,11 +36,6 @@ function ToolButton({ icon, children, onClick, on, title }: { icon: ReactNode; c
     </button>
   );
 }
-const SettingsButton = ({ open, onClick }: { open: boolean; onClick: () => void }) => (
-  <button type="button" tabIndex={0} aria-expanded={open} title="Label, placement and more" onMouseDown={(e) => e.preventDefault()} onClick={onClick}>
-    <SlidersHorizontal size={14} aria-hidden /> Settings <ChevronDown size={13} aria-hidden />
-  </button>
-);
 
 // ---- The block -------------------------------------------------------------------
 
@@ -66,97 +51,12 @@ export function LookBlock(props: ReactNodeViewProps) {
     selectBlock(props.editor.view, props.getPos());
   };
   const body: Record<LookKind, ReactNode> = {
-    'Bloch sphere': <BlochFigure editor={props.editor} latex={latex} tools={tools} />,
     References: <References latex={latex} tools={tools} current={current} />,
   };
   return (
     <NodeViewWrapper className="look-block" data-look-kind={kind} onMouseDown={select} contentEditable={false}>
       {body[kind]}
     </NodeViewWrapper>
-  );
-}
-
-function Caption({ editor, latex, label }: { editor: Editor; latex: string; label: string }) {
-  const labels = labelsOf(editor);
-  return (
-    <div className="fig-caption">
-      <span className="fl">Figure {labels.get(label) ?? ''}:</span>
-      <span className="caption-text">
-        <InlineText latex={latex} labels={labels} cites={writtenNumbers(editor.state.doc) ?? cites} />
-      </span>
-    </div>
-  );
-}
-
-// ---- Bloch sphere -----------------------------------------------------------------------
-
-function BlochFigure({ editor, latex, tools }: { editor: Editor; latex: string; tools: boolean }) {
-  const parts = figureParts(latex);
-  const look = useLook();
-  const fromCircuit = hasScene('fromcircuit');
-  const pdf = useFile(blochPicture(fromCircuit));
-  const round = useRound();
-  const [panel, setPanel] = useState<'state' | 'settings' | null>(hasScene('state') ? 'state' : hasScene('settings') ? 'settings' : null);
-  const noPython = hasScene('nopython');
-  return (
-    <>
-      {tools && (
-        <div className="circuit-tools" contentEditable={false}>
-          <div className="block-toolbar" role="toolbar" aria-label="Bloch sphere block">
-            {V03 === 'a' ? (
-              <ToolButton icon={<Pencil size={14} aria-hidden />} on={panel === 'state'} onClick={() => setPanel(panel === 'state' ? null : 'state')}>
-                State
-              </ToolButton>
-            ) : (
-              <ToolButton icon={<Pencil size={14} aria-hidden />} on={look.blochDock} onClick={() => setLook({ blochDock: !look.blochDock })}>
-                Edit state
-              </ToolButton>
-            )}
-            <span className="sep" />
-            <SettingsButton open={panel === 'settings'} onClick={() => setPanel(panel === 'settings' ? null : 'settings')} />
-          </div>
-          {panel === 'state' && round && (
-            <div className="circuit-settings look-settings wide" role="group" aria-label="The state">
-              <BlochState data={round.data} fromCircuit={fromCircuit} />
-            </div>
-          )}
-          {panel === 'settings' && (
-            <div className="circuit-settings look-settings" role="group" aria-label="Figure settings">
-              <div className="field-row">
-                <Field label="Label" value={parts.label} />
-                <Select label="Placement" value={placementWords(parts.placement)} />
-              </div>
-              <div className="field-row">
-                <Select label="Drawn by" value="Qiskit 2.2.1" />
-                <Select label="Size" value="45% of the text width" />
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      <div className="fig-picture look-picture">
-        {noPython ? (
-          <div className="look-nopython" role="note">
-            <p className="look-np-h">Bloch spheres are drawn by Python, with Qiskit or QuTiP.</p>
-            <p>QuTeX looked for a Python with either one and found none. Install one of them, then pick the Python here or in Settings.</p>
-            <div className="insp-actions">
-              <button type="button" tabIndex={0} className="text-btn bordered" onMouseDown={(e) => e.preventDefault()}>
-                Choose Python…
-              </button>
-              <button type="button" tabIndex={0} className="text-btn bordered" onMouseDown={(e) => e.preventDefault()}>
-                How to install Qiskit
-              </button>
-            </div>
-            <p className="muted">The state is kept in the file, so the sphere is drawn once Python is found.</p>
-          </div>
-        ) : pdf ? (
-          <PdfPicture pdf={pdf} width={parts.width * LINEWIDTH * SCALE} label="Bloch sphere drawn by Qiskit’s plot_bloch_vector" />
-        ) : (
-          <div className="fig-note">Drawing the sphere…</div>
-        )}
-      </div>
-      <Caption editor={editor} latex={fromCircuit ? 'Qubit $q_0$ of Figure~\\ref{fig:grover-3q} before the measurements: entangled, so inside the sphere.' : parts.caption} label={parts.label} />
-    </>
   );
 }
 

@@ -11,6 +11,7 @@ import type { Package } from '../latex/preamble.ts';
 import { CIRCUIT_PACKAGES } from '../latex/circuit.ts';
 import { HISTOGRAM_PACKAGES } from '../latex/histogram.ts';
 import { IMAGE_PACKAGES } from '../latex/image.ts';
+import { BLOCH_PACKAGES } from '../latex/bloch.ts';
 
 const KET = /\\(ket|bra|braket|Ket|Bra|Braket)(?![A-Za-z])/;
 // amsmath's in inline math: its matrices and cases (the |ψ⟩ menu puts a
@@ -38,6 +39,7 @@ export function nodeNeeds(node: PMNode): Package[] {
     else if (n.type.name === 'circuit') for (const p of CIRCUIT_PACKAGES) needs.add(p);
     else if (n.type.name === 'histogram') for (const p of HISTOGRAM_PACKAGES) needs.add(p);
     else if (n.type.name === 'image') for (const p of IMAGE_PACKAGES) needs.add(p);
+    else if (n.type.name === 'bloch') for (const p of BLOCH_PACKAGES) needs.add(p);
   };
   visit(node);
   node.descendants((n) => void visit(n));

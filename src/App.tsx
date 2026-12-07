@@ -18,6 +18,8 @@ import type { Dialogs, Disk, Opened, RecentFile, Recovery } from './file/backend
 import { fileName, tauriDialogs, tauriDisk, textHash } from './file/backend.ts';
 import { makeFake } from './file/fake.ts';
 import { devImages, tauriImages } from './file/images.ts';
+import { devOpened } from './file/python.ts';
+import { refreshPython } from './view/pythonStatus.ts';
 import { Session } from './file/session.ts';
 import { Compiler } from './compile/compiler.ts';
 import { devBuilder, tauriBuilder } from './compile/backend.ts';
@@ -339,6 +341,8 @@ export function App() {
         settings.autosave = on;
         latest?.session.setAutosave(on);
       },
+      opened: () => [...devOpened],
+      refreshPython,
     };
     return () => {
       removeEventListener('blur', blurred);
@@ -387,6 +391,7 @@ const actions: WindowActions = {
   pictures,
   images: fake ? devImages : tauriImages,
   pickImage: () => dialogs.pickImage(),
+  pickPython: () => dialogs.pickPython(),
   async copyText(text) {
     if (tauri) await invoke('copy_text', { text });
     else fake!.copied.push(text);
@@ -432,5 +437,7 @@ export interface DevHooks {
     setAutosave: (on: boolean) => void;
     compiler: () => Compiler;
     setLayout: (layout: LayoutName) => void;
+    opened: () => string[]; // pages the app would have opened in the browser
+    refreshPython: (again: boolean) => Promise<void>; // asks which Python again, as the window coming forward does
   };
 }

@@ -52,6 +52,7 @@ export type BlockData =
   | CircuitData
   | HistogramData
   | ImageData
+  | BlochData
   | { kind: 'raw'; latex: string };
 
 // What an image's width is a share of, as \includegraphics names it.
@@ -71,6 +72,24 @@ export interface ImageData {
   label?: string;
   placement: string | null; // the figure's [ht], without brackets; null when it has none
   wide: boolean; // figure*: across both columns of a two-column page
+}
+
+// Where a Bloch sphere's state comes from: typed as a ket, or one qubit of a
+// circuit in the document after its first `after` gates (its reduced state).
+export type BlochState = { typed: string } | { from: string; qubit: number; after: number };
+
+// A Bloch vector (x, y, z): 1 long for a pure state, shorter inside the sphere.
+export type Vec3 = [number, number, number];
+
+// A Bloch sphere figure (docs/SPEC.md, "Bloch sphere"): an image figure of a
+// PDF Qiskit drew, marked by "% begin bloch <marker> …" and "% end bloch
+// <marker>" lines that keep where its state comes from and the vector the
+// picture shows (bloch.ts reads and writes it).
+export interface BlochData extends Omit<ImageData, 'kind'> {
+  kind: 'bloch';
+  marker: string; // the name on its marker lines
+  state: BlochState; // typed in, or taken from a circuit
+  vector: Vec3; // what the PDF shows, kept to six decimals
 }
 
 // A circuit figure (docs/SPEC.md, "Circuit"), marked by "% begin circuit

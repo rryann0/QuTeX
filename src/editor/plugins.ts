@@ -14,6 +14,7 @@ import type { Block, Inline } from '../latex/model.ts';
 import { numbering } from '../latex/numbering.ts';
 import type { Numbers } from '../latex/numbering.ts';
 import { enterCaption, pasteQasm } from './circuits.ts';
+import { looksLikeQiskit } from '../circuit/qiskit.ts';
 import { fileSource } from '../file/images.ts';
 import type { ImageSource } from '../file/images.ts';
 import type { DropAt } from './images.ts';
@@ -46,6 +47,13 @@ export interface QutexStorage {
   // Image figures (the window sets it): Image… picks a file; pasted images
   // are copied into figures/ and put in at the cursor.
   images: { pick(): void; add(sources: ImageSource[], at: DropAt | null): void } | null;
+  // Bloch spheres (the window sets it): a new one at the cursor.
+  bloch: { insert(): void } | null;
+  // Qiskit code (the window sets it): pasted, a notice asks whether to run
+  // it for its circuits (`asText` is set while it pastes as text after all);
+  // typed in the toolbar's card, it runs at once, and the answer is null when
+  // its circuits went in, else what went wrong.
+  qiskit: { offer(text: string): void; run(code: string): Promise<string | null>; choosePython(): void; installPage(): void; asText: boolean } | null;
 }
 
 export const storageOf = (editorStorage: unknown): QutexStorage =>
@@ -135,6 +143,8 @@ function computeNumbers(doc: PMNode): { numbers: Numbers; decos: DecorationSet }
       blocks.push({ id, before: 'paragraph', kind: 'histogram', marker: a.marker, from: '', bars: 'counts', bits: [], values: [], reversed: false, placement: null, wide: false, label, caption: captioned(node) });
     else if (node.type.name === 'image')
       blocks.push({ id, before: 'paragraph', kind: 'image', path: '', width: null, unit: 'linewidth', centered: true, captionAbove: false, placement: null, wide: false, label, caption: captioned(node) });
+    else if (node.type.name === 'bloch')
+      blocks.push({ id, before: 'paragraph', kind: 'bloch', marker: a.marker, state: a.state, vector: a.vector, path: '', width: null, unit: 'linewidth', centered: true, captionAbove: false, placement: null, wide: false, label, caption: captioned(node) });
   });
   const numbers = numbering(blocks);
   const decos: Decoration[] = [];
@@ -240,7 +250,7 @@ const currentPlugin = new Plugin<Current>({
 
 // ---- Typing -----------------------------------------------------------------
 
-const BLOCK_ATOMS = new Set(['title', 'equation', 'raw', 'circuit', 'histogram', 'image']);
+const BLOCK_ATOMS = new Set(['title', 'equation', 'raw', 'circuit', 'histogram', 'image', 'bloch']);
 const OPENS_QUOTE = /[\s([{\u00a0\u201c\u2018\u2014\u2013/]/; // space, brackets, opening quotes, dashes
 
 // Inline math holding `latex`, for putting in at `from`: it takes the text's
@@ -403,7 +413,8 @@ function openOnPress(storage: () => QutexStorage) {
 
 // A copied image pasted into the document goes into figures/ as a new file
 // and into a figure (his pick of 2026-12-06; the window does the copying).
-// OpenQASM pasted becomes circuit blocks (circuits.ts).
+// OpenQASM pasted becomes circuit blocks (circuits.ts); Qiskit code pasted
+// asks first whether to run it for its circuits (the window asks).
 function pastePlugin(storage: () => QutexStorage) {
   return new Plugin({
     key: new PluginKey('pasteQasm'),
@@ -416,7 +427,14 @@ function pastePlugin(storage: () => QutexStorage) {
           return true;
         }
         const text = event.clipboardData?.getData('text/plain');
-        return !!text && pasteQasm(view, text, storage().note);
+        if (!text) return false;
+        // Qiskit code asks first: run it for its circuits, or paste it as text.
+        const qiskit = storage().qiskit;
+        if (qiskit && !qiskit.asText && looksLikeQiskit(text)) {
+          qiskit.offer(text);
+          return true;
+        }
+        return pasteQasm(view, text, storage().note);
       },
     },
   });
@@ -424,7 +442,7 @@ function pastePlugin(storage: () => QutexStorage) {
 
 export const QutexPlugins = Extension.create<object, QutexStorage>({
   name: 'qutex',
-  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, openSlot: null, slashKeys: null, openDocument: null, note: null, images: null }),
+  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, openSlot: null, slashKeys: null, openDocument: null, note: null, images: null, bloch: null, qiskit: null }),
   addProseMirrorPlugins() {
     const storage = () => this.storage;
     return [uniqueIds, numbersPlugin, currentPlugin, textInputPlugin(storage), keysPlugin(storage), openOnPress(storage), pastePlugin(storage), hangPlugin];

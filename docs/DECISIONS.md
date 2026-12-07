@@ -194,3 +194,22 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-06: At 1470 wide the insert buttons show as icons only now that Figure is on the toolbar; the widths are measured again when Cite comes in step 4 (his pick, as mine).
 - 2026-12-06: When the very same image is already in `figures/`, the notice says "Used the existing figures/plot-one.png" (his wording; mine was "Used figures/plot-one.png, already there").
 - 2026-12-06: Step 3 is committed on `v0.3-step-3` once the two changes above are built and checked (his pick, as mine).
+- 2026-12-06: Numbers for theorem-like environments (`\newtheorem`: theorem, lemma, corollary, proposition), so a `\ref` to one shows the number LaTeX prints, and the label after an equation, are fixed in step 5 (Citations) with the rest of references, not now (his pick, as mine).
+- 2026-12-06: v0.3 step 4 (Bloch spheres and pasting Qiskit code) starts now, on `v0.3-step-4`, made from `v0.3-step-3`.
+- 2026-12-06: Qiskit code pasted with ⌘V is run only after asking: a notice says it is Qiskit code and offers Run and Paste as text (his pick, as mine; pasted code can do anything Python can).
+- 2026-12-06: Every QuantumCircuit the code leaves in a variable becomes a circuit block, labelled from the variable's name (`qc` gives `fig:qc`), as pasting QSound's download does; over 16 qubits is left out with a note (his pick, as mine).
+- 2026-12-06: The visible way to Qiskit code is a chevron beside the toolbar's Circuit button, opening a menu of From Qiskit code… and From OpenQASM…; Circuit itself still puts a circuit in at once (his pick, against mine of a button in the circuit editor's header).
+- 2026-12-06: A Bloch sphere taken from a circuit's qubit that no longer matches its circuit says so on the block, with Draw again; it is not drawn again by itself (his pick, as mine).
+- 2026-12-07 (my call): A sphere's PDF keeps its vector in the PDF's Subject; a PDF there without it (made elsewhere) is shown as it is and never drawn over.
+- 2026-12-07 (my call): The sphere's PDF is cropped to its ink by QuTeX's own script (from a picture of the figure), not by `pdfcrop`, so drawing needs no Ghostscript.
+- 2026-12-07 (my call): A drawn sphere compiles the document again at once, since the PDF TeX made before may lack it (opening a document whose spheres weren't drawn showed "figures/bloch.pdf not found" until the next edit).
+- 2026-12-07 (my call): With no Python found and none picked, QuTeX looks again each time the window comes back to the front, so installing Qiskit needs no restart.
+- 2026-12-07 (my call): Settings gets a last group, "Python, for Bloch spheres and Qiskit code": which Qiskit and Python, Choose Python…, Look again (Use the one QuTeX finds once one is picked). The Settings window opens 620 tall, not 460, to hold it.
+- 2026-12-07 (my call): The From OpenQASM… card takes OpenQASM 2 only, as pasting does.
+- 2026-12-07 (my call): While the insert buttons show icons only, the chevrons on Circuit, Figure and |ψ⟩ are drawn small, so the toolbar takes its steps at the widths it did before step 4 (the full-size chevrons cost 37px and moved the sample at 1470 to the second step).
+- 2026-12-07 (my call): A pick in Choose Python… that isn't a Python with Qiskit says why in plain words ("it has no qiskit package", "it didn't run as Python does, so it may not be one"), not the program's own output.
+- 2026-12-07: Step 4 is committed on `v0.3-step-4` (his pick, as mine).
+- 2026-12-07: A Bloch sphere's arrow keeps Qiskit's own colour (pink), not the block's magenta, so the picture is Qiskit's, unchanged (his pick, as mine).
+- 2026-12-07: Circuits from the code card go in after the block the cursor is in, as every insert button does, even when that is the title block (his pick, as mine).
+- 2026-12-07: Circuits from Qiskit code come with no caption, so no figure number until one is typed, as in LaTeX and as his rule of step 3 (his pick, as mine).
+- 2026-12-07: LaTeX's missing-file error for a sphere whose PDF isn't there yet shows on the block like any other, and goes once the sphere is drawn; it is not hidden (his pick, as mine).

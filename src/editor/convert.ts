@@ -11,9 +11,10 @@
 import type { JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { newId } from '../latex/model.ts';
-import type { Block, BlockData, CircuitData, HistogramData, ImageData, Inline, List, Mark, TexDocument } from '../latex/model.ts';
+import type { BlochData, Block, BlockData, CircuitData, HistogramData, ImageData, Inline, List, Mark, TexDocument } from '../latex/model.ts';
 import { normalize } from '../latex/inline.ts';
 import { blockLatex } from '../latex/write.ts';
+import { roundVector } from '../latex/bloch.ts';
 
 const MARKS = new Set<string>(['bold', 'italic', 'emph']);
 
@@ -83,6 +84,8 @@ export function blockJSON(b: Block): JSONContent {
       return histogramNodeJSON(histogramFields(b), attrs);
     case 'image':
       return { type: 'image', attrs: { ...attrs, ...imageAttrs(b) }, content: inlineJSON(b.caption ?? []) };
+    case 'bloch':
+      return { type: 'bloch', attrs: { ...attrs, ...blochAttrs(b) }, content: inlineJSON(b.caption ?? []) };
     case 'raw':
       return { type: 'raw', attrs: { ...attrs, latex: b.latex } };
   }
@@ -160,6 +163,14 @@ export const imageAttrs = (b: Omit<ImageData, 'kind' | 'caption'>) => ({
   label: b.label ?? null,
   placement: b.placement,
   wide: b.wide,
+});
+
+// What a Bloch sphere node's attributes hold.
+export const blochAttrs = (b: Omit<BlochData, 'kind' | 'caption'>) => ({
+  marker: b.marker,
+  state: b.state,
+  vector: b.vector,
+  ...imageAttrs({ ...b, kind: 'image' } as Omit<ImageData, 'caption'>),
 });
 
 // The editor ends with an empty paragraph (unless the last block is one), so
@@ -284,6 +295,24 @@ export function nodeData(node: PMNode): BlockData | null {
         wide: a.wide,
       };
     }
+    case 'bloch': {
+      const caption = allInline(node);
+      return {
+        kind: 'bloch',
+        marker: a.marker,
+        state: a.state,
+        vector: a.vector,
+        path: a.path,
+        width: a.width,
+        unit: a.unit,
+        centered: a.centered,
+        captionAbove: a.captionAbove,
+        ...(caption.length && { caption }),
+        ...withLabel(a.label),
+        placement: a.placement,
+        wide: a.wide,
+      };
+    }
     default:
       return null;
   }
@@ -358,6 +387,22 @@ function canon(d: BlockData): string {
     case 'image':
       return JSON.stringify([
         'image',
+        d.path,
+        d.width,
+        d.unit,
+        d.centered,
+        d.captionAbove,
+        d.caption?.length ? canonInline(d.caption) : null,
+        d.label ?? null,
+        d.placement,
+        d.wide,
+      ]);
+    case 'bloch':
+      return JSON.stringify([
+        'bloch',
+        d.marker,
+        'typed' in d.state ? [d.state.typed] : [d.state.from, d.state.qubit, d.state.after],
+        roundVector(d.vector),
         d.path,
         d.width,
         d.unit,
