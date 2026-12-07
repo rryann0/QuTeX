@@ -319,28 +319,9 @@ export function readBbl(bbl: string): Printed[] {
   return bibitems(bbl).map((b) => ({ key: b.key, label: b.label, text: bbl.slice(b.textFrom, b.textTo).trim() }));
 }
 
-// What each key prints as in a cite: its label, or its number in the list.
-// LaTeX steps the number only for a \bibitem without a label.
-export function citeLabels(items: { key: string; label: string | null }[]): Map<string, string> {
-  const labels = new Map<string, string>();
-  let n = 0;
-  for (const it of items) {
-    const label = it.label ?? String(++n);
-    if (!labels.has(it.key)) labels.set(it.key, label);
-  }
-  return labels;
-}
-
 // The keys of a \cite: "a, b" is a and b, as LaTeX takes the spaces off.
 export const citeKeys = (key: string): string[] =>
   key
     .split(',')
     .map((k) => k.trim())
     .filter(Boolean);
-
-// What a \cite{…} prints: [1, 2], with a key that has no number yet shown as itself.
-export function citeText(key: string, labels: Map<string, string> | null): string {
-  return `[${citeKeys(key)
-    .map((k) => labels?.get(k) ?? k)
-    .join(', ')}]`;
-}

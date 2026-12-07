@@ -7,7 +7,7 @@
 // title block to draw them as the PDF does. They are only drawn, never
 // written back from these nodes.
 
-import type { Inline, Mark } from './model.ts';
+import type { Inline, Mark, RefCommand } from './model.ts';
 import { bracesBalanced, hasComment } from './scan.ts';
 
 // What a title field may hold besides the inline markup: typewriter type,
@@ -19,13 +19,15 @@ const isSize = (name: string): name is Size => (SIZES as readonly string[]).incl
 export type TitleNode =
   | { type: 'text'; text: string; marks: TitleMark[] }
   | { type: 'math'; latex: string; delim: 'dollar' | 'paren'; marks: TitleMark[] }
-  | { type: 'ref'; command: 'ref' | 'eqref' | 'cite'; key: string; marks: TitleMark[] }
+  | { type: 'ref'; command: RefCommand; key: string; notes?: string[]; marks: TitleMark[] }
   | { type: 'break' }
   | { type: 'thanks' };
 
 const MARK_COMMANDS: Record<string, Mark> = { textbf: 'bold', textit: 'italic', emph: 'emph' };
 const COMMAND_OF: Record<Mark, string> = { bold: 'textbf', italic: 'textit', emph: 'emph' };
-const REF_COMMANDS = new Set(['ref', 'eqref', 'cite']);
+const REF_COMMANDS = new Set<string>(['ref', 'eqref', 'cite', 'citep', 'citet', 'nocite']);
+// The citations that take notes in [ ]: one in LaTeX's \cite, two with natbib.
+const NOTED = new Set(['cite', 'citep', 'citet']);
 const ESCAPED = '%&_#${}';
 // Commands the writer uses for characters that have no escape of their own.
 const CHAR_COMMANDS: Record<string, string> = {
@@ -53,6 +55,21 @@ function closeBrace(s: string, open: number, to: number): number | null {
     else if (c === '%') return null;
     else if (c === '{') depth++;
     else if (c === '}' && --depth === 0) return i;
+  }
+  return null;
+}
+
+// The "]" closing the "[" at `open`, outside braces, or null. Refuses
+// comments and an unclosed brace.
+function closeBracket(s: string, open: number, to: number): number | null {
+  let depth = 0;
+  for (let i = open + 1; i < to; i++) {
+    const c = s[i];
+    if (c === '\\') i++;
+    else if (c === '%') return null;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth < 0) return null;
+    else if (c === ']' && depth === 0) return i;
   }
   return null;
 }
@@ -142,7 +159,15 @@ function parseSeq(s: string, from: number, to: number, marks: TitleMark[], out: 
       }
       if (title && name === 'vspace' && s[j] === '*') j++;
       j = skipSpaces(s, j, to);
-      if (s[j] !== '{') return false; // no optional arguments, no bare commands
+      // A citation's notes: \cite[p.~3]{key}, \citep[see][p.~3]{key}.
+      const notes: string[] = [];
+      while (NOTED.has(name) && s[j] === '[' && notes.length < 2) {
+        const end = closeBracket(s, j, to);
+        if (end === null) return false;
+        notes.push(s.slice(j + 1, end));
+        j = skipSpaces(s, end + 1, to);
+      }
+      if (s[j] !== '{') return false; // no other optional arguments, no bare commands
       const close = closeBrace(s, j, to);
       if (close === null) return false;
       const mark: TitleMark | undefined =
@@ -162,7 +187,7 @@ function parseSeq(s: string, from: number, to: number, marks: TitleMark[], out: 
         const key = s.slice(j + 1, close);
         if (/[\\{}%]/.test(key)) return false;
         flush();
-        out.push({ type: 'ref', command: name as 'ref' | 'eqref' | 'cite', key, marks: cur });
+        out.push({ type: 'ref', command: name as RefCommand, key, ...(notes.length ? { notes } : {}), marks: cur });
       } else {
         return false;
       }
@@ -294,7 +319,7 @@ function nodeLatex(out: string, n: Inline): string {
     case 'math':
       return out + (n.delim === 'paren' ? `\\(${n.latex}\\)` : `$${n.latex}$`);
     case 'ref':
-      return out + `\\${n.command}{${n.key}}`;
+      return out + `\\${n.command}${(n.notes ?? []).map((t) => `[${t}]`).join('')}{${n.key}}`;
   }
 }
 

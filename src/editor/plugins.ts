@@ -13,7 +13,8 @@ import { newId } from '../latex/model.ts';
 import type { Block, Inline } from '../latex/model.ts';
 import { counting, numbering } from '../latex/numbering.ts';
 import type { Counting, Numbers } from '../latex/numbering.ts';
-import { citeKeys, citeText } from '../latex/bib.ts';
+import { citeStyle, citeText, isCite } from '../latex/cites.ts';
+import type { NatbibSetup } from '../latex/cites.ts';
 import { printing } from '../latex/references.ts';
 import type { Printing } from '../latex/references.ts';
 import { nodeData } from './convert.ts';
@@ -127,11 +128,15 @@ const uniqueIds = new Plugin({
 
 // What numbering needs from outside the document: what the preamble says
 // about counting (\newtheorem, \numberwithin), and the last compile's .bbl,
-// which gives the numbers BibTeX's style prints for a .bib's references.
-// The window sets it (setNumbering) when either changes.
+// which gives the numbers BibTeX's style prints for a .bib's references;
+// and for citations, natbib as the preamble loads it and a
+// \bibliographystyle there. The window sets it (setNumbering) when any
+// changes.
 export interface NumberingContext {
   counting: Counting;
   bbl: string | null;
+  natbib?: NatbibSetup | null;
+  bst?: string | null; // the preamble's \bibliographystyle
 }
 
 export interface NumbersState {
@@ -188,7 +193,10 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
   const numbers = numbering(blocks, ctx.counting);
   const refs = referencesNode(doc);
   const data = refs ? nodeData(refs.node) : null;
-  const printed = printing(data?.kind === 'references' ? data : null, ctx.bbl);
+  const refsData = data?.kind === 'references' ? data : null;
+  const natbib = ctx.natbib ?? null;
+  const printed = printing(refsData, ctx.bbl, natbib, refsData?.style ?? ctx.bst ?? null);
+  const style = printed?.style ?? citeStyle(natbib, null, null);
   const decos: Decoration[] = [];
   doc.forEach((node, pos) => {
     const id = key(node, pos);
@@ -207,10 +215,13 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
     if (node.type.name !== 'ref') return;
     const { command, key: label } = node.attrs;
     // What LaTeX prints: the number, ?? for an unknown label; a cite's
-    // numbers once known ([1, 2]), else its keys.
-    if (command === 'cite') {
-      const known = printed !== null && citeKeys(label).every((k) => printed.labels.has(k));
-      decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': citeText(label, printed?.labels ?? null), ...(known ? {} : { 'data-unknown': '' }) }));
+    // numbers once known ([1, 2], or natbib's Grover [1996]), else its keys.
+    if (isCite(command)) {
+      const shown = citeText(node.attrs as { command: string; key: string; notes: string[] }, printed?.cites ?? null, style);
+      const attrs: Record<string, string> = { 'data-num': shown.text };
+      if (!shown.known) attrs['data-unknown'] = '';
+      if (shown.superscript) attrs['data-super'] = '';
+      decos.push(Decoration.node(pos, pos + node.nodeSize, attrs));
       return;
     }
     const n = numbers.labels.get(label) ?? '??';

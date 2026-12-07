@@ -21,7 +21,12 @@ export type Mark = 'bold' | 'italic' | 'emph';
 export type Inline =
   | { type: 'text'; text: string; marks: Mark[] }
   | { type: 'math'; latex: string; delim: 'dollar' | 'paren'; marks: Mark[] }
-  | { type: 'ref'; command: 'ref' | 'eqref' | 'cite'; key: string; marks: Mark[] };
+  | { type: 'ref'; command: RefCommand; key: string; notes?: string[]; marks: Mark[] };
+
+// \ref, \eqref, and the citations (docs/SPEC.md, "Citations"): \cite, and
+// natbib's \citep and \citet, which may have notes, \cite[p.~3]{key} or
+// \citep[see][p.~3]{key}, kept as LaTeX; and \nocite, which prints nothing.
+export type RefCommand = 'ref' | 'eqref' | 'cite' | 'citep' | 'citet' | 'nocite';
 
 export type ListStyle = 'bullet' | 'numbered' | 'lettered';
 export interface List {

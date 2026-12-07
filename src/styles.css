@@ -3010,6 +3010,23 @@ kbd {
 .ref[data-unknown]::after {
   color: var(--muted);
 }
+/* natbib's super option: the numbers raised, as the PDF has them. */
+.ref[data-super]::after {
+  font-size: 0.72em;
+  vertical-align: super;
+  line-height: 0;
+}
+/* \nocite prints nothing: a quiet tag saying what it puts in the list. */
+.ref[data-command='nocite']::after {
+  font-family: var(--ui);
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px dashed var(--line-strong);
+  border-radius: 4px;
+  padding: 0 4px;
+  margin: 0 2px;
+  white-space: nowrap;
+}
 /* The References block, as the PDF prints the list. */
 .b-refs .refs {
   font-size: 15.5px;
@@ -3035,6 +3052,12 @@ kbd {
   flex: none;
   min-width: 30px;
   font-variant-numeric: tabular-nums;
+}
+/* natbib's list of authors and years: no numbers, each entry hanging. */
+.refs-list.ay li {
+  display: block;
+  padding-left: 1em;
+  text-indent: -1em;
 }
 .refs-text {
   flex: 1;

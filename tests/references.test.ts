@@ -6,8 +6,6 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   appendEntries,
-  citeLabels,
-  citeText,
   editedEntry,
   matches,
   pastedEntries,
@@ -20,7 +18,22 @@ import {
   surnames,
   whoShort,
 } from '../src/latex/bib.ts';
-import { addItem, bibPath, changeItem, keyProblem, listHeading, newBibName, printing, readBibLines, referencesLatex, removeItem } from '../src/latex/references.ts';
+import {
+  addItem,
+  bibData,
+  bibFilesText,
+  bibNames,
+  bibPath,
+  changeItem,
+  keyProblem,
+  listHeading,
+  newBibName,
+  printing,
+  readBibLines,
+  referencesLatex,
+  removeItem,
+} from '../src/latex/references.ts';
+import { citeEntries, citeText } from '../src/latex/cites.ts';
 import { readDocument } from '../src/latex/read.ts';
 import { writeDocument } from '../src/latex/write.ts';
 import { counting, numbering } from '../src/latex/numbering.ts';
@@ -122,18 +135,30 @@ describe('the .bbl', () => {
     expect(printed[1].text).toBe(
       'Michel Boyer, Gilles Brassard, Peter H{\\o}yer, and Alain Tapp.\n\\newblock Tight bounds on quantum searching.\n\\newblock {\\em Fortschritte der Physik}, 46(4--5):493--505, 1998.',
     );
-    const labels = citeLabels(printed);
-    expect(citeText('grover1996', labels)).toBe('[3]');
-    expect(citeText('bennett1997, boyer1998', labels)).toBe('[1, 2]');
-    expect(citeText('kay2018,unknown', labels)).toBe('[4, unknown]');
-    expect(citeText('grover1996', null)).toBe('[grover1996]');
+    const p = printing(bibData('citations', 'plain'), fixture('citations.bbl'))!;
+    const cite = (key: string) => citeText({ command: 'cite', key }, p.cites, p.style);
+    expect(cite('grover1996')).toEqual({ text: '[3]', known: true });
+    expect(cite('bennett1997, boyer1998')).toEqual({ text: '[1, 2]', known: true });
+    expect(cite('kay2018,unknown')).toEqual({ text: '[4, unknown]', known: false });
+    expect(citeText({ command: 'cite', key: 'grover1996' }, null, p.style)).toEqual({ text: '[grover1996]', known: false });
   });
 
-  it('numbers only items without a label, as LaTeX does', () => {
-    expect([...citeLabels([{ key: 'a', label: null }, { key: 'b', label: 'X' }, { key: 'c', label: null }])]).toEqual([
+  it('numbers only items without a label, as LaTeX does; natbib numbers every item', () => {
+    const items = [
+      { key: 'a', label: null },
+      { key: 'b', label: 'X' },
+      { key: 'c', label: null },
+    ];
+    expect([...citeEntries(items, false)].map(([k, e]) => [k, e.num])).toEqual([
       ['a', '1'],
       ['b', 'X'],
       ['c', '2'],
+    ]);
+    // pdfLaTeX with natbib printed [1, Lab, 3] for such a list.
+    expect([...citeEntries(items, true)].map(([k, e]) => [k, e.num])).toEqual([
+      ['a', '1'],
+      ['b', 'X'],
+      ['c', '3'],
     ]);
   });
 });
@@ -143,7 +168,12 @@ describe('the References block', () => {
     expect(readBibLines('\\bibliographystyle{plain}', '\\bibliography{refs}')?.data).toMatchObject({ form: 'bib', name: 'refs', style: 'plain', styleAfter: false });
     expect(readBibLines('\\bibliography{refs}', '\\bibliographystyle{unsrt}')).toMatchObject({ lines: 2, data: { style: 'unsrt', styleAfter: true } });
     expect(readBibLines('\\bibliography{refs}', 'Text.')).toMatchObject({ lines: 1, data: { style: null } });
-    expect(readBibLines('\\bibliography{a,b}', null)).toBeNull(); // two files: raw LaTeX
+    // Two files, his answer of 2026-12-07; one naming no file stays raw LaTeX.
+    expect(readBibLines('\\bibliography{a, b}', null)?.data).toMatchObject({ form: 'bib', name: 'a, b' });
+    expect(bibNames('a, b')).toEqual(['a', 'b']);
+    expect(bibFilesText(['a', 'b.bib', 'c'])).toBe('a.bib, b.bib and c.bib');
+    expect(bibFilesText(['refs', 'more'])).toBe('refs.bib and more.bib');
+    expect(readBibLines('\\bibliography{,}', null)).toBeNull();
     expect(readBibLines('\\bibliographystyle{plain}', 'Text.')).toBeNull();
     expect(readBibLines('\\bibliography{refs} % mine', null)).toBeNull();
   });

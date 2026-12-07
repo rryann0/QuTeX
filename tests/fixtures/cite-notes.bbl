@@ -1,0 +1,44 @@
+\begin{thebibliography}{1}
+
+\bibitem{grover1996}
+Lov~K. Grover.
+\newblock A fast quantum mechanical algorithm for database search.
+\newblock In {\em Proceedings of the Twenty-Eighth Annual {ACM} Symposium on
+  Theory of Computing}, pages 212--219. ACM, 1996.
+
+\bibitem{bennett1997}
+Charles~H. Bennett, Ethan Bernstein, Gilles Brassard, and Umesh Vazirani.
+\newblock Strengths and weaknesses of quantum computing.
+\newblock {\em SIAM Journal on Computing}, 26(5):1510--1523, 1997.
+
+\bibitem{boyer1998}
+Michel Boyer, Gilles Brassard, Peter H{\o}yer, and Alain Tapp.
+\newblock Tight bounds on quantum searching.
+\newblock {\em Fortschritte der Physik}, 46(4--5):493--505, 1998.
+
+\bibitem{nc}
+Michael~A. Nielsen and Isaac~L. Chuang.
+\newblock {\em Quantum Computation and Quantum Information}.
+\newblock Cambridge University Press, 2010.
+
+\bibitem{kay2018}
+Alastair Kay.
+\newblock Tutorial on the {Quantikz} package.
+\newblock arXiv:1809.03842, 2018.
+
+\bibitem{deutsch}
+David Deutsch.
+\newblock Quantum theory.
+\newblock {\em Proc. R. Soc. A}, 1985.
+
+\bibitem{shor94a}
+Peter~W. Shor.
+\newblock Algorithms for quantum computation.
+\newblock In {\em FOCS}, 1994.
+
+\bibitem{shor94b}
+Peter~W. Shor.
+\newblock Another paper.
+\newblock {\em J}, 1994.
+
+\end{thebibliography}

@@ -14,26 +14,38 @@
 // line breaks around it.
 
 import type { BibItem, ReferencesData } from './model.ts';
-import { bibitems, citeLabels, readBbl } from './bib.ts';
+import { bibitems, readBbl } from './bib.ts';
 import type { Printed } from './bib.ts';
+import { citeEntries, citeStyle } from './cites.ts';
+import type { CiteEntry, CiteStyle, NatbibSetup } from './cites.ts';
 
 export const STYLES = ['plain', 'unsrt'] as const; // the Style menu's (his pick of 2026-12-07)
 
 const STYLE_LINE = /^\\bibliographystyle\s*\{([^{}\s%\\]+)\}[ \t]*$/;
-const BIB_LINE = /^\\bibliography\s*\{([^{},%\\]+)\}[ \t]*$/;
+// One .bib or several, \bibliography{refs,more}.
+const BIB_LINE = /^\\bibliography\s*\{([^{}%\\]+)\}[ \t]*$/;
 
 // The lines starting a References block of the .bib form, or null. `line`
 // and `next` are the first line and the one after it, without their indent.
 export function readBibLines(line: string, next: string | null): { data: ReferencesData; lines: 1 | 2 } | null {
+  // A \bibliography that names no file isn't one.
+  const named = (m: RegExpExecArray | null) => (m && bibNames(m[1]).length ? m : null);
   const style = STYLE_LINE.exec(line);
-  const bib = BIB_LINE.exec(line);
+  const bib = named(BIB_LINE.exec(line));
   const nextStyle = next === null ? null : STYLE_LINE.exec(next);
-  const nextBib = next === null ? null : BIB_LINE.exec(next);
+  const nextBib = next === null ? null : named(BIB_LINE.exec(next));
   if (style && nextBib) return { data: bibData(nextBib[1].trim(), style[1], false), lines: 2 };
   if (bib && nextStyle) return { data: bibData(bib[1].trim(), nextStyle[1], true), lines: 2 };
   if (bib) return { data: bibData(bib[1].trim(), null, false), lines: 1 };
   return null;
 }
+
+// The .bib files a block names, in order: "refs, more" is refs and more.
+export const bibNames = (name: string): string[] =>
+  name
+    .split(',')
+    .map((n) => n.trim())
+    .filter(Boolean);
 
 export const bibData = (name: string, style: string | null, styleAfter = false): ReferencesData => ({
   kind: 'references',
@@ -139,16 +151,25 @@ export function keyProblem(key: string, taken: string[]): string | null {
 
 // The list as the PDF prints it, and what each key's cite prints: from the
 // file's own thebibliography, or from BibTeX's .bbl for a .bib (null until
-// there is one).
+// there is one). With natbib, cites follow its style (src/latex/cites.ts),
+// and a list of authors and years has no numbers.
 export interface Printing {
   entries: Printed[];
-  labels: Map<string, string>;
+  labels: Map<string, string>; // what the list prints before each entry, [1] or [Gro96]; none for authors and years
+  cites: Map<string, CiteEntry>;
+  style: CiteStyle;
 }
 
-export function printing(b: ReferencesData | null, bbl: string | null): Printing | null {
+// `natbib`: natbib as the preamble loads it, null without it; `bst`: the
+// bibliography style, the block's or the preamble's.
+export function printing(b: ReferencesData | null, bbl: string | null, natbib: NatbibSetup | null = null, bst: string | null = b?.style ?? null): Printing | null {
   if (!b) return null;
   const entries = b.form === 'list' ? b.items.map((it) => ({ key: it.key, label: it.label, text: it.text })) : bbl === null ? null : readBbl(bbl);
-  return entries ? { entries, labels: citeLabels(entries) } : null;
+  if (!entries) return null;
+  const cites = citeEntries(entries, natbib !== null);
+  const style = citeStyle(natbib, bst, cites);
+  const labels = new Map(style.authorYear ? [] : [...cites].map(([key, e]) => [key, e.num]));
+  return { entries, labels, cites, style };
 }
 
 // The heading the list prints under: \refname in an article, \bibname in a
@@ -167,6 +188,12 @@ export const bibFileName = (name: string): string => {
   const file = name.split('/').pop()!;
   return file.endsWith('.bib') ? file : `${file}.bib`;
 };
+
+// "refs.bib", "refs.bib and more.bib", "a.bib, b.bib and c.bib".
+export function bibFilesText(names: string[]): string {
+  const files = names.map(bibFileName);
+  return files.length < 2 ? (files[0] ?? '') : `${files.slice(0, -1).join(', ')} and ${files[files.length - 1]}`;
+}
 
 // A name for a new .bib: the document's own ("paper" for paper.tex), kept
 // to what \bibliography takes.

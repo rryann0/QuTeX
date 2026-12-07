@@ -1,0 +1,16 @@
+% Citations with notes, \nocite and two .bib files, without natbib (v0.3 step 5).
+\documentclass{article}
+\begin{document}
+
+Grover's search~\cite[p.~212]{grover1996} needs about $\sqrt{N}$ queries.
+
+No algorithm does better~\cite[Thm.~3]{bennett1997, boyer1998}, as the textbook shows~\cite[\S 6.6]{nc}.
+
+The circuits follow quantikz~\cite[]{kay2018}.\nocite{deutsch}
+
+\nocite{shor94a,shor94b}
+
+\bibliographystyle{unsrt}
+\bibliography{citations,natbib}
+
+\end{document}

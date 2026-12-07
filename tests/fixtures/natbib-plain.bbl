@@ -1,0 +1,38 @@
+\begin{thebibliography}{1}
+
+\bibitem{bbbv}
+Charles~H. Bennett, Ethan Bernstein, Gilles Brassard, and Umesh Vazirani.
+\newblock Strengths and weaknesses of quantum computing.
+\newblock {\em SIAM J. Comput.}, 1997.
+
+\bibitem{deutsch}
+David Deutsch.
+\newblock Quantum theory.
+\newblock {\em Proc. R. Soc. A}, 1985.
+
+\bibitem{grover96}
+Lov~K. Grover.
+\newblock A fast quantum mechanical algorithm for database search.
+\newblock In {\em STOC}, 1996.
+
+\bibitem{grover97}
+Lov~K. Grover.
+\newblock Quantum mechanics helps in searching for a needle in a haystack.
+\newblock {\em Phys. Rev. Lett.}, 1997.
+
+\bibitem{nc}
+Michael~A. Nielsen and Isaac~L. Chuang.
+\newblock {\em Quantum Computation and Quantum Information}.
+\newblock Cambridge University Press, 2010.
+
+\bibitem{shor94a}
+Peter~W. Shor.
+\newblock Algorithms for quantum computation.
+\newblock In {\em FOCS}, 1994.
+
+\bibitem{shor94b}
+Peter~W. Shor.
+\newblock Another paper.
+\newblock {\em J}, 1994.
+
+\end{thebibliography}

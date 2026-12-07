@@ -9,15 +9,18 @@
 // Then the numbers: every \label pdfLaTeX wrote in the .aux must have the
 // number the app shows for it (src/latex/numbering.ts), and every \bibcite
 // the label the app shows in a cite chip (the file's thebibliography, or
-// BibTeX's .bbl for a .bib).
+// BibTeX's .bbl for a .bib). And what each cite chip shows (src/latex/cites.ts:
+// \cite, natbib's \citep and \citet, their notes) must be in the PDF's
+// text, read with macOS's PDFKit, with the text around it.
 //
-//   node scripts/compile-fixtures.ts
+//   node scripts/compile-fixtures.ts          (all of them)
+//   node scripts/compile-fixtures.ts natbib   (those whose names hold "natbib")
 
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { TexDocument } from '../src/latex/model.ts';
+import type { Inline, TexDocument } from '../src/latex/model.ts';
 import { readDocument } from '../src/latex/read.ts';
 import { writeDocument } from '../src/latex/write.ts';
 import { CIRCUIT_PACKAGES } from '../src/latex/circuit.ts';
@@ -26,7 +29,9 @@ import { IMAGE_PACKAGES } from '../src/latex/image.ts';
 import { BLOCH_PACKAGES } from '../src/latex/bloch.ts';
 import { addPackages, provides } from '../src/latex/preamble.ts';
 import { counting, numbering } from '../src/latex/numbering.ts';
-import { printing } from '../src/latex/references.ts';
+import { printing, styleIn } from '../src/latex/references.ts';
+import type { Printing } from '../src/latex/references.ts';
+import { citeStyle, citeText, isCite, natbibSetup } from '../src/latex/cites.ts';
 import { existsSync } from 'node:fs';
 
 // Files that are meant not to compile on their own, and why.
@@ -66,8 +71,54 @@ function auxNumbers(aux: string): { labels: Map<string, string>; cites: Map<stri
   const labels = new Map<string, string>();
   for (const m of aux.matchAll(/\\newlabel\{([^{}@]*)\}\{\{((?:[^{}]|\{[^{}]*\})*)\}/g)) labels.set(m[1], unbrace(m[2]));
   const cites = new Map<string, string>();
-  for (const m of aux.matchAll(/\\bibcite\{([^{}]*)\}\{((?:[^{}]|\{[^{}]*\})*)\}/g)) cites.set(m[1], unbrace(m[2]));
+  // natbib's holds braces two deep: {{1}{2010}{{Nielsen and Chuang}}{{}}}.
+  for (const m of aux.matchAll(/\\bibcite\{([^{}]*)\}\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}/g)) cites.set(m[1], unbrace(m[2]));
   return { labels, cites };
+}
+
+// The PDF's text, every page, from macOS's PDFKit.
+const PDF_TEXT = "ObjC.import('PDFKit'); function run(argv) { return ObjC.unwrap($.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0])).string); }";
+const pdfText = (path: string): string => execFileSync('osascript', ['-l', 'JavaScript', '-e', PDF_TEXT, path], { encoding: 'utf8' });
+const LIGATURES: Record<string, string> = { ﬁ: 'fi', ﬂ: 'fl', ﬀ: 'ff', ﬃ: 'ffi', ﬄ: 'ffl' };
+// Text without spaces or line breaks, as a PDF's lines break anywhere.
+const squash = (s: string) => s.replace(/[ﬁﬂﬀﬃﬄ]/g, (l) => LIGATURES[l]).replace(/\s+/g, '');
+
+// Each line of text a block holds, as inline nodes.
+function inlineRuns(doc: TexDocument): Inline[][] {
+  const runs: Inline[][] = [];
+  const list = (l: { items: { content: Inline[]; children?: unknown }[] }) => {
+    for (const it of l.items) {
+      runs.push(it.content);
+      if (it.children) list(it.children as typeof l);
+    }
+  };
+  for (const b of doc.blocks) {
+    if (b.kind === 'paragraph' || b.kind === 'heading') runs.push(b.content);
+    else if (b.kind === 'abstract') runs.push(...b.paragraphs);
+    else if (b.kind === 'list') list(b.list);
+  }
+  return runs;
+}
+
+// What each cite chip shows, with up to 12 characters of the text either
+// side of it, where the PDF should have them; chips with a key LaTeX can't
+// print (? in the PDF) left out.
+function chipsInText(doc: TexDocument, printed: Printing | null): { cite: string; text: string }[] {
+  const natbib = natbibSetup(doc.preamble);
+  const style = printed?.style ?? citeStyle(natbib, null, null);
+  const out: { cite: string; text: string }[] = [];
+  const textOf = (n: Inline | undefined) => (n?.type === 'text' ? n.text : null);
+  for (const run of inlineRuns(doc)) {
+    run.forEach((n, i) => {
+      if (n.type !== 'ref' || !isCite(n.command) || n.command === 'nocite') return;
+      const shown = citeText(n, printed?.cites ?? null, style);
+      if (!shown.known) return;
+      const before = (textOf(run[i - 1]) ?? '').slice(-12);
+      const after = (textOf(run[i + 1]) ?? '').slice(0, 12);
+      out.push({ cite: `\\${n.command}${(n.notes ?? []).map((t) => `[${t}]`).join('')}{${n.key}}`, text: before + shown.text + after });
+    });
+  }
+  return out;
 }
 
 // Where the app's numbers differ from pdfLaTeX's for a file just compiled.
@@ -82,15 +133,32 @@ function numberProblems(doc: TexDocument, main: string): string[] {
   for (const [key, n] of tex.labels) if (ours.get(key) !== n) problems.push(`\\ref{${key}}: pdfLaTeX ${n}, QuTeX ${ours.get(key) ?? '??'}`);
   const refs = doc.blocks.find((b) => b.kind === 'references') ?? null;
   const bbl = join(work, `${main}.bbl`);
-  const printed = refs && printing(refs, existsSync(bbl) ? readFileSync(bbl, 'utf8') : null);
-  for (const [key, n] of tex.cites) if (printed?.labels.get(key) !== n) problems.push(`\\cite{${key}}: pdfLaTeX ${n}, QuTeX ${printed?.labels.get(key) ?? 'its key'}`);
+  const natbib = natbibSetup(doc.preamble);
+  const printed = refs && printing(refs, existsSync(bbl) ? readFileSync(bbl, 'utf8') : null, natbib, refs.style ?? styleIn(doc.preamble));
+  for (const [key, got] of tex.cites) {
+    // natbib's \bibcite holds {number}{year}{{names}}{{full names}}.
+    const n = natbib ? (/^\{([^{}]*)\}/.exec(got)?.[1] ?? got) : got;
+    const mine = printed?.cites.get(key)?.num;
+    if (mine !== n) problems.push(`\\cite{${key}}: pdfLaTeX ${n}, QuTeX ${mine ?? 'its key'}`);
+  }
+  const chips = chipsInText(doc, printed);
+  if (chips.length) {
+    const pdf = squash(pdfText(join(work, `${main}.pdf`)));
+    const unhyphenated = pdf.replace(/-(?=[a-z])/g, '');
+    compared.chips += chips.length;
+    for (const c of chips) {
+      const want = squash(c.text);
+      if (!pdf.includes(want) && !unhyphenated.includes(want)) problems.push(`${c.cite}: QuTeX shows “${c.text}”, not in the PDF`);
+    }
+  }
   return problems;
 }
 
 let passed = 0;
-const compared = { labels: 0, cites: 0 };
+const compared = { labels: 0, cites: 0, chips: 0 };
 const failed: string[] = [];
-for (const file of readdirSync(fixtures).filter((f) => f.endsWith('.tex')).sort()) {
+const only = process.argv[2] ?? '';
+for (const file of readdirSync(fixtures).filter((f) => f.endsWith('.tex') && f.includes(only)).sort()) {
   if (file in SKIP) {
     console.log(`skip  ${file}: ${SKIP[file]}`);
     continue;
@@ -135,4 +203,5 @@ console.log(
   `\ncompiled: ${passed}, failed: ${failed.length}, skipped: ${Object.keys(SKIP).length} files${failed.length ? ` (logs in ${work})` : ''}`,
 );
 console.log(`numbers compared with pdfLaTeX's .aux: ${compared.labels} labels and ${compared.cites} cites`);
+console.log(`cite chips found in the PDF's text: ${compared.chips}`);
 process.exitCode = failed.length ? 1 : 0;

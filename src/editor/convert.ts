@@ -30,7 +30,7 @@ export function inlineJSON(nodes: Inline[], extra: string[] = []): JSONContent[]
       case 'math':
         return { type: 'math', attrs: { latex: n.latex, delim: n.delim }, ...m };
       case 'ref':
-        return { type: 'ref', attrs: { command: n.command, key: n.key }, ...m };
+        return { type: 'ref', attrs: { command: n.command, key: n.key, notes: n.notes ?? [] }, ...m };
     }
   });
 }
@@ -211,7 +211,8 @@ function inlineFrom(textblock: PMNode, runInAllowed: boolean): { runIn: Inline[]
       const latex = child.attrs.latex as string;
       if (latex.trim() !== '') into.push({ type: 'math', latex, delim: child.attrs.delim, marks });
     } else if (child.type.name === 'ref') {
-      into.push({ type: 'ref', command: child.attrs.command, key: child.attrs.key, marks });
+      const notes = child.attrs.notes as string[];
+      into.push({ type: 'ref', command: child.attrs.command, key: child.attrs.key, ...(notes.length ? { notes } : {}), marks });
     }
   });
   return { runIn: normalize(runIn), content: normalize(content) };
@@ -344,7 +345,7 @@ function canonInline(nodes: Inline[]): unknown[] {
       if (prev?.t === 'text' && prev.m === m) prev.x += n.text;
       else out.push({ t: 'text', m, x: n.text });
     } else if (n.type === 'math') out.push({ t: 'math', m, x: n.latex, o: n.delim });
-    else out.push({ t: 'ref', m, x: n.key, o: n.command });
+    else out.push({ t: 'ref', m, x: n.key, o: `${n.command}${(n.notes ?? []).map((t) => `[${t}]`).join('')}` });
   }
   for (const o of out) if (o.t === 'text') o.x = o.x.replace(/ {2,}/g, ' ');
   return out;

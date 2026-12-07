@@ -1,8 +1,9 @@
 // Citing in the editor (docs/SPEC.md, "Citations"): the numbers a cite chip
 // shows, from the last compile's .bbl or the file's own list; theorem
 // numbers from the preamble; a cite put in or joined to the one before it;
-// the References block put in and its style changed; and a reference's
-// LaTeX as the block shows it.
+// the References block put in and its style changed; a key renamed in the
+// document's cites (his answer of 2026-12-07); and a reference's LaTeX as
+// the block shows it.
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -14,7 +15,22 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { schemaExtensions } from '../src/editor/schema.ts';
 import { fromEditor, toEditorContent } from '../src/editor/convert.ts';
 import { numbersKey, numbersPlugin } from '../src/editor/plugins.ts';
-import { canCite, changeReferences, citedCounts, insertCite, insertReferences, referencesAt } from '../src/editor/references.ts';
+import {
+  canCite,
+  changeReferences,
+  citedCounts,
+  citedTimes,
+  insertCite,
+  insertReferences,
+  listedKeys,
+  mapRenamed,
+  referencesAt,
+  renameStep,
+  renamedText,
+} from '../src/editor/references.ts';
+import type { Renamed } from '../src/editor/references.ts';
+import { changeItem } from '../src/latex/references.ts';
+import { isCite, natbibSetup } from '../src/latex/cites.ts';
 import { counting } from '../src/latex/numbering.ts';
 import { bibData, setStyleIn, styleIn } from '../src/latex/references.ts';
 import { readDocument } from '../src/latex/read.ts';
@@ -37,13 +53,13 @@ function setup(text: string) {
     focus() {},
     isDestroyed: false,
   } as unknown as EditorView;
-  const context = (bbl: string | null) => view.dispatch(state.tr.setMeta(numbersKey, { counting: counting(doc.preamble), bbl }));
+  const context = (bbl: string | null) => view.dispatch(state.tr.setMeta(numbersKey, { counting: counting(doc.preamble), bbl, natbib: natbibSetup(doc.preamble) }));
   // What each cite chip shows, in order, and whether its number is known.
   const chips = () => {
     const out: string[] = [];
     const decos = numbersKey.getState(view.state)!.decos;
     view.state.doc.descendants((node, pos) => {
-      if (node.type.name !== 'ref' || node.attrs.command !== 'cite') return;
+      if (node.type.name !== 'ref' || !isCite(node.attrs.command)) return;
       const d = decos.find(pos, pos + node.nodeSize).find((x) => x.from === pos);
       const attrs = (d as unknown as { type: { attrs: Record<string, string> } }).type.attrs;
       out.push(attrs['data-num'] + ('data-unknown' in attrs ? ' ?' : ''));
@@ -78,6 +94,14 @@ describe('Cite chips', () => {
     // The fixture's own cites first; LaTeX steps the number only for an item without a label.
     expect(chips()).toEqual(['[1]', '[G96, 2]', '[1, G96]', '[2, nobody] ?']);
     expect(numbersKey.getState(view.state)!.printing!.entries.map((e) => e.key)).toEqual(['nc2000', 'grover1996', 'boyer1998']);
+  });
+
+  it('show what natbib prints, notes and all, and \\nocite as what it lists', () => {
+    const { context, chips } = setup(load('natbib-authoryear.tex').replace('A: \\cite{nc}.', 'A: \\cite{nc}.\\nocite{deutsch}'));
+    context(null);
+    expect(chips().slice(0, 3)).toEqual(['[nc] ?', 'listed: deutsch', '[nc, p. 3] ?']);
+    context(load('natbib-authoryear.bbl'));
+    expect(chips().slice(0, 3)).toEqual(['Nielsen and Chuang [2010]', 'listed: deutsch', '[Nielsen and Chuang, 2010, p. 3]']);
   });
 
   it('take the theorem numbers the preamble’s \\newtheorem lines give', () => {
@@ -132,9 +156,89 @@ describe('Citing at the cursor', () => {
     expect(tex()).toContain('Bounds \\cite{bennett1997} are tight.');
   });
 
-  it('counts each key of a cite', () => {
+  it('joins \\citep and \\citet too, but not a cite with a note, nor a \\nocite', () => {
+    for (const [cite, joined] of [
+      ['\\citep{grover1996}', '\\citep{grover1996,boyer1998} is fast.'],
+      ['\\cite[p.~3]{grover1996}', '\\cite[p.~3]{grover1996}\\cite{boyer1998} is fast.'],
+      ['\\nocite{grover1996}', '\\nocite{grover1996}\\cite{boyer1998} is fast.'],
+    ]) {
+      const { view, tex, after } = setup(text.replace('\\cite{grover1996}', cite));
+      after('Grover’s search ');
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, view.state.selection.from + 1)));
+      insertCite(view, 'boyer1998');
+      expect(tex(), cite).toContain(joined);
+    }
+  });
+
+  it('counts each key of a cite, \\citep and \\citet too; a \\nocite lists without citing', () => {
     const { view } = setup(load('citations.tex'));
     expect(Object.fromEntries(citedCounts(view.state.doc))).toEqual({ grover1996: 1, bennett1997: 1, boyer1998: 1, kay2018: 1, nielsen2010: 1 });
+    const notes = setup(load('cite-notes.tex')).view.state.doc;
+    expect(Object.fromEntries(citedCounts(notes))).toEqual({ grover1996: 1, bennett1997: 1, boyer1998: 1, nc: 1, kay2018: 1 });
+    expect([...listedKeys(notes)]).toEqual(['deutsch', 'shor94a', 'shor94b']);
+    expect([citedTimes(0, true), citedTimes(0), citedTimes(2, true)]).toEqual(['Listed, not cited', 'Not cited yet', 'Cited twice']);
+  });
+});
+
+describe('A key renamed (his answer of 2026-12-07)', () => {
+  const text =
+    '\\documentclass{article}\n\\begin{document}\nSee \\cite{a}, \\citep[p.~3]{b, a} and \\citet{c}.\\nocite{a}\n\n\\begin{thebibliography}{9}\n\\bibitem{a} A.\n\\bibitem{c} C.\n\\end{thebibliography}\n\\end{document}\n';
+
+  it('renames every cite of it in one change, keeping each cite’s spacing and notes', () => {
+    const { view, tex } = setup(text);
+    const tr = view.state.tr;
+    const r = renameStep(tr, 'a', 'alpha', null);
+    view.dispatch(tr);
+    expect(tex()).toContain('See \\cite{alpha}, \\citep[p.~3]{b, alpha} and \\citet{c}.\\nocite{alpha}');
+    expect(renamedText(r)).toBe('Renamed a to alpha in 3 cites');
+  });
+
+  it('renames a written list’s item and its cites in the same change, one ⌘Z for both', () => {
+    const { view, tex } = setup(text);
+    const items = referencesAt(view.state)!.data.items;
+    const r = changeReferences(view, { items: changeItem(items, 0, { key: 'alpha' }) }, { from: 'a', to: 'alpha', last: null });
+    expect(r!.at).toHaveLength(3);
+    expect(tex()).toContain('\\bibitem{alpha} A.');
+    expect(tex()).toContain('\\cite{alpha}');
+  });
+
+  it('follows the cites it renamed while the key is typed, leaving a cite of a key passed on the way', () => {
+    // Typing "c" then "cx" over "a": the cite of c already there stays c.
+    const { view, tex } = setup(text);
+    let last: Renamed | null = null;
+    for (const [from, to] of [
+      ['a', 'c'],
+      ['c', 'cx'],
+    ]) {
+      const tr = view.state.tr;
+      last = renameStep(tr, from, to, last);
+      view.dispatch(tr);
+    }
+    expect(tex()).toContain('See \\cite{cx}, \\citep[p.~3]{b, cx} and \\citet{c}.\\nocite{cx}');
+    expect(renamedText(last!)).toBe('Renamed a to cx in 3 cites');
+  });
+
+  it('keeps following through other changes to the document', () => {
+    const { view, tex } = setup(text);
+    const tr = view.state.tr;
+    let last: Renamed = renameStep(tr, 'a', 'c', null);
+    view.dispatch(tr);
+    // Text typed before the cites moves them.
+    const typed = view.state.tr.insertText('Now: ', 1);
+    view.dispatch(typed);
+    last = mapRenamed(last, typed);
+    const next = view.state.tr;
+    renameStep(next, 'c', 'cy', last);
+    view.dispatch(next);
+    expect(tex()).toContain('Now: See \\cite{cy}, \\citep[p.~3]{b, cy} and \\citet{c}.\\nocite{cy}');
+  });
+
+  it('takes out the old key where the cite already has the new one', () => {
+    const { view, tex } = setup(text);
+    const tr = view.state.tr;
+    renameStep(tr, 'a', 'b', null);
+    view.dispatch(tr);
+    expect(tex()).toContain('\\citep[p.~3]{b} and');
   });
 });
 

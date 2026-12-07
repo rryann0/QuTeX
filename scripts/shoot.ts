@@ -1780,11 +1780,11 @@ const bloch: CompileShot[] = [
 // v0.3 step 5: citations (docs/SPEC.md, "Citations"; look A of round 1). Each
 // document is opened in its own real folder with its .bib beside it, and
 // latexmk runs BibTeX there, so the numbers are the PDF's.
-async function openCited(page: Page, name: string, file = 'citations.tex', text = fixture(file)) {
+async function openCited(page: Page, name: string, file = 'citations.tex', text = fixture(file), bibs = file === 'citations.tex' ? ['citations.bib'] : []) {
   const { dir } = imageFolder(name);
-  if (file === 'citations.tex') cpSync(new URL('../tests/fixtures/citations.bib', import.meta.url), join(dir, 'citations.bib'));
+  for (const bib of bibs) cpSync(new URL(`../tests/fixtures/${bib}`, import.meta.url), join(dir, bib));
   await openReal(page, join(dir, file), text);
-  await page.waitForFunction(() => [...document.querySelectorAll('.ref[data-command="cite"]')].every((r) => !r.hasAttribute('data-unknown')), null, { timeout: 60000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('.ref[data-command^="cite"]')].every((r) => !r.hasAttribute('data-unknown')), null, { timeout: 60000 });
   return dir;
 }
 const refsPanel = (page: Page) => page.getByRole('complementary', { name: 'References' });
@@ -1823,6 +1823,23 @@ No algorithm does it in fewer queries.
 \\end{equation}
 
 By Theorem~\\ref{thm:speedup}, Lemma~\\ref{lem:rotation} and Proposition~\\ref{prop:optimal}, the angle in \\eqref{eq:angle} sets the number of iterations.
+
+\\end{document}
+`;
+// His answers of 2026-12-07: natbib's \citep and \citet, read as natbib
+// prints them (natbib.bib is the test file's, keys short).
+const NATBIB = `\\documentclass{article}
+\\usepackage{natbib}
+\\begin{document}
+
+\\section{Search}
+
+\\citet{grover96} showed that a list of $N$ items can be searched with about $\\sqrt{N}$ queries, and later told it for physicists \\citep{grover97}. \\citet{bbbv} proved that nothing does better, so the speedup is optimal \\citep[see][Thm.~3]{bbbv}.
+
+Shor's factoring \\citep{shor94a} and Grover's search \\citep{grover96,grover97} are where most textbooks start \\citep[ch.~6]{nc}.
+
+\\bibliographystyle{plainnat}
+\\bibliography{natbib}
 
 \\end{document}
 `;
@@ -1982,6 +1999,60 @@ const cite: CompileShot[] = [
     },
   },
   {
+    png: 'natbib.png',
+    about:
+      'His answer of 2026-12-07, natbib: a document with \\usepackage{natbib} and plainnat shows each \\citet and \\citep as natbib prints it with plainnat’s square brackets, Grover [1996], [Grover, 1997], [see Bennett et al., 1997, Thm. 3], and one author’s years together, [Grover, 1996, 1997], the same text as the PDF. The References block lists the references by author, as plainnat does, with no numbers.',
+    run: async (page) => {
+      await openCited(page, 'natbib', 'search.tex', NATBIB, ['natbib.bib']);
+      await page.waitForFunction(() => document.querySelector('.ref[data-command="citet"]')?.getAttribute('data-num') === 'Grover [1996]', null, { timeout: 60000 });
+      await selectRefs(page);
+      await page.locator('.ref[data-command="citep"]').nth(1).hover();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'two-files.png',
+    about:
+      'His answer of 2026-12-07, the rest of the cites: a note, \\cite[p.~212]{grover1996}, shows in the chip as the PDF prints it, [1, p. 212]; \\nocite puts references in the list without a mark in the text, so its tag is quiet and dashed, “listed: deutsch”; and \\bibliography{citations,natbib} reads both files. The panel says where each reference is, and the listed ones say “Listed, not cited”.',
+    run: async (page) => {
+      await openCited(page, 'two', 'cite-notes.tex', fixture('cite-notes.tex'), ['citations.bib', 'natbib.bib']);
+      await page.waitForFunction(() => document.querySelector('.ref[data-command="cite"]')?.getAttribute('data-num') === '[1, p. 212]', null, { timeout: 60000 });
+      await openRefsPanel(page);
+      await refsPanel(page).locator('.refs-rows > li', { hasText: 'shor94b' }).scrollIntoViewIfNeeded();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'paste-into.png',
+    about: 'With two files, Paste BibTeX asks which one the reference goes into: Into citations.bib or natbib.bib.',
+    run: async (page) => {
+      await openCited(page, 'into', 'cite-notes.tex', fixture('cite-notes.tex'), ['citations.bib', 'natbib.bib']);
+      await openRefsPanel(page);
+      await refsPanel(page).getByRole('button', { name: 'Paste BibTeX' }).click();
+      await refsPanel(page).getByLabel('Into').selectOption({ label: 'natbib.bib' });
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'rename.png',
+    about:
+      'His answer of 2026-12-07: a key changed in the BibTeX box renames the document’s cites in the same edit. grover1996 made grover96 here: citations.bib is written, the cite in the text follows (still [3]), and a note says “Renamed grover1996 to grover96 in 1 cite”. Typing on follows the same cites; the box’s undo puts them back.',
+    run: async (page) => {
+      await openCited(page, 'rename');
+      await openRefsPanel(page);
+      await refsPanel(page).locator('.refs-rows > li', { hasText: 'grover1996' }).locator('> button').click();
+      await refsPanel(page).getByLabel('BibTeX for grover1996').click();
+      await page.keyboard.press('Meta+ArrowUp');
+      await page.keyboard.press('End');
+      await page.keyboard.press('ArrowLeft');
+      for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace');
+      await page.keyboard.type('96');
+      await page.waitForSelector('.notice:has-text("Renamed grover1996")');
+      await page.waitForFunction(() => document.querySelector('.ref[data-command="cite"]')?.getAttribute('data-num') === '[3]', null, { timeout: 60000 });
+      await page.waitForTimeout(300);
+    },
+  },
+  {
     png: 'theorems.png',
     about:
       'Numbers as LaTeX gives them, fixed with this step: \\ref to a theorem, a lemma that shares its counter, and a proposition numbered within its section ([section] in \\newtheorem) show 1, 2 and 1.1, as pdfLaTeX’s .aux has them, before any compile.',
@@ -2110,6 +2181,11 @@ const real = [
   { png: 'real-cited.png', about: 'The real app: ↩ wrote \\cite{kay2018} into the file (saved automatically) and, once compiled, the chip is [4]. The toolbar is as it was before typing.' },
   { png: 'real-import.png', about: 'The real app (first try): the block’s double click opened the References panel; Import .bib… through macOS’s Open dialog (⌘⇧G to the folder) picked more.bib. shor1997 went into citations.bib on disk, not cited yet; nielsen2010 was already there and was left out, as the notice says.' },
   { png: 'real-unsrt.png', about: 'The real app (first try): Style unsrt. The file’s \\bibliographystyle line changed, and after the compile the cites, the list and the panel go in the order first cited. (The blue circle over “drawn” is macOS’s own Writing Tools button, a small window of its own, not the page.)' },
+  { png: 'real-two-files.png', about: 'His answers of 2026-12-07 in the real app (release build, scratch home, window 1280 wide) on a copy of cite-notes.tex with citations.bib and natbib.bib beside it: after the first compile the notes are in the chips as the PDF prints them, [1, p. 212] and [2, 3, Thm. 3], each \\nocite is a quiet dashed tag, and the list has the references of both files.' },
+  { png: 'real-key-taken.png', about: 'The real app: the block’s double click opened the panel, grover1996 opened, and its key changed to grover96 with real keys. natbib.bib already has grover96, so nothing is written and the document is left alone: “Not saved: grover96 is already a key in natbib.bib.”' },
+  { png: 'real-rename.png', about: 'The real app, rebuilt after the fix below, on a fresh copy: the key typed as grover96x. citations.bib is written, the cite in the text follows (\\cite[p.~212]{grover96x} on disk), the note says “Renamed grover1996 to grover96x in 1 cite”, and after the compile the chip is [1, p. 212] again. In the first try the compile the write started ran before the cites were renamed, so for a moment the other numbers moved up and Grover dropped out of the list; the rename now goes in before that compile (test:cite checks what each compile is sent).' },
+  { png: 'real-natbib.png', about: 'The real app on a natbib document (plainnat): each \\citet and \\citep as the PDF prints it, Grover [1996], [Grover, 1997], [see Bennett et al., 1997, Thm. 3], [Grover, 1996, 1997], [Nielsen and Chuang, 2010, ch. 6]; the PDF’s own text, read by PDFKit, has the same words. The list goes by author, without numbers.' },
+  { png: 'real-natbib-panel.png', about: 'The same, with the panel opened by the block’s double click: the rows have no numbers in author-year style, and the Style menu keeps plainnat beside plain and unsrt. (The blue circle in the text is macOS’s Writing Tools button again.)' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

@@ -89,7 +89,8 @@ import { useBib } from './useBib.ts';
 import { counting } from '../latex/numbering.ts';
 import { appendEntries, plainBib, readBib, shown as shownEntry } from '../latex/bib.ts';
 import type { EntryShown } from '../latex/bib.ts';
-import { bibData, bibFileName, bibPath, newBibName, setStyleIn, styleIn } from '../latex/references.ts';
+import { bibData, bibFileName, bibFilesText, bibNames, bibPath, newBibName, setStyleIn, styleIn } from '../latex/references.ts';
+import { natbibSetup } from '../latex/cites.ts';
 import { insertReferences, referencesAt } from '../editor/references.ts';
 import { setNumbering } from '../editor/plugins.ts';
 import type { Notice } from './Notices.tsx';
@@ -419,9 +420,11 @@ export function Window(props: {
   // red, from the moment they start until they are fixed or closed.
   const [notes, setNotes] = useState<Notice[]>([]);
   const noteId = useRef(0);
-  const showNote = useCallback((text: string, problem = false) => {
-    const note: Notice = { id: ++noteId.current, key: text, text, problem };
-    setNotes((list) => keepShown([...list.filter((n) => n.key !== text), note]));
+  // `key`: a note that replaces the last one with the same key, as one
+  // that counts up while a key is typed does.
+  const showNote = useCallback((text: string, problem = false, key = text) => {
+    const note: Notice = { id: ++noteId.current, key, text, problem };
+    setNotes((list) => keepShown([...list.filter((n) => n.key !== key), note]));
   }, []);
   // A question with buttons, under its own key.
   const showAsk = useCallback((key: string, text: string, actions: NonNullable<Notice['actions']>) => {
@@ -758,10 +761,10 @@ export function Window(props: {
     return () => removeEventListener('focus', forward);
   }, []);
   // ---- Citations (docs/SPEC.md, "Citations") ----
-  // The References block of the .bib form names a .bib beside the document:
-  // read when known, again when the window comes forward, and written at
-  // once by the References panel (his pick of 2026-12-07), which then
-  // compiles again, as BibTeX reads it.
+  // The References block of the .bib form names a .bib beside the document,
+  // or several (\bibliography{refs,more}): read when known, again when the
+  // window comes forward, and written at once by the References panel (his
+  // pick of 2026-12-07), which then compiles again, as BibTeX reads them.
   const refsBlock = useEditorState({
     editor,
     selector: ({ editor: e }) => {
@@ -770,28 +773,43 @@ export function Window(props: {
     },
     equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
-  const bibAt = status.path !== null && refsBlock?.form === 'bib' ? bibPath(status.path, refsBlock.name) : null;
+  const bibPaths = useMemo(
+    () => (status.path !== null && refsBlock?.form === 'bib' ? bibNames(refsBlock.name).map((n) => bibPath(status.path!, n)) : []),
+    [status.path, refsBlock],
+  );
   const bibProblem = useCallback((text: string) => showNote(text, true), [showNote]);
-  const [bib, writeBibFile] = useBib(actions.bib, bibAt, seen, bibProblem);
+  const [bib, writeBibFile] = useBib(actions.bib, bibPaths, seen, bibProblem);
+  const bibNow = useRef(bib);
+  useLayoutEffect(() => {
+    bibNow.current = bib;
+  });
+  // `written`: what goes with the change (the document's cites of a key
+  // renamed), done once the file is written and before the compile that
+  // starts, so BibTeX never sees the file without it.
   const writeBib = useCallback(
-    async (text: string, at?: string) => {
+    async (text: string, at: string, written?: () => void) => {
       const ok = await writeBibFile(text, at);
-      if (ok) compiler.filesChanged();
+      if (ok) {
+        written?.();
+        compiler.filesChanged();
+      }
       return ok;
     },
     [writeBibFile, compiler],
   );
-  // Whole entries added (Paste BibTeX, Import .bib…): to the block's .bib,
-  // or to a new <document>.bib with a References block at the end, the
-  // sample being saved first. Keys already there are left out.
+  // Whole entries added (Paste BibTeX, Import .bib…): to the block's .bib
+  // (`into`, one of its names, or the first), or to a new <document>.bib
+  // with a References block at the end, the sample being saved first. Keys
+  // already in any of the block's files are left out.
   const addEntries = useCallback(
-    async (entries: { key: string; text: string }[], from: string | null): Promise<boolean> => {
+    async (entries: { key: string; text: string }[], from: string | null, into?: string): Promise<boolean> => {
       if (!editor) return false;
       const block = referencesAt(editor.state);
       if (block?.data.form === 'list') return false;
       const docPath = await folderFor();
       if (!docPath || editor.isDestroyed) return false;
-      const name = block?.data.name ?? newBibName(docPath);
+      const names = block ? bibNames(block.data.name) : [];
+      const name = into ?? names[0] ?? newBibName(docPath);
       const path = bibPath(docPath, name);
       let existing: string | null;
       try {
@@ -800,13 +818,16 @@ export function Window(props: {
         showNote(`Couldn’t read ${bibFileName(name)}: ${String(e)}`, true);
         return false;
       }
-      const have = new Set(readBib(existing ?? '').map((e) => e.key));
+      // Where each key is already: this file as it is on disk, and the others as read.
+      const have = new Map(readBib(existing ?? '').map((e) => [e.key, bibFileName(name)]));
+      for (const f of bibNow.current.files) if (f.path !== path) for (const e of f.entries) if (!have.has(e.key)) have.set(e.key, f.name);
       const fresh = entries.filter((e) => !have.has(e.key));
       const file = bibFileName(name);
       const left = entries.length - fresh.length;
       const leftOut = left ? `; ${left === 1 ? 'one was' : `${left} were`} there already and left out` : '';
       if (!fresh.length) {
-        showNote(entries.length === 1 ? `${entries[0].key} is already in ${file}` : `They are all in ${file} already`);
+        const all = names.length > 1 ? bibFilesText(names) : file;
+        showNote(entries.length === 1 ? `${entries[0].key} is already in ${have.get(entries[0].key) ?? file}` : `They are all in ${all} already`);
         return false;
       }
       if (!(await writeBib(appendEntries(existing ?? '', fresh.map((e) => e.text)), path))) return false;
@@ -873,9 +894,11 @@ export function Window(props: {
   // What numbering needs from outside the document: the preamble's
   // theorems and counters, and the .bbl of the last compile.
   const countingNow = useMemo(() => counting(preamble), [preamble]);
+  const natbibNow = useMemo(() => natbibSetup(preamble), [preamble]);
+  const bstNow = styleIn(preamble);
   useEffect(() => {
-    if (editor && !editor.isDestroyed) setNumbering(editor.view, { counting: countingNow, bbl: compile.bbl });
-  }, [editor, countingNow, compile.bbl]);
+    if (editor && !editor.isDestroyed) setNumbering(editor.view, { counting: countingNow, bbl: compile.bbl, natbib: natbibNow, bst: bstNow });
+  }, [editor, countingNow, compile.bbl, natbibNow, bstNow]);
   const printingNow = useEditorState({ editor, selector: ({ editor: e }) => (e ? (numbersKey.getState(e.state)?.printing ?? null) : null) });
   const refsForm = refsBlock?.form ?? null;
   const listItems = useEditorState({
@@ -891,8 +914,11 @@ export function Window(props: {
     if (refsForm === 'list') return (listItems ?? []).map((it) => ({ key: it.key, who: '', year: '', title: plainBib(it.text) }));
     if (refsForm !== 'bib') return [];
     const order = new Map((printingNow?.entries ?? []).map((e, i) => [e.key, i]));
+    // A key in two files: BibTeX takes the first.
+    const seenKeys = new Set<string>();
     return bib.entries
-      .map((e, i) => ({ e, i }))
+      .map(({ entry: e }, i) => ({ e, i }))
+      .filter(({ e }) => !seenKeys.has(e.key) && !!seenKeys.add(e.key))
       .sort((a, b) => (order.get(a.e.key) ?? order.size + a.i) - (order.get(b.e.key) ?? order.size + b.i))
       .map(({ e }) => shownEntry(e));
   }, [refsForm, listItems, bib.entries, printingNow]);
@@ -1083,16 +1109,16 @@ export function Window(props: {
   const preambleStyle = styleIn(preamble);
   const referencesActions = useMemo<ReferencesActions>(
     () => ({
-      bibName: bibAt ? bibFileName(bibAt) : null,
-      bibCount: bib.text !== null ? bib.entries.length : null,
-      bibMissing: bib.read && bib.text === null,
+      bibName: bib.files.length ? bibFilesText(bib.files.map((f) => f.name)) : null,
+      bibCount: bib.files.some((f) => f.text !== null) ? bib.entries.length : null,
+      bibMissing: bib.files.find((f) => f.read && f.text === null)?.name ?? null,
       compiled: compile.upToDate,
       panelOpen: refsPanel,
       openPanel: openReferences,
       preambleStyle,
       setPreambleStyle: (style) => preambleNow.current !== null && setPreamble(setStyleIn(preambleNow.current, style)),
     }),
-    [bibAt, bib, compile.upToDate, refsPanel, openReferences, preambleStyle, setPreamble],
+    [bib, compile.upToDate, refsPanel, openReferences, preambleStyle, setPreamble],
   );
   const circuitSetting = useMemo<CircuitSetting>(
     () => ({

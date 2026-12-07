@@ -8,12 +8,12 @@
 // (plain or unsrt, and a style the file already had). In Three panes those
 // are in the right pane.
 
-import { useContext } from 'react';
+import { useContext, useId } from 'react';
 import type { Editor } from '@tiptap/core';
 import { NodeViewWrapper } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import { BookMarked } from 'lucide-react';
-import { STYLES, listHeading } from '../../latex/references.ts';
+import { STYLES, bibFilesText, bibNames, listHeading } from '../../latex/references.ts';
 import type { Printing } from '../../latex/references.ts';
 import type { ReferencesData } from '../../latex/model.ts';
 import { BibText } from '../../view/BibText.tsx';
@@ -32,6 +32,7 @@ export const styleShown = (data: ReferencesData, refs: ReferencesActions | null)
 // plain, unsrt, and a style the file already had (his pick of 2026-12-07).
 export function StyleMenu({ editor, data, refs }: { editor: Editor; data: ReferencesData; refs: ReferencesActions | null }) {
   const now = styleShown(data, refs);
+  const id = useId();
   const styles: string[] = [...STYLES];
   if (now && !styles.includes(now)) styles.push(now);
   const set = (style: string) => {
@@ -41,10 +42,10 @@ export function StyleMenu({ editor, data, refs }: { editor: Editor; data: Refere
   };
   return (
     <span className="width-pick">
-      <span className="tb-label" id={`style-${data.name}`}>
+      <span className="tb-label" id={id}>
         Style
       </span>
-      <span className="seg-pick" role="radiogroup" aria-labelledby={`style-${data.name}`}>
+      <span className="seg-pick" role="radiogroup" aria-labelledby={id}>
         {styles.map((s) => (
           <button
             key={s}
@@ -68,8 +69,8 @@ export function StyleMenu({ editor, data, refs }: { editor: Editor; data: Refere
 export function whereLine(data: ReferencesData, refs: ReferencesActions | null): string {
   const n = (k: number) => (k === 0 ? 'no references yet' : k === 1 ? '1 reference' : `${k} references`);
   if (data.form === 'list') return data.items.length ? `${n(data.items.length)} written in this file` : 'A list written in this file, no references yet';
-  const file = refs?.bibName ?? `${data.name.split('/').pop()}.bib`;
-  if (refs?.bibMissing) return `${file} isn’t beside the document yet`;
+  const file = refs?.bibName ?? bibFilesText(bibNames(data.name));
+  if (refs?.bibMissing) return `${refs.bibMissing} isn’t beside the document yet`;
   return refs?.bibCount != null ? `${file}, ${n(refs.bibCount)}` : file;
 }
 
@@ -78,16 +79,22 @@ function Printed({ data, printing, refs }: { data: ReferencesData; printing: Pri
   const bib = data.form === 'bib';
   let empty: string | null = null;
   if (bib && refs?.bibName === null) empty = 'Save the document to keep its references in a .bib file beside it.';
-  else if (bib && refs?.bibMissing) empty = `${refs.bibName} isn’t beside the document yet. Add references in References, and QuTeX makes it.`;
+  else if (bib && refs?.bibMissing)
+    empty =
+      refs.bibMissing === refs.bibName
+        ? `${refs.bibName} isn’t beside the document yet. Add references in References, and QuTeX makes it.`
+        : `${refs.bibMissing} isn’t beside the document, so BibTeX stops. Put it there, or take it out of the References block’s LaTeX.`;
   else if (bib && !printing) empty = refs?.compiled === false ? 'The list shows here once the document has compiled.' : 'BibTeX made no list. The compile’s errors say why.';
   else if (printing && printing.entries.length === 0)
     empty = bib ? 'Nothing is cited yet, so the PDF lists nothing. Type [@ in the text to cite a reference.' : 'No references yet. Add one in References.';
   if (empty) return <p className="refs-empty">{empty}</p>;
+  // natbib's list of authors and years has no numbers.
+  const numbered = !printing!.style.authorYear;
   return (
-    <ol className="refs-list">
+    <ol className={numbered ? 'refs-list' : 'refs-list ay'}>
       {printing!.entries.map((e) => (
         <li key={e.key} data-key={e.key}>
-          <span className="refs-n">[{printing!.labels.get(e.key) ?? e.label ?? e.key}]</span>
+          {numbered && <span className="refs-n">[{printing!.labels.get(e.key) ?? e.label ?? e.key}]</span>}
           <span className="refs-text">
             <BibText latex={e.text} />
           </span>

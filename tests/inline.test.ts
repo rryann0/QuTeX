@@ -53,7 +53,7 @@ describe('reading inline markup', () => {
     ['a line break', 'a \\\\ b'],
     ['a control space', 'e.g.\\ this'],
     ['an unknown command', '\\footnote{x}'],
-    ['an optional argument', '\\cite[p.~3]{a}'],
+    ['an optional argument', '\\ref[x]{a}'],
     ['\\ket outside math', '\\ket{0}'],
     ['a bare group', '{x}'],
     ['a bare special character', 'a & b'],

@@ -1,0 +1,58 @@
+% natbib set in the preamble: round, semicolons, no comma before the year (v0.3 step 5).
+\documentclass{article}
+\usepackage{natbib}
+\setcitestyle{round,semicolon,aysep={},yysep={;}}
+\begin{document}
+
+A: \cite{nc}.
+
+B: \cite[p.~3]{nc}.
+
+C: \citep{nc}.
+
+D: \citet{nc}.
+
+E: \citep[p.~3]{nc}.
+
+F: \citep[see][]{nc}.
+
+G: \citep[see][p.~3]{nc}.
+
+H: \citet[p.~3]{nc}.
+
+I: \citep{nc,grover96}.
+
+J: \citep{grover96,grover97}.
+
+K: \citep{shor94a,shor94b}.
+
+L: \citet{nc,grover96}.
+
+M: \citet{bbbv}.
+
+N: \citep{bbbv,nc}.
+
+O: \cite{grover96,grover97,shor94a}.
+
+P: \citet{grover96,grover97}.
+
+Q: \citep[e.g.][]{grover96,grover97}.
+
+R: \cite{nc, grover96}.
+
+S: \citep[see][p.~3]{nc,grover96}.
+
+T: \citet[see][p.~3]{nc,grover96}.
+
+U: \citet[p.~3]{grover96,grover97}.
+
+V: \citep[p.~3]{grover96,grover97,shor94a,shor94b}.
+
+W: \citep{deutsch,shor94a,shor94b,grover96}.
+
+X: \cite[]{nc}.
+
+\bibliographystyle{plainnat}
+\bibliography{natbib}
+
+\end{document}

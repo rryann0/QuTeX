@@ -386,7 +386,8 @@ const MathInline = Node.create({
   renderHTML: ({ HTMLAttributes }) => ['span', mergeAttributes({ 'data-type': 'math' }, HTMLAttributes)],
 });
 
-// \ref, \eqref and \cite. The number shown comes from a decoration
+// \ref, \eqref and the citations: \cite, \citep, \citet (with their notes
+// in [ ], as LaTeX) and \nocite. What it shows comes from a decoration
 // (numbering in plugins.ts), drawn by CSS.
 const Ref = Node.create({
   name: 'ref',
@@ -397,6 +398,18 @@ const Ref = Node.create({
   addAttributes: () => ({
     command: { default: 'ref', parseHTML: data('command'), renderHTML: (a) => ({ 'data-command': a.command }) },
     key: { default: '', parseHTML: (el) => el.getAttribute('data-key') ?? '', renderHTML: (a) => ({ 'data-key': a.key, title: a.key }) },
+    notes: {
+      default: [],
+      parseHTML: (el) => {
+        try {
+          const got: unknown = JSON.parse(el.getAttribute('data-notes') ?? '[]');
+          return Array.isArray(got) ? got.filter((t) => typeof t === 'string').slice(0, 2) : [];
+        } catch {
+          return [];
+        }
+      },
+      renderHTML: (a) => (a.notes.length ? { 'data-notes': JSON.stringify(a.notes) } : {}),
+    },
   }),
   parseHTML: () => [{ tag: 'span[data-type="ref"]' }],
   renderHTML: ({ HTMLAttributes }) => ['span', mergeAttributes({ class: 'ref', 'data-type': 'ref' }, HTMLAttributes)],

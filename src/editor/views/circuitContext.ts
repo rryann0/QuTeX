@@ -39,9 +39,9 @@ export interface BlochActions {
 
 // What the References block needs (docs/SPEC.md, "Citations").
 export interface ReferencesActions {
-  bibName: string | null; // the .bib's file name, "paper.bib"; null without a folder to look in
-  bibCount: number | null; // its entries; null when it isn't there or hasn't been read
-  bibMissing: boolean; // looked for, and not there
+  bibName: string | null; // the .bib's file name, "paper.bib", or "refs.bib and more.bib"; null without a folder to look in
+  bibCount: number | null; // their entries; null when none is there or has been read
+  bibMissing: string | null; // the first one looked for and not there: "more.bib"
   compiled: boolean; // the last compile has the document as it is now
   panelOpen: boolean;
   openPanel(): void; // the References panel, on the window's right

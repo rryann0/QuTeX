@@ -10,6 +10,7 @@ import { NodeViewWrapper } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import { storageOf } from '../plugins.ts';
 import { parseTitleField } from '../../latex/inline.ts';
+import { isCite } from '../../latex/cites.ts';
 import type { TitleMark, TitleNode } from '../../latex/inline.ts';
 import { preambleArgument, todayAsLatex } from '../../latex/preamble.ts';
 import { mathHtml } from '../katex.ts';
@@ -44,7 +45,7 @@ function Field({ nodes, first }: { nodes: TitleNode[]; first: number }) {
         else if (n.type === 'math') {
           const html = mathHtml(n.latex, false);
           body = html ? <span dangerouslySetInnerHTML={{ __html: html }} /> : <code className="tex-source">${n.latex}$</code>;
-        } else body = n.command === 'cite' ? `[${n.key}]` : '??';
+        } else body = n.command === 'nocite' ? '' : isCite(n.command) ? `[${n.key}]` : '??';
         return <span key={i}>{styled(n.marks, body)}</span>;
       })}
     </>

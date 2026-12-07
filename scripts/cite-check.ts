@@ -12,8 +12,11 @@
 // inside a narrow window at a line's end; ⌘Z leaving the .bib alone; a
 // thebibliography written in the file, its items added, changed and
 // removed; References from the / menu making an empty .bib; the sample
-// saved first; Three panes. What the app wrote is compiled with latexmk.
-// Starts its own Vite server.
+// saved first; Three panes. His answers of 2026-12-07: a key renamed in
+// the panel renames the document's cites, with a note saying how many; \cite
+// with a note, natbib's \citep and \citet, \nocite, and two .bib files read
+// and shown. What the app wrote is compiled with latexmk. Starts its own
+// Vite server.
 //
 //   node scripts/cite-check.ts
 
@@ -24,7 +27,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { webkit } from 'playwright';
-import type { Page } from 'playwright';
+import type { Page, Request } from 'playwright';
 import type { Editor } from '@tiptap/core';
 import type { DevHooks } from '../src/App.tsx';
 
@@ -115,8 +118,20 @@ const compiled = (page: Page, timeout = 60000) =>
     (ok) => ok,
     timeout,
   );
-// What each cite chip shows, in order.
+// What each cite chip shows, in order: \cite only, or every citation.
 const chips = (page: Page) => page.locator('.ProseMirror .ref[data-command="cite"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-num') ?? ''));
+const allChips = (page: Page) =>
+  page
+    .locator('.ProseMirror .ref:is([data-command="cite"],[data-command="citep"],[data-command="citet"],[data-command="nocite"])')
+    .evaluateAll((els) => els.map((e) => e.getAttribute('data-num') + (e.hasAttribute('data-unknown') ? ' ?' : '')));
+const rawBlocks = (page: Page) => page.locator('.ProseMirror > .block[data-kind="Raw LaTeX"]').count();
+const focusedIn = (page: Page, selector: string) => page.evaluate((sel) => !!document.activeElement?.closest(sel), selector);
+// The cursor just after the chip that follows `text`.
+async function cursorAfterChip(page: Page, text: string) {
+  await cursorAfter(page, text);
+  await inEditor(page, (ed) => ed.chain().focus().setTextSelection(ed.state.selection.from + 1).run(), null);
+  await page.waitForTimeout(100);
+}
 const printed = (page: Page) => page.locator('.b-refs .refs-list li').evaluateAll((els) => els.map((e) => `${e.querySelector('.refs-n')?.textContent} ${e.getAttribute('data-key')}`));
 async function cursorAfter(page: Page, text: string) {
   const ok = await inEditor(
@@ -527,6 +542,168 @@ try {
   check('cited and compiled, it is [1]', JSON.stringify(shown) === JSON.stringify(['[1]']), JSON.stringify(shown));
   check('and the block lists it', JSON.stringify(await until(() => printed(page), (p) => p.length === 1)) === JSON.stringify(['[1] shor1997']));
   await page.locator('.titlebar').getByRole('button', { name: 'Document' }).click().catch(() => {});
+
+  // ---- A key renamed renames the document's cites (his answer of 2026-12-07) ----------------------------
+  const r = folder('rename');
+  const bibR = join(r, 'citations.bib');
+  cpSync(new URL('citations.bib', fixtures), bibR);
+  const renameDoc = original.replace('the notation follows~\\cite{nielsen2010}', 'the notation follows~\\cite{nielsen2010} and Grover’s bound~\\cite{grover1996, kay2018}');
+  await openAt(page, join(r, 'paper.tex'), renameDoc);
+  await compiled(page); // so the .bib's write starts a compile at once, as it does once he's reading
+  await selectReferences(page);
+  await page.keyboard.press('Enter');
+  await panel(page).locator('.refs-rows > li', { hasText: 'grover1996' }).locator('> button').click();
+  const gbox = panel(page).getByLabel('BibTeX for grover1996');
+  // What each compile is sent from here: the rename must be in the
+  // document before the compile the .bib's write starts (the real app
+  // showed the numbers jump otherwise).
+  const sent: string[] = [];
+  const onCompile = (q: Request) => void (q.url().endsWith('/__qutex/compile') && sent.push(q.postData() ?? ''));
+  page.on('request', onCompile);
+  await gbox.click();
+  await page.keyboard.press('Meta+ArrowUp');
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace');
+  await page.keyboard.type('96');
+  const renamedBib = await until(async () => read(bibR) ?? '', (t) => t.includes('{grover96,'), 4000);
+  check('a key changed in the BibTeX box is written to the .bib', renamedBib.includes('{grover96,') && !renamedBib.includes('grover1996'), renamedBib.slice(0, 120));
+  const afterRename = await until(() => tex(page), (t) => t.includes('\\cite{grover96}'), 3000);
+  check('and every cite of it is renamed in the document, spacing kept', afterRename.includes('algorithm~\\cite{grover96}') && afterRename.includes('bound~\\cite{grover96, kay2018}') && !afterRename.includes('grover1996'), afterRename.match(/Grover’s algorithm.{0,30}/)?.[0]);
+  check('with a note saying how many', await noted(page, 'Renamed grover1996 to grover96 in 2 cites'), JSON.stringify(await notes(page)));
+  check(
+    'the row stays open, its box keeping the keys',
+    (await panel(page).getByLabel('BibTeX for grover96').count()) === 1 && (await focusedIn(page, '.refs-bibtex')),
+    `${await panel(page).getByLabel('BibTeX for grover96').count()} box; focus in ${await page.evaluate(() => document.activeElement?.className ?? 'nothing')}`,
+  );
+  await page.keyboard.type('x');
+  await until(() => tex(page), (t) => t.includes('\\cite{grover96x}'), 3000);
+  check('typing on follows the same cites, and the note counts from the first key', (await noted(page, 'Renamed grover1996 to grover96x in 2 cites')) && (await notes(page)).filter((n) => n.startsWith('Renamed')).length === 1, JSON.stringify(await notes(page)));
+  await page.waitForTimeout(800);
+  await compiled(page);
+  page.off('request', onCompile);
+  check('each compile after a write has the cites renamed too', sent.length > 0 && sent.every((b) => !b.includes('grover1996')), `${sent.length} compiles, ${sent.filter((b) => b.includes('grover1996')).length} with the old key`);
+  for (let i = 0; i < 8 && !(read(bibR) ?? '').includes('{grover1996,'); i++) {
+    await page.keyboard.press('Meta+z');
+    await page.waitForTimeout(500);
+  }
+  await until(() => tex(page), (t) => t.includes('\\cite{grover1996}'), 3000);
+  check('the box’s undo puts the key back, and the cites with it', read(bibR) === fixture('citations.bib') && (await tex(page)) === renameDoc, JSON.stringify((await tex(page)).match(/algorithm~.{0,20}/)?.[0]));
+  check('saying so', await noted(page, 'Renamed grover1996 back in 2 cites'), JSON.stringify(await notes(page)));
+  await panel(page).getByRole('button', { name: 'Close' }).click();
+  await closeNotes(page);
+
+  // A written list's key, typed a letter at a time: one change to the document each.
+  const rl = folder('rename-list');
+  await openAt(page, join(rl, 'list.tex'), list);
+  await selectReferences(page);
+  await page.keyboard.press('Enter');
+  await panel(page).locator('.refs-rows > li', { hasText: 'nc2000' }).locator('> button').click();
+  const keyField = panel(page).getByLabel('Key');
+  await keyField.click();
+  await keyField.press('End');
+  await page.keyboard.type('ab');
+  await page.waitForTimeout(150);
+  const listRenamed = await tex(page);
+  check('a written list’s key typed renames the item and its cites as it goes', listRenamed.includes('\\bibitem{nc2000ab}') && listRenamed.includes('\\cite{nc2000ab}') && !listRenamed.includes('{nc2000}'), listRenamed.match(/standard text is.{0,30}/)?.[0]);
+  check('its row stays open and the field keeps the keys', (await keyField.count()) === 1 && (await keyField.inputValue()) === 'nc2000ab' && (await focusedIn(page, '.refs-panel input')));
+  check('the note counts its cites', await noted(page, 'Renamed nc2000 to nc2000ab in 1 cite'), JSON.stringify(await notes(page)));
+  check('with the hint that cites follow', (await panel(page).getByText('The document’s cites follow a new key.').count()) === 1);
+  await inPage(page, () => (window as unknown as { qutexEditMenu: (a: string) => void }).qutexEditMenu('undo'), null);
+  await inPage(page, () => (window as unknown as { qutexEditMenu: (a: string) => void }).qutexEditMenu('undo'), null);
+  await page.waitForTimeout(150);
+  check('⌘Z takes back each letter, item and cites together', (await tex(page)) === list);
+  await panel(page).getByRole('button', { name: 'Close' }).click();
+  await closeNotes(page);
+
+  // ---- natbib's \citep and \citet, and notes (his answer of 2026-12-07) ----------------------------
+  const n = folder('natbib');
+  cpSync(new URL('natbib.bib', fixtures), join(n, 'natbib.bib'));
+  const natDoc = fixture('natbib-authoryear.tex');
+  await openAt(page, join(n, 'nat.tex'), natDoc);
+  check('a natbib document opens byte for byte', (await tex(page)) === natDoc);
+  check('its \\citep, \\citet and notes are chips, not raw LaTeX', (await rawBlocks(page)) === 0 && (await allChips(page)).length === 24, `${await rawBlocks(page)} raw, ${(await allChips(page)).length} chips`);
+  check('before a compile, the keys and notes in grey', JSON.stringify((await allChips(page)).slice(0, 3)) === JSON.stringify(['[nc] ?', '[nc, p. 3] ?', '[nc] ?']), JSON.stringify((await allChips(page)).slice(0, 3)));
+  await compiled(page);
+  const nat = await until(() => allChips(page), (x) => x[0] === 'Nielsen and Chuang [2010]');
+  check(
+    'compiled, each shows what natbib prints',
+    JSON.stringify([nat[0], nat[1], nat[6], nat[10], nat[19]]) ===
+      JSON.stringify(['Nielsen and Chuang [2010]', '[Nielsen and Chuang, 2010, p. 3]', '[see Nielsen and Chuang, 2010, p. 3]', '[Shor, 1994a,b]', 'Nielsen and Chuang [see 2010], Grover [see 1996, p. 3]']),
+    JSON.stringify(nat),
+  );
+  check('the block lists authors and years without numbers', (await page.locator('.b-refs .refs-list.ay li').count()) === 7 && (await page.locator('.b-refs .refs-n').count()) === 0);
+  await cursorAfterChip(page, 'C: ');
+  await page.keyboard.type('[@grover97');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(150);
+  check('a pick just after a \\citep joins it', (await tex(page)).includes('C: \\citep{nc,grover97}.'), (await tex(page)).match(/C: .{0,30}/)?.[0]);
+  await cursorAfterChip(page, 'B: ');
+  await page.keyboard.type('[@grover97');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(150);
+  check('but not a cite with a note, which would then cover both', (await tex(page)).includes('B: \\cite[p.~3]{nc}\\cite{grover97}.'), (await tex(page)).match(/B: .{0,40}/)?.[0]);
+  const natDone = compiles(n, 'nat.tex', await tex(page));
+  check('latexmk compiles it with natbib', natDone.problem === null, String(natDone.problem));
+
+  // ---- \cite with a note, \nocite and two .bib files (his answer of 2026-12-07) ----------------------
+  const t = folder('two');
+  cpSync(new URL('citations.bib', fixtures), join(t, 'citations.bib'));
+  cpSync(new URL('natbib.bib', fixtures), join(t, 'natbib.bib'));
+  const twoDoc = fixture('cite-notes.tex');
+  await openAt(page, join(t, 'two.tex'), twoDoc);
+  check('a document with notes, \\nocite and two .bib files opens byte for byte, all chips', (await tex(page)) === twoDoc && (await rawBlocks(page)) === 0);
+  await compiled(page);
+  const two = await until(() => allChips(page), (x) => x[0] === '[1, p. 212]');
+  check(
+    'each cite shows its number and note, \\nocite what it lists',
+    JSON.stringify(two) === JSON.stringify(['[1, p. 212]', '[2, 3, Thm. 3]', '[4, §6.6]', '[5, ]', 'listed: deutsch', 'listed: shor94a, shor94b']),
+    JSON.stringify(two),
+  );
+  check('a \\nocite prints nothing: its tag is quiet, outside the text', (await page.locator('.ProseMirror .ref[data-command="nocite"]').first().evaluate((e) => getComputedStyle(e, '::after').borderStyle)) === 'dashed');
+  check('the list has the listed ones too, from both files', JSON.stringify(await printed(page)) === JSON.stringify(['[1] grover1996', '[2] bennett1997', '[3] boyer1998', '[4] nc', '[5] kay2018', '[6] deutsch', '[7] shor94a', '[8] shor94b']), JSON.stringify(await printed(page)));
+  await selectReferences(page);
+  check('the toolbar names both files', (await tools.innerText()).includes('citations.bib and natbib.bib, 12 references'), await tools.innerText());
+  await page.keyboard.press('Enter');
+  check('the panel says where they are', (await panel(page).locator('.refs-where').innerText()) === 'From citations.bib and natbib.bib beside the document: 12 references, printed in BibTeX’s unsrt style.', await panel(page).locator('.refs-where').innerText());
+  const deutschRow = panel(page).locator('.refs-rows > li', { hasText: 'deutsch' });
+  check('a row says which file it is in, and a \\nocite one is listed, not cited', (await deutschRow.innerText()).includes('deutsch · natbib.bib · Listed, not cited'), await deutschRow.innerText());
+  await deutschRow.locator('> button').click();
+  await deutschRow.getByRole('button', { name: 'Remove' }).click();
+  check('Remove asks for it too', (await panel(page).getByText('Listed, not cited. Remove it anyway?').count()) === 1);
+  await panel(page).getByRole('button', { name: 'Keep' }).click();
+  await panel(page).getByRole('button', { name: 'Paste BibTeX' }).click();
+  check('Paste BibTeX asks which file', JSON.stringify(await panel(page).getByLabel('Into').locator('option').allInnerTexts()) === JSON.stringify(['citations.bib', 'natbib.bib']));
+  await panel(page).getByLabel('Into').selectOption({ label: 'natbib.bib' });
+  await panel(page).getByLabel('BibTeX to add').focus();
+  await pasteText(page, '@misc{grover1996, title = {Again}}');
+  await page.waitForTimeout(150);
+  check('a key either file has is left out', (await panel(page).getByText('grover1996 is already in the .bib files.').count()) === 1);
+  await panel(page).getByLabel('BibTeX to add').fill('');
+  await panel(page).getByLabel('BibTeX to add').focus();
+  await pasteText(page, NEW_ENTRY);
+  const natBib = await until(async () => read(join(t, 'natbib.bib')) ?? '', (x) => x.includes('shor1997'), 4000);
+  check('a paste goes into the file picked', natBib === fixture('natbib.bib') + '\n' + NEW_ENTRY + '\n' && read(join(t, 'citations.bib')) === fixture('citations.bib'));
+  check('saying which', await noted(page, 'Added shor1997 to natbib.bib'));
+  // Another app gives the second file a key the first has: BibTeX takes the first.
+  writeFileSync(join(t, 'natbib.bib'), natBib + '\n@misc{kay2018, title = {Copy}}\n');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const dup = panel(page).locator('.refs-rows > li', { hasText: 'Copy' });
+  await dup.waitFor({ timeout: 3000 }).catch(() => {});
+  check('a key in both files says which BibTeX takes', (await dup.innerText().catch(() => '')).includes('citations.bib has this key too, and BibTeX takes it from there.'), await dup.innerText().catch(() => 'no row'));
+  writeFileSync(join(t, 'natbib.bib'), natBib);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(300);
+  const twoDone = compiles(t, 'two.tex', await tex(page));
+  check('latexmk compiles it, BibTeX reading both files', twoDone.problem === null && twoDone.bbl.includes('\\bibitem{deutsch}') && twoDone.bbl.includes('\\bibitem{kay2018}'), String(twoDone.problem));
+  await panel(page).getByRole('button', { name: 'Close' }).click();
+  // One of the two missing.
+  await openAt(page, join(t, 'gone.tex'), twoDoc.replace('\\bibliography{citations,natbib}', '\\bibliography{citations,gone}'));
+  await selectReferences(page);
+  await page.keyboard.press('Enter');
+  check('a file named and not there is said', (await panel(page).locator('.refs-where').innerText()).endsWith('gone.bib isn’t there, so BibTeX stops.'), await panel(page).locator('.refs-where').innerText());
+  check('in the block too', (await page.locator('.b-refs .refs-empty').innerText().catch(() => '')).startsWith('gone.bib isn’t beside the document, so BibTeX stops.'), await page.locator('.b-refs').innerText());
+  await panel(page).getByRole('button', { name: 'Close' }).click();
 
   // ---- The sample is saved first -----------------------------------------------------------------
   await inPage(page, (q) => q.showSample(), null);
