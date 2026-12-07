@@ -9,8 +9,9 @@
 //      for kind "circuit" or a histogram block for kind "histogram" when it
 //      reads as one (circuit.ts, histogram.ts), else one raw block. Other
 //      comment lines: a raw block.
-//   2. \begin{name} through its matching \end{name}: an equation, abstract or
-//      list block when its contents fit, else a raw block.
+//   2. \begin{name} through its matching \end{name}: an equation, abstract,
+//      list or image figure block when its contents fit (image.ts), else a
+//      raw block.
 //   3. \[ … \]: an equation block.
 //   4. \section{…} and the like, alone on a line: a heading block. A
 //      \paragraph{…} title starting a paragraph: that paragraph, with the
@@ -25,6 +26,7 @@ import type { Block, BlockData, Gap, List, ListItem, TexDocument } from './model
 import { parseInline } from './inline.ts';
 import { readCircuit } from './circuit.ts';
 import { readHistogram } from './histogram.ts';
+import { readImage } from './image.ts';
 import {
   findEnvEnd,
   findToken,
@@ -291,6 +293,9 @@ class BodyReader {
       else if (name === 'itemize' || name === 'enumerate') {
         const list = listData(name, this.s, afterBegin, end.start);
         if (list) data = { kind: 'list', list };
+      } else if (name === 'figure' || name === 'figure*') {
+        const placement = /^\[([^\]\n]*)\]/.exec(this.s.slice(afterBegin, end.start));
+        data = readImage(name, placement ? placement[1] : null, this.s.slice(afterBegin + (placement?.[0].length ?? 0), end.start));
       }
       return data ? { last, data } : this.raw(i, last);
     }

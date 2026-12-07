@@ -95,7 +95,7 @@ export function OutcomesColumn({ editor, id, figure }: { editor: Editor; id: str
   const order = result && !('error' in result) ? result.values.map((p, i) => ({ o: result.bits.length ? i.toString(2).padStart(result.bits.length, '0') : '', p })) : [];
   return (
     <div className="ce-settings outcomes" aria-label="Outcomes">
-      <div className="ce-set-h">Outcomes of Figure {figure}</div>
+      <div className="ce-set-h">{figure ? `Outcomes of Figure ${figure}` : 'Outcomes'}</div>
       {!result ? (
         <p className="ce-hint">Working out the chances…</p>
       ) : 'error' in result ? (
@@ -138,7 +138,7 @@ export function OutcomesColumn({ editor, id, figure }: { editor: Editor; id: str
         onMouseDown={(e) => e.preventDefault()}
         onClick={run}
       >
-        <Play size={14} aria-hidden /> {busy ? 'Running…' : now.run ? `Run into Figure ${now.run.figure}` : 'Run into a histogram'}
+        <Play size={14} aria-hidden /> {busy ? 'Running…' : now.run ? (now.run.figure ? `Run into Figure ${now.run.figure}` : 'Run into its histogram') : 'Run into a histogram'}
       </button>
       {why && result && !('error' in result) && <p className="field-problem">{why}</p>}
     </div>

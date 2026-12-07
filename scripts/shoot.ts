@@ -14,6 +14,7 @@
 //   node scripts/shoot.ts narrow narrow                narrow windows: the second row, the page fitted, Three panes
 //   node scripts/shoot.ts v0.3-round-1 v03             v0.3 round 1: the looks for histograms, figures, Bloch spheres, citations
 //   node scripts/shoot.ts v0.3-step-2 histogram        v0.3 step 2: Run, the histogram block, out of date, the Outcomes column
+//   node scripts/shoot.ts v0.3-step-3 image            v0.3 step 3: image figures: Figure, widths, drop and paste, the test file, Three panes
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -21,7 +22,7 @@
 // block, into screens/ only.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +33,7 @@ import type { DevHooks } from '../src/App.tsx';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation', 'narrow', 'v03' or 'histogram': one set of pictures alone
+const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation', 'narrow', 'v03', 'histogram' or 'image': one set of pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -1601,9 +1602,213 @@ const histogram: CompileShot[] = [
   },
 ];
 
+// v0.3 step 3: image figures (docs/SPEC.md, "Figure"). The documents are
+// opened under real folders (their text held in memory), so their images
+// are real files and they compile beside them.
+const imagesDrawn = (page: Page, n = 1) =>
+  page.waitForFunction((count) => document.querySelectorAll('.b-image [data-rendered="yes"]').length >= count, n, { timeout: 60000 });
+let imageWork: string | null = null;
+// A fresh folder for one picture, and the images to put in, outside it.
+function imageFolder(name: string): { dir: string; from: string } {
+  imageWork ??= mkdtempSync(join(tmpdir(), 'qutex-shoot-image-'));
+  const from = join(imageWork, 'from');
+  if (!existsSync(from)) {
+    mkdirSync(from, { recursive: true });
+    cpSync(new URL('../tests/fixtures/figures/grover-success.png', import.meta.url), join(from, 'Grover Success.png'));
+    execFileSync('/usr/bin/sips', ['-s', 'format', 'heic', join(from, 'Grover Success.png'), '--out', join(from, 'photo.heic')], { stdio: 'pipe' });
+  }
+  const dir = join(imageWork, name);
+  mkdirSync(dir, { recursive: true });
+  return { dir, from };
+}
+async function openReal(page: Page, path: string, text: string) {
+  await inPage(page, (q, [p, t]: [string, string]) => {
+    q.fake.put(p, t);
+    return q.open(p);
+  }, [path, text] as [string, string]);
+  await page.waitForFunction((t) => (window as unknown as { currentTex?: () => string }).currentTex?.() === t, text);
+  await compiledNow(page);
+}
+// The test file where it is: its images beside it in tests/fixtures/figures/.
+const IMAGES_AT = fileURLToPath(new URL('../tests/fixtures/images.tex', import.meta.url));
+async function openImages(page: Page, text = fixture('images.tex')) {
+  await openReal(page, IMAGES_AT, text);
+  await imagesDrawn(page, 5);
+  await page.waitForTimeout(300);
+}
+async function selectImage(page: Page, nth = 0) {
+  await bringUp(page, '.b-image', nth);
+  await page.locator('.b-image .fig-picture').nth(nth).click();
+  await page.waitForTimeout(200);
+}
+// The sample as a saved file, with Figure picked and an image put in after
+// the first section's paragraph.
+async function figureIn(page: Page, name: string) {
+  const { dir, from } = imageFolder(name);
+  await openReal(page, join(dir, 'grover.tex'), SMALL);
+  await cursorAt(page, 'queries.');
+  await inPage(page, (q, p: string) => void q.fake.answers.push(p), join(from, 'Grover Success.png'));
+  await page.locator('.titlebar').getByRole('button', { name: 'Figure', exact: true }).click();
+  await imagesDrawn(page);
+  await page.keyboard.type('The chance of finding the marked item after k iterations.');
+  await page.waitForTimeout(300);
+  return { dir, from };
+}
+// Files dragged over the page at (x, y), dropped unless `over` alone.
+async function dragFiles(page: Page, files: { name: string; type: string; base64: string }[], x: number, y: number, over = false) {
+  await page.evaluate(
+    ([fs, px, py, o]) => {
+      const dt = new DataTransfer();
+      for (const f of fs as { name: string; type: string; base64: string }[])
+        dt.items.add(new File([Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))], f.name, { type: f.type }));
+      const at = document.elementFromPoint(px as number, py as number) ?? document.querySelector('main')!;
+      for (const type of o ? ['dragenter', 'dragover'] : ['dragenter', 'dragover', 'drop']) {
+        const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: px as number, clientY: py as number });
+        Object.defineProperty(e, 'dataTransfer', { value: dt });
+        at.dispatchEvent(e);
+      }
+    },
+    [files, x, y, over] as const,
+  );
+}
+const asFile = (name: string, type: string, bytes: Buffer | string) => ({ name, type, base64: Buffer.from(bytes).toString('base64') });
+const image: CompileShot[] = [
+  {
+    png: 'figure-button.png',
+    about:
+      'Figure in the toolbar (an image icon, beside Circuit) opens macOS’s Open dialog for a PDF, PNG or JPG (or a photo: HEIC, TIFF, GIF, BMP, WebP). “Grover Success.png” picked: copied into figures/ beside the file as grover-success.png, put in after the paragraph with the cursor at 80% of the text width, labelled fig:grover-success, and the caption typed. graphicx went into the preamble. Notices say both.',
+    run: async (page) => {
+      await figureIn(page, 'button');
+      await bringUp(page, '.b-image');
+    },
+  },
+  {
+    png: 'settings.png',
+    about:
+      'The figure selected: its toolbar has Replace…, Width (Half, 80%, Full) and Settings. Half picked, Settings open: Label and Placement as for circuits, the slider for any width from 10% to 100% (its words say of what), and where the file is.',
+    run: async (page) => {
+      await figureIn(page, 'settings');
+      await page.locator('.b-image .fig-picture').click();
+      const bar = page.getByRole('toolbar', { name: 'Image block' });
+      await bar.getByRole('radio', { name: 'Half', exact: true }).click();
+      await bar.getByRole('button', { name: 'Settings' }).click();
+      await closeNotices(page);
+      await bringUp(page, '.b-image');
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'drop.png',
+    about: 'An image dragged from Finder over the page: a blue line shows the gap between blocks where it will go (here under the first section’s paragraph). Dropped, it is copied into figures/ and goes there.',
+    run: async (page) => {
+      const { dir } = imageFolder('drop');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+      const p = (await page.locator('.ProseMirror > p').first().boundingBox())!;
+      await dragFiles(page, [asFile('plot.png', 'image/png', readFileSync(new URL('../tests/fixtures/figures/grover-success.png', import.meta.url)))], p.x + 200, p.y + p.height - 4, true);
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'notices.png',
+    about:
+      'A HEIC photo and an SVG dropped together, then an image pasted. The SVG is refused in red with what to do instead, and stays until closed; three notices show at once, so the oldest blue one (Made photo.heic into a PNG: figures/photo.png) gave way to it. The HEIC is Figure 2, the pasted image (pasted-1.png) Figure 1.',
+    run: async (page) => {
+      const { dir, from } = imageFolder('notices');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+      const p = (await page.locator('.ProseMirror > p').first().boundingBox())!;
+      await dragFiles(page, [asFile('photo.heic', 'image/heic', readFileSync(join(from, 'photo.heic'))), asFile('diagram.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>')], p.x + 200, p.y + p.height - 4);
+      await imagesDrawn(page);
+      await cursorAt(page, 'queries.');
+      await page.evaluate((b64) => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'image.png', { type: 'image/png' }));
+        const e = new Event('paste', { bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'clipboardData', { value: dt });
+        (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor.view.dom.dispatchEvent(e);
+      }, readFileSync(new URL('../tests/fixtures/figures/grover-success.png', import.meta.url)).toString('base64'));
+      await imagesDrawn(page, 2);
+      await bringUp(page, '.b-image');
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'two-columns.png',
+    about:
+      'The image figures test file (two columns): the first as QuTeX writes it (a PDF, drawn by pdf.js), then his paper’s form, figure*[t] with 0.87\\textwidth and a PNG. Read as image figures and written back byte for byte. Page shows one column; the PDF has two.',
+    run: async (page) => {
+      await openImages(page);
+    },
+  },
+  {
+    png: 'caption-above.png',
+    about: 'A caption above its image (as some papers have it) is shown above it, and written above it again. A JPG at half the column (.5\\columnwidth). Below it, a figure with no width: the image at its own size, as pdfLaTeX sets it.',
+    run: async (page) => {
+      await openImages(page);
+      await bringUp(page, '.b-image', 2);
+    },
+  },
+  {
+    png: 'tex-tree-and-raw.png',
+    about:
+      'An image found in TeX’s own tree (example-image-a, by kpsewhich), with a label and no caption, so no number, as in LaTeX. Below, the three figures QuTeX leaves as raw LaTeX: two images in one, scale=0.5, and a label before its caption.',
+    run: async (page) => {
+      await openImages(page);
+      await bringUp(page, '.b-image', 4);
+    },
+  },
+  {
+    png: 'full-width.png',
+    about: 'In two columns the first figure selected, Settings open: its width is a share of the column, and Full width (figure*) is there to tick.',
+    run: async (page) => {
+      await openImages(page);
+      await selectImage(page, 0);
+      await page.getByRole('toolbar', { name: 'Image block' }).getByRole('button', { name: 'Settings' }).click();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'missing.png',
+    about: 'A figure whose file isn’t there (a file moved away): it says so and how to fix it, with Replace… on its toolbar. When the file comes back, the window coming forward draws it.',
+    run: async (page) => {
+      const { dir } = imageFolder('missing');
+      await openReal(page, join(dir, 'grover.tex'), SMALL.replace('\\section{One iteration}', '\\begin{figure}[ht]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{figures/old-plot.pdf}\n  \\caption{A plot whose file was moved.}\n  \\label{fig:old}\n\\end{figure}\n\n\\section{One iteration}'));
+      await page.waitForSelector('.b-image [data-state="missing"]');
+      await selectImage(page, 0);
+    },
+  },
+  {
+    png: 'panes.png',
+    about: 'Three panes, an image figure selected: Replace… and the width at the top, then Caption, Label, Placement, Full width (two columns), the slider, the file, and the LaTeX it writes.',
+    run: async (page) => {
+      await openImages(page);
+      await toPanes(page);
+      await page.getByRole('tab', { name: 'Selected block' }).click();
+      await selectImage(page, 1);
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'toolbar-1470.png',
+    about: 'The toolbar at 1470 wide with a saved file and the Figure button: as before this step, the insert buttons show their icons only here (a saved file needed that before Figure too); the step changes 30px later than before, the button’s width.',
+    run: async (page) => {
+      const { dir } = imageFolder('toolbar');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+    },
+  },
+  {
+    png: 'narrow-720.png',
+    width: 720,
+    about: 'The window at its narrowest, 720: the second row holds the text and insert buttons, Figure among them, with their words. The buttons sit a little closer here than at 1000 so the row fits.',
+    run: async (page) => {
+      const { dir } = imageFolder('narrow');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'v03' ? v03 : only === 'histogram' ? histogram : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'v03' ? v03 : only === 'histogram' ? histogram : only === 'image' ? image : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();
@@ -1652,6 +1857,7 @@ try {
 } finally {
   await browser.close();
   await server.close();
+  if (imageWork) rmSync(imageWork, { recursive: true, force: true });
 }
 
 // Pictures of the real window, taken by hand with screencapture (HANDOFF.md).
@@ -1678,6 +1884,12 @@ const real = [
   { png: 'real-735-panes.png', about: 'The same window after a click on Panes: Three panes under 1000 wide starts with the sidebar hidden, so the column keeps room to read; the sidebar button brings it back.' },
   { png: 'real-1280-panes.png', about: 'The same window made 1280 wide again: the sidebar it hid comes back by itself, and the toolbar is back in one row.' },
   { png: 'real-punct-750.png', about: 'The real app (Tauri, macOS) on a copy of punct.png’s text, its window made 750 wide by script, a width where Playwright’s WebKit hangs the “!” after |11⟩ (746 to 755): the real window does the same, the “!” beside |11⟩ at the end of the third line.' },
+  { png: 'real-open.png', about: 'The real app (Tauri, macOS; release build, scratch home) on a copy of the image figures test file, Figure 3 clicked in the outline: the PNG (Figure 2) and the JPG (Figure 3) read by the Rust back end (read_image) and drawn from blob: addresses under the app’s own policy; Figure 1, the PDF, by pdf.js. Compiled in the file’s folder: PDF up to date.' },
+  { png: 'real-picked.png', about: 'The real app: Figure in the toolbar opened macOS’s Open dialog; “Plot One.png” typed in with ⌘⇧G and opened. Copied into figures/ as plot-one.png (the same bytes), put in after the selected Figure 3 at 80%, the cursor in its caption; autosaved into the file.' },
+  { png: 'real-pasted.png', about: 'The real app: a PNG put on the pasteboard and ⌘V pressed with the cursor in Figure 4’s caption: saved as figures/pasted-1.png (the same bytes) and put in as Figure 5. One ⌘Z took it out of the file again; the file stayed in figures/.' },
+  { png: 'real-forward.png', about: 'The real app: Figure 4 replaced with a HEIC through Replace… (made into figures/photo.png by sips in the Rust back end); then that file rotated from outside while the app was behind. Brought forward, the window read it again and drew it turned.' },
+  { png: 'real-drop-line.png', about: 'The real app: “Plot One.png” dragged from a Finder window and held over the page: the blue line under the first paragraph. Let go, the figure went there (before Figure 1). The first try put it at the cursor instead: Tauri’s drop position on macOS is in points, not pixels as it says, and was halved; fixed here.' },
+  { png: 'real-numbers.png', about: 'The real app after his answers: an image pasted twice. The first, with a caption typed, is Figure 1; the second has no caption yet, so no number, as in LaTeX (the Outline says “Image, no caption”). The same image again used the file already there: “Used the existing figures/pasted-1.png”.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

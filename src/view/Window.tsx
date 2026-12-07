@@ -17,6 +17,7 @@ import { Save, Settings } from 'lucide-react';
 import { NodeSelection } from '@tiptap/pm/state';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { mapPosition } from '../editor/place.ts';
 import { editMenu } from '../editor/editMenu.ts';
@@ -54,7 +55,14 @@ import type { Selection, Transaction } from '@tiptap/pm/state';
 import { Atom } from 'lucide-react';
 import type { Pictures } from '../circuit/picture.ts';
 import { CircuitContext } from '../editor/views/circuitContext.ts';
-import type { CircuitSetting } from '../editor/views/circuitContext.ts';
+import type { CircuitSetting, ImageActions } from '../editor/views/circuitContext.ts';
+import { changeImage, dropTarget, insertImages } from '../editor/images.ts';
+import type { DropAt } from '../editor/images.ts';
+import { MISSING, fileSource, sourceName } from '../file/images.ts';
+import type { ImageFiles, ImageSource, Imported } from '../file/images.ts';
+import { graphicsPath, imageFileKind, refusal } from '../latex/image.ts';
+import { ImageInspector } from './ImageInspector.tsx';
+import { imageAttrs } from '../editor/views/ImageView.tsx';
 import { OPEN_CIRCUIT, backToFigure, circuitAt, keepMyLatex, rewriteFromCircuit, rewriteFromHistogram } from '../editor/circuits.ts';
 import { HistogramInspector } from './HistogramInspector.tsx';
 import { useNarrow } from './useNarrow.ts';
@@ -71,6 +79,18 @@ import { BlochDock, CitePicker, LookInspector, ReferencesPanel, V03, lookKind, u
 import type { Notice } from './Notices.tsx';
 
 const NOTES_SHOWN = 3; // the newest notes, when several are up at once
+
+// The notices kept when there are too many: the oldest plain notes go
+// first, as a problem stays until it is closed (an SVG refused, then three
+// images put in by the same drop, would otherwise push the refusal out).
+function keepShown(list: Notice[]): Notice[] {
+  const kept = [...list];
+  while (kept.length > NOTES_SHOWN) {
+    const plain = kept.findIndex((n) => !n.problem);
+    kept.splice(plain >= 0 ? plain : 0, 1);
+  }
+  return kept;
+}
 const NOTICE_GAP = 12; // between the line being typed and the notices over the page
 const FOLLOW_MS = 15_000; // how long the cursor is kept in view as pictures draw after an edit
 const NARROW_PANES = 1000; // below this window width, Three panes starts with the sidebar hidden
@@ -102,6 +122,23 @@ export interface WindowActions {
   // Asks where with a Save dialog (starting at `suggested`, a path or a
   // name), then writes the file; its path, or null when cancelled or failed.
   saveFile(suggested: string, text: string, notOver: string | null): Promise<string | null>;
+  images: ImageFiles; // image figures' files
+  pickImage(): Promise<string | null>; // the Open dialog for Image… and Replace…
+}
+
+// "Copied Plot One.png into figures/ as plot-one.png", and the like: what
+// putting an image in did on disk. Nothing for a file used where it is
+// (one already in the document's folder, figures/ included); "Used the
+// existing figures/plot-one.png" when the very same image was already
+// there (his wording, 2026-12-06).
+function copiedNote(doc: string, source: ImageSource, { path, existing }: Imported): string | null {
+  if (!path.startsWith('figures/')) return null;
+  if ('path' in source && source.path === `${doc.slice(0, doc.lastIndexOf('/'))}/${path}`) return null;
+  if (existing) return `Used the existing ${path}`;
+  if ('bytes' in source && source.pasted) return `Saved the pasted image as ${path}`;
+  const name = sourceName(source).split(/[\\/]/).pop()!;
+  if (imageFileKind(name) === 'convert') return `Made ${name} into a PNG: ${path}`;
+  return `Copied ${name} into figures/${path.slice('figures/'.length) === name ? '' : ` as ${path.slice('figures/'.length)}`}`;
 }
 
 // The selected block's tab in Three panes: its kind and the LaTeX it
@@ -136,6 +173,11 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
         const figure = numbersKey.getState(e.state)?.numbers.figure.get(id) ?? '';
         return { kind, id, latex, circuit: null, handEdited, offer, histogram: { figure, caption: d?.kind === 'histogram' && d.caption ? writeInline(d.caption) : '' } };
       }
+      if (node.type.name === 'image') {
+        const d = nodeData(node);
+        const figure = numbersKey.getState(e.state)?.numbers.figure.get(id) ?? '';
+        return { kind, id, latex, circuit: null, handEdited, offer, image: { attrs: imageAttrs(node.attrs), figure, caption: d?.kind === 'image' && d.caption ? writeInline(d.caption) : '' } };
+      }
       return { kind, id, latex, circuit: null, handEdited, offer };
     },
     equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
@@ -145,6 +187,8 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
   if (V03 && !shown.circuit && lookKind(shown.latex)) return <LookInspector editor={editor} latex={shown.latex} />;
   if ('histogram' in shown && shown.histogram)
     return <HistogramInspector key={shown.id} editor={editor} id={shown.id} figure={shown.histogram.figure} caption={shown.histogram.caption} latex={shown.latex} />;
+  if ('image' in shown && shown.image)
+    return <ImageInspector key={shown.id} editor={editor} attrs={shown.image.attrs} figure={shown.image.figure} caption={shown.image.caption} latex={shown.latex} />;
   if (shown.circuit) {
     const { attrs, figure, caption } = shown.circuit;
     return (
@@ -154,7 +198,7 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
           <span className="pane-title" data-kind="Circuit">
             Circuit
           </span>
-          <span className="muted">Figure {figure}</span>
+          {figure && <span className="muted">Figure {figure}</span>}
         </div>
         <div className="insp-actions">
           <EditCircuitButton id={attrs.id} className="text-btn primary" />
@@ -341,7 +385,7 @@ export function Window(props: {
   const noteId = useRef(0);
   const showNote = useCallback((text: string, problem = false) => {
     const note: Notice = { id: ++noteId.current, key: text, text, problem };
-    setNotes((list) => [...list.filter((n) => n.key !== text), note].slice(-NOTES_SHOWN));
+    setNotes((list) => keepShown([...list.filter((n) => n.key !== text), note]));
   }, []);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const closeNotice = useCallback((key: string) => {
@@ -466,6 +510,133 @@ export function Window(props: {
     };
   }, [editor, showNote]);
 
+  // ---- Image figures (docs/SPEC.md, "Figure") ----
+  // Images picked, dropped or pasted are copied into figures/ beside the
+  // document, then put in figures. The sample has no folder: it is saved
+  // first (the Save dialog), as the image needs a place beside it.
+  const folderFor = useCallback(async (): Promise<string | null> => {
+    if (session.getStatus().path === null && !(await session.save('user'))) return null;
+    return session.getStatus().path;
+  }, [session]);
+  const copyIn = useCallback(
+    async (sources: ImageSource[]): Promise<string[] | null> => {
+      const usable = sources.filter((s) => {
+        const why = refusal(sourceName(s));
+        if (why) showNote(why, true);
+        return !why;
+      });
+      if (!usable.length) return null;
+      const doc = await folderFor();
+      if (!doc) return null;
+      const paths: string[] = [];
+      for (const s of usable) {
+        try {
+          const done = await actions.images.copyIn(doc, s);
+          paths.push(done.path);
+          const said = copiedNote(doc, s, done);
+          if (said) showNote(said);
+        } catch (e) {
+          showNote(`Couldn’t put in ${sourceName(s).split(/[\\/]/).pop()}: ${String(e)}`, true);
+        }
+      }
+      return paths;
+    },
+    [actions, folderFor, showNote],
+  );
+  const addImages = useCallback(
+    async (sources: ImageSource[], at: DropAt | null) => {
+      const paths = await copyIn(sources);
+      if (paths?.length && editor && !editor.isDestroyed) insertImages(editor.view, paths, at);
+    },
+    [copyIn, editor],
+  );
+  const pickImage = useCallback(async () => {
+    const path = await actions.pickImage();
+    if (path) await addImages([{ path }], null);
+  }, [actions, addImages]);
+  const replaceImage = useCallback(
+    async (id: string) => {
+      const path = await actions.pickImage();
+      const paths = path ? await copyIn([{ path }]) : null;
+      if (paths?.length && editor && !editor.isDestroyed) changeImage(editor.view, id, { path: paths[0] });
+    },
+    [actions, copyIn, editor],
+  );
+  useEffect(() => {
+    if (!editor) return;
+    const storage = storageOf(editor.storage);
+    storage.images = { pick: () => void pickImage(), add: (sources, at) => void addImages(sources, at) };
+    return () => {
+      storage.images = null;
+    };
+  }, [editor, pickImage, addImages]);
+  // The files are read again when the window comes forward: an image may
+  // have been exported again under the same name meanwhile.
+  const [seen, setSeen] = useState(0);
+  useEffect(() => {
+    const forward = () => setSeen((n) => n + 1);
+    addEventListener('focus', forward);
+    return () => removeEventListener('focus', forward);
+  }, []);
+  // Dropping image files from Finder (his pick of 2026-12-06): a line shows
+  // the gap between blocks where they will go. The app hears the drop from
+  // Tauri, with the files' paths; a plain browser (the checks in scripts/)
+  // from the page, with the files' bytes.
+  const [dropLine, setDropLine] = useState<{ top: number; left: number; width: number } | null>(null);
+  useEffect(() => {
+    if (!editor) return;
+    const view = editor.view;
+    const hasImages = (names: string[]) => names.some((n) => ['as-is', 'convert'].includes(imageFileKind(n)));
+    if (isTauri()) {
+      let images = false;
+      // Tauri calls the position physical, but on macOS wry gives the
+      // window's points as AppKit has them (wry 0.58, drag_drop.rs), so
+      // they are used as they are there. Halved, a drop by the text missed it
+      // and went to the cursor (found in the real app, 2026-12-06).
+      const scale = /Mac/.test(navigator.userAgent) ? 1 : window.devicePixelRatio || 1;
+      const stop = getCurrentWebview().onDragDropEvent(({ payload: p }) => {
+        if (p.type === 'leave') return setDropLine(null);
+        const x = p.position.x / scale;
+        const y = p.position.y / scale;
+        if (p.type === 'enter') images = hasImages(p.paths);
+        if (p.type === 'enter' || p.type === 'over') return setDropLine(images ? (dropTarget(view, x, y)?.line ?? null) : null);
+        setDropLine(null);
+        const target = dropTarget(view, x, y);
+        void addImages(
+          p.paths.map((path) => ({ path })),
+          target?.at ?? null,
+        );
+      });
+      return () => void stop.then((unlisten) => unlisten());
+    }
+    const files = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+    const over = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      setDropLine(dropTarget(view, e.clientX, e.clientY)?.line ?? null);
+    };
+    const leave = (e: DragEvent) => {
+      if (files(e) && !view.dom.contains(e.relatedTarget as Node | null)) setDropLine(null);
+    };
+    const drop = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDropLine(null);
+      const at = dropTarget(view, e.clientX, e.clientY)?.at ?? null;
+      void Promise.all([...(e.dataTransfer?.files ?? [])].map((f) => fileSource(f, false))).then((sources) => addImages(sources, at));
+    };
+    const page = view.dom.closest('main') ?? view.dom;
+    page.addEventListener('dragover', over as EventListener);
+    page.addEventListener('dragleave', leave as EventListener);
+    page.addEventListener('drop', drop as EventListener, true);
+    return () => {
+      page.removeEventListener('dragover', over as EventListener);
+      page.removeEventListener('dragleave', leave as EventListener);
+      page.removeEventListener('drop', drop as EventListener, true);
+    };
+  }, [editor, addImages]);
+
   // A block typed or changed that needs a package the preamble doesn't
   // load: the \usepackage line is added, and a notice says so.
   useEffect(() => {
@@ -568,9 +739,22 @@ export function Window(props: {
     },
   });
   const columns = twoColumn(preamble, rawTexts ? [rawTexts] : []);
+  const search = useMemo(() => graphicsPath(preamble), [preamble]);
+  const imageActions = useMemo<ImageActions>(
+    () => ({
+      read: (path) => (status.path === null ? Promise.reject(MISSING) : actions.images.read(status.path, path, search)),
+      pick: () => void pickImage(),
+      add: (sources, at) => void addImages(sources, at),
+      replace: (id) => void replaceImage(id),
+      saved: status.path !== null,
+      seen,
+    }),
+    [actions, status.path, search, pickImage, addImages, replaceImage, seen],
+  );
   const circuitSetting = useMemo<CircuitSetting>(
     () => ({
       pictures: actions.pictures,
+      images: imageActions,
       layout,
       twoColumn: columns,
       editing: editingId ?? null,
@@ -584,7 +768,7 @@ export function Window(props: {
         },
       },
     }),
-    [actions, layout, columns, showNote, status.path, editingId, editCircuit],
+    [actions, imageActions, layout, columns, showNote, status.path, editingId, editCircuit],
   );
 
   const compileNow = useCallback(() => compiler.compileNow(), [compiler]);
@@ -689,6 +873,7 @@ export function Window(props: {
       )}
       {lookDock && !circuitEditor && <BlochDock editor={editor} />}
       </CircuitContext.Provider>
+      {dropLine && <div className="drop-line" style={dropLine} aria-hidden />}
       <Notices notices={notices} onClose={closeNotice} ref={noticesEl} />
       <StatusBar session={session} compiler={compiler} pages={pdfDoc?.numPages ?? null} />
     </div>

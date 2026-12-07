@@ -10,6 +10,7 @@ import { provides } from '../latex/preamble.ts';
 import type { Package } from '../latex/preamble.ts';
 import { CIRCUIT_PACKAGES } from '../latex/circuit.ts';
 import { HISTOGRAM_PACKAGES } from '../latex/histogram.ts';
+import { IMAGE_PACKAGES } from '../latex/image.ts';
 
 const KET = /\\(ket|bra|braket|Ket|Bra|Braket)(?![A-Za-z])/;
 // amsmath's in inline math: its matrices and cases (the |ψ⟩ menu puts a
@@ -19,7 +20,7 @@ const AMS = /\\begin\{(pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|matrix|smallmatri
 // What a top-level block needs: amsmath for an equation (equation*, align),
 // \eqref and amsmath's own in inline math, braket for \ket and \bra in math,
 // enumitem for a lettered list, TikZ, quantikz2 and adjustbox for a circuit,
-// pgfplots for a histogram.
+// pgfplots for a histogram, graphicx for an image.
 export function nodeNeeds(node: PMNode): Package[] {
   const needs = new Set<Package>();
   const math = (latex: unknown) => {
@@ -36,6 +37,7 @@ export function nodeNeeds(node: PMNode): Package[] {
     else if (n.type.name === 'list' && a.style === 'lettered') needs.add('enumitem');
     else if (n.type.name === 'circuit') for (const p of CIRCUIT_PACKAGES) needs.add(p);
     else if (n.type.name === 'histogram') for (const p of HISTOGRAM_PACKAGES) needs.add(p);
+    else if (n.type.name === 'image') for (const p of IMAGE_PACKAGES) needs.add(p);
   };
   visit(node);
   node.descendants((n) => void visit(n));

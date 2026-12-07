@@ -104,19 +104,22 @@ export const outOfDate = (f: Freshness) => f.kind !== 'fresh' && f.kind !== 'che
 export function StaleNote({ editor, id, d, f }: { editor: Editor; id: string; d: HistogramData; f: Freshness }) {
   if (!outOfDate(f)) return null;
   const counts = d.bars === 'exact' ? 'chances' : 'counts';
+  // The circuit by its number, or "its circuit" when it has no caption (and so no number).
+  const circuit = 'figure' in f && f.figure ? `Figure ${f.figure}` : 'its circuit';
+  const Circuit = circuit[0].toUpperCase() + circuit.slice(1);
   const text =
     f.kind === 'changed'
       ? d.bars === 'exact'
-        ? `Figure ${f.figure} changed after these chances were worked out, so they are out of date.`
-        : `Figure ${f.figure} changed after this run, so these counts are out of date.`
+        ? `${Circuit} changed after these chances were worked out, so they are out of date.`
+        : `${Circuit} changed after this run, so these counts are out of date.`
       : f.kind === 'differs'
         ? d.bars === 'exact'
-          ? `These ${counts} aren’t what Figure ${f.figure} gives.`
-          : `These ${counts} aren’t what Figure ${f.figure} gives with ${d.shots} shots and seed ${d.seed}.`
+          ? `These ${counts} aren’t what ${circuit} gives.`
+          : `These ${counts} aren’t what ${circuit} gives with ${d.shots} shots and seed ${d.seed}.`
         : f.kind === 'no-circuit'
           ? `This histogram was run from a circuit marked ${f.from}, which isn’t in the document. Pick its circuit under Counts of.`
           : f.kind === 'cannot-run'
-            ? `Figure ${f.figure} can’t be run now. ${f.error}`
+            ? `${Circuit} can’t be run now. ${f.error}`
             : '';
   const canRun = f.kind === 'changed' || f.kind === 'differs';
   return (
@@ -177,7 +180,11 @@ export function RunCircuitButton({ editor, id, className }: { editor: Editor; id
       return h ? (numbersKey.getState(e.state)?.numbers.figure.get(String(h.node.attrs.id)) ?? '') : null;
     },
   });
-  const title = into !== null ? `Run the circuit again into Figure ${into}` : 'Run the circuit and put its counts under it as a histogram';
+  const title = into
+    ? `Run the circuit again into Figure ${into}`
+    : into === ''
+      ? 'Run the circuit again into its histogram'
+      : 'Run the circuit and put its counts under it as a histogram';
   return (
     <button
       type="button"
@@ -337,7 +344,7 @@ export function CountsOfField({ editor, d, id }: { editor: Editor; d: HistogramD
         {!here && <option value={d.from}>{d.from}, not in the document</option>}
         {circuits.map((c) => (
           <option key={c.marker} value={c.marker}>
-            Figure {c.figure}, circuit
+            {c.figure ? `Figure ${c.figure}, circuit` : `Circuit ${c.marker}, no caption`}
           </option>
         ))}
       </select>

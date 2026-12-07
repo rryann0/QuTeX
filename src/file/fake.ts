@@ -91,6 +91,10 @@ export function makeFake(): Fake {
       asked.push('Open');
       return answers.shift() ?? null;
     },
+    async pickImage() {
+      asked.push('Pick an image');
+      return answers.shift() || null;
+    },
     async pickToSave(name) {
       asked.push(`Save ${name}`);
       return answers.shift() ?? null;

@@ -561,7 +561,8 @@ try {
     await dock.waitFor({ timeout: 5000 });
     await settle(page, 300);
     check('a new circuit opens the editor on it, empty, the keys in its grid (his pick)', (await ops.count()) === 0 && (await dock.locator('.ce-wire').count()) === 2 && (await active(page)) === 'grid');
-    check('its bar names it Figure 1', /Figure 1\b/.test(await bar.innerText()));
+    // LaTeX numbers a figure at its caption, so a new one has no number yet.
+    check('its bar gives no figure number until it has a caption', !/Figure/.test(await bar.innerText()), await bar.innerText());
     await page.keyboard.press('h');
     await page.keyboard.press('c');
     await page.keyboard.press('m');
@@ -579,6 +580,7 @@ try {
     const fig = await figure(page, 'fig:circuit-1');
     check('the caption typed is written', (await tex(page)).includes('\\caption{Three gates typed in the grid.}'));
     check('its picture is drawn by TeX', await drawn(fig));
+    check('with its caption it is Figure 1', (await fig.locator('.fl').innerText().catch(() => '')).trim() === 'Figure 1:');
     written.push({ name: 'new-circuit', text: await tex(page) });
   }
 

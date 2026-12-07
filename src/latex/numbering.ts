@@ -10,7 +10,7 @@ export interface Numbers {
   // per numbered row (an align can have several, or none).
   heading: Map<string, string>;
   equation: Map<string, (string | null)[]>;
-  figure: Map<string, string>; // a circuit's or histogram's figure number
+  figure: Map<string, string>; // a circuit's, histogram's or image's figure number
   labels: Map<string, string>; // label -> number, for \ref and \eqref
 }
 
@@ -46,9 +46,13 @@ const unnumberedRow = (row: string) => /\\(nonumber|notag)\b/.test(row);
 
 const SECTION_LEVEL: Record<string, number> = { section: 1, subsection: 2, subsubsection: 3 };
 
-// Things in raw LaTeX that take a number, in the order they appear.
+// Things in raw LaTeX that take a number, in the order they appear. A figure
+// or table takes its number at each \caption inside it, as in LaTeX, so one
+// with no caption has none; a subfigure's caption numbers the subfigure. A
+// float is a group: once it ends, a \label takes the number from before it
+// again (checked with pdfLaTeX, 2026-12-06).
 const RAW_COUNTED =
-  /(?:^|\n)[ \t]*\\(section|subsection|subsubsection)(\*?)|\\begin\{(equation|figure|table)\*?\}|\\label\{([^{}]*)\}/g;
+  /(?:^|\n)[ \t]*\\(?<sec>section|subsection|subsubsection)(?<secStar>\*?)|\\begin\{(?<begin>equation|figure|table|subfigure)(?<beginStar>\*?)\}|\\end\{(?<end>figure|table|subfigure)\*?\}|(?<caption>\\caption)(?![A-Za-z@*])|\\label\{(?<label>[^{}]*)\}/g;
 
 export function numbering(blocks: Block[]): Numbers {
   const heading = new Map<string, string>();
@@ -81,17 +85,35 @@ export function numbering(blocks: Block[]): Numbers {
       });
       if (b.label) labels.set(b.label, current);
       equation.set(b.id, nums);
-    } else if (b.kind === 'circuit' || b.kind === 'histogram') {
-      current = String(++fig);
-      figure.set(b.id, current);
+    } else if (b.kind === 'circuit' || b.kind === 'histogram' || b.kind === 'image') {
+      // Numbered only with a caption, as LaTeX numbers a figure at its
+      // \caption (his pick of 2026-12-06); a label without one takes the
+      // number from before the figure, as in LaTeX, and so does any label
+      // after the figure.
+      const before = current;
+      if (b.caption?.length) figure.set(b.id, (current = String(++fig)));
       if (b.label) labels.set(b.label, current);
+      current = before;
     } else if (b.kind === 'raw') {
+      let float: 'figure' | 'table' | null = null;
+      let outside = current; // the number from before the float
+      let sub = 0;
       for (const m of b.latex.matchAll(RAW_COUNTED)) {
-        if (m[1] && !m[2]) stepSection(SECTION_LEVEL[m[1]]);
-        else if (m[3] === 'equation' && !m[0].includes('*')) current = String(++eq);
-        else if (m[3] === 'figure') current = String(++fig);
-        else if (m[3] === 'table') current = String(++tab);
-        else if (m[4] !== undefined) labels.set(m[4], current);
+        const g = m.groups!;
+        if (g.sec && !g.secStar) stepSection(SECTION_LEVEL[g.sec]);
+        else if (g.begin === 'equation' && !g.beginStar) current = String(++eq);
+        else if (g.begin === 'figure' || g.begin === 'table') {
+          float = g.begin;
+          outside = current;
+        }
+        else if (g.begin === 'subfigure') sub++;
+        else if (g.end === 'subfigure') sub = Math.max(0, sub - 1);
+        else if (g.end) {
+          float = null;
+          current = outside;
+        }
+        else if (g.caption && float && !sub) current = String(float === 'figure' ? ++fig : ++tab);
+        else if (g.label !== undefined) labels.set(g.label, current);
       }
     }
   }

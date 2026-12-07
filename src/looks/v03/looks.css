@@ -1,10 +1,8 @@
 /* Round 1 of v0.3 (src/looks/v03/): the new blocks' looks. Loaded only with
    ?v03=a or ?v03=b in development. The colours proposed for the new kinds:
-   figure slate, Bloch sphere magenta, references stone (histogram green is
-   in styles.css since step 2). Red stays for errors. */
+   Bloch sphere magenta, references stone (histogram green is in styles.css
+   since step 2, image slate since step 3). Red stays for errors. */
 :root {
-  --k-fig: #475569;
-  --k-fig-soft: #eef2f6;
   --k-bloch: #a21caf;
   --k-bloch-soft: #fbeefc;
   --k-refs: #78716c;
@@ -12,7 +10,6 @@
 }
 
 /* The new blocks are raw LaTeX blocks underneath: none of raw LaTeX's box. */
-.ProseMirror > .block.b-raw[data-kind='Figure'],
 .ProseMirror > .block.b-raw[data-kind='Bloch sphere'],
 .ProseMirror > .block.b-raw[data-kind='References'] {
   font-family: var(--paper);
@@ -36,13 +33,6 @@
 }
 
 /* Kind colours: outline dots, the insert list, the selected block, pane titles. */
-.ProseMirror > .block.selected[data-kind='Figure']:not(.has-error) {
-  outline-color: var(--k-fig);
-}
-.ProseMirror > .block.selected[data-kind='Figure']::after {
-  color: var(--k-fig);
-  background: var(--k-fig-soft);
-}
 .ProseMirror > .block.selected[data-kind='Bloch sphere']:not(.has-error) {
   outline-color: var(--k-bloch);
 }
@@ -57,10 +47,6 @@
   color: var(--k-refs);
   background: var(--k-refs-soft);
 }
-.pane-title[data-kind='Figure'],
-.insert button[data-kind='figure'] > span {
-  color: var(--k-fig);
-}
 .pane-title[data-kind='Bloch sphere'],
 .insert button[data-kind='bloch'] > span {
   color: var(--k-bloch);
@@ -69,7 +55,6 @@
 .insert button[data-kind='references'] > span {
   color: var(--k-refs);
 }
-.outline button[data-kind='Figure']::before,
 .outline button[data-kind='Bloch sphere']::before {
   content: '';
   flex: none;
@@ -79,9 +64,6 @@
   margin-left: -13px;
   margin-right: -2px;
   border-radius: 50%;
-}
-.outline button[data-kind='Figure']::before {
-  background: var(--k-fig);
 }
 .outline button[data-kind='Bloch sphere']::before {
   background: var(--k-bloch);
@@ -140,66 +122,6 @@
 }
 
 /* Out of date */
-/* Look B's resize handles on a selected figure */
-.look-resize {
-  position: relative;
-  max-width: 100%;
-  margin: 0 auto;
-}
-.look-resize.on {
-  outline: 1px solid var(--k-fig);
-}
-.look-handle {
-  position: absolute;
-  width: 10px;
-  height: 10px;
-  background: var(--bg);
-  border: 1.5px solid var(--k-fig);
-  border-radius: 2px;
-}
-.look-handle.nw {
-  left: -5px;
-  top: -5px;
-  cursor: nwse-resize;
-}
-.look-handle.ne {
-  right: -5px;
-  top: -5px;
-  cursor: nesw-resize;
-}
-.look-handle.sw {
-  left: -5px;
-  bottom: -5px;
-  cursor: nesw-resize;
-}
-.look-handle.se {
-  right: -5px;
-  bottom: -5px;
-  cursor: nwse-resize;
-}
-.look-handle.w {
-  left: -5px;
-  top: calc(50% - 5px);
-  cursor: ew-resize;
-}
-.look-handle.e {
-  right: -5px;
-  top: calc(50% - 5px);
-  cursor: ew-resize;
-}
-/* Beside the frame, by the corner being dragged, so it covers no picture. */
-.look-readout {
-  position: absolute;
-  left: calc(100% + 10px);
-  bottom: -6px;
-  white-space: nowrap;
-  padding: 4px 8px;
-  font: 12px/1.3 var(--ui);
-  color: #fff;
-  background: #3f3f46;
-  border-radius: 5px;
-}
-
 /* Bloch sphere: the state */
 .look-bloch-state {
   display: flex;

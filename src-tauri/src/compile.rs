@@ -46,7 +46,7 @@ fn search_path() -> Vec<PathBuf> {
     dirs
 }
 
-fn find(program: &str) -> Option<PathBuf> {
+pub(crate) fn find(program: &str) -> Option<PathBuf> {
     search_path().into_iter().map(|d| d.join(program)).find(|p| p.is_file())
 }
 

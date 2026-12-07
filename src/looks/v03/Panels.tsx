@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import type { EditorState } from '@tiptap/pm/state';
-import { BookMarked, ClipboardPaste, FileUp, Image, Orbit, Quote, Search, X } from 'lucide-react';
+import { BookMarked, ClipboardPaste, FileUp, Orbit, Quote, Search, X } from 'lucide-react';
 import { numbersKey, storageOf } from '../../editor/plugins.ts';
 import { CodeBox } from '../../view/CodeBox.tsx';
 import { V03, hasScene, lookKind } from './flag.ts';
@@ -216,7 +216,6 @@ export function LookInspector({ editor, latex }: { editor: Editor; latex: string
   const parts = figureParts(latex);
   const labels = numbersKey.getState(editor.state)?.numbers.labels ?? new Map<string, string>();
   const icon: Record<string, ReactNode> = {
-    Figure: <Image size={16} aria-hidden />,
     'Bloch sphere': <Orbit size={16} aria-hidden />,
     References: <BookMarked size={16} aria-hidden />,
   };
@@ -287,9 +286,6 @@ export function InsertButtons() {
   if (!V03) return null;
   return (
     <>
-      <button type="button" tabIndex={0} className="text-btn" aria-label="Figure" title="Insert a figure from an image or PDF" onMouseDown={keep}>
-        <Image size={15} aria-hidden /> <span className="lbl">Figure</span>
-      </button>
       <button type="button" tabIndex={0} className="text-btn" aria-label="Bloch sphere" title="Insert a Bloch sphere" onMouseDown={keep}>
         <Orbit size={15} aria-hidden /> <span className="lbl">Bloch sphere</span>
       </button>
@@ -299,7 +295,6 @@ export function InsertButtons() {
 
 export const LOOK_ITEMS: { kind: string; label: string; icon: ReactNode }[] = V03
   ? [
-      { kind: 'figure', label: 'Figure', icon: <Image size={15} /> },
       { kind: 'bloch', label: 'Bloch sphere', icon: <Orbit size={15} /> },
       { kind: 'references', label: 'References', icon: <BookMarked size={15} /> },
     ]

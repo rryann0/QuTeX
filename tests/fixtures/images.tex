@@ -1,0 +1,75 @@
+\documentclass[twocolumn]{article}
+\usepackage{graphicx}
+
+\title{Image figures (sample)}
+\author{QuTeX test file}
+\date{}
+
+\begin{document}
+\maketitle
+
+The first figure is as QuTeX writes it (Figure~\ref{fig:grover-success}).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.8\linewidth]{figures/grover-success.pdf}
+  \caption{The chance of measuring the marked item after $k$ iterations of Grover's search.}
+  \label{fig:grover-success}
+\end{figure}
+
+A figure across both columns, written by hand as papers often have them.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.87\textwidth]{figures/grover-success.png}
+\caption{The same plot, as a PNG, across both columns.}
+\label{fig:wide}
+\end{figure*}
+
+A caption above its image, a share of the column, and a JPG.
+
+\begin{figure}[htbp]
+  \centering
+  \caption{The plot as a JPG, with its caption above it.}
+  \label{fig:above}
+  \includegraphics[width=.5\columnwidth]{figures/grover-success.jpg}
+\end{figure}
+
+No width, no extension, no centring and no placement: the image at its own size.
+
+\begin{figure}
+  \includegraphics{figures/grover-success}
+  \caption{The plot at the size its file gives.}
+\end{figure}
+
+An image from TeX's own tree, with no caption.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{example-image-a}
+  \label{fig:tex-own}
+\end{figure}
+
+These stay raw LaTeX: two images, an option QuTeX doesn't set, and a label before its caption.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.45\linewidth]{figures/grover-success.pdf}
+  \includegraphics[width=0.45\linewidth]{figures/grover-success.png}
+  \caption{Two images in one figure.}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[scale=0.5]{figures/grover-success.pdf}
+  \caption{Scaled, not sized.}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.6\linewidth]{figures/grover-success.pdf}
+  \label{fig:early}
+  \caption{A label before its caption.}
+\end{figure}
+
+\end{document}

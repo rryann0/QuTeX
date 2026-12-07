@@ -275,11 +275,12 @@ describe('a histogram read back', () => {
     expect(read(histogramLatex(b, '\n'), b.marker)).toEqual(b);
   });
 
-  it('opens a file with histograms, and gives each the next figure number', () => {
+  it('opens a file with histograms, and gives each with a caption the next figure number', () => {
     const doc = readDocument(fixture('histograms.tex'));
     const n = numbering(doc.blocks);
     const figures = doc.blocks.filter((b) => b.kind === 'circuit' || b.kind === 'histogram').map((b) => n.figure.get(b.id));
-    expect(figures).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']);
+    // The tenth has no caption, so LaTeX gives it no number.
+    expect(figures).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', undefined, '10', '11']);
     expect(n.labels.get('fig:grover-2q-counts')).toBe('2');
     expect(n.labels.get('fig:four-counts')).toBe('9');
   });

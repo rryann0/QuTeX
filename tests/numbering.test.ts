@@ -30,6 +30,34 @@ describe('numbering', () => {
     expect([...n.heading.values()]).toEqual(['1', '1.1', '2']);
   });
 
+  it('numbers a float at its caption and gives labels outside it the number from before it, as pdfLaTeX did', () => {
+    // pdfLaTeX's .aux for this file (2026-12-06): a=2, b=1, c=2, d=2, e=1.
+    const d = readDocument(
+      [
+        '\\documentclass{article}',
+        '\\begin{document}',
+        '\\section{A}',
+        '\\section{B}',
+        '\\begin{figure}',
+        '\\label{a}',
+        '\\caption{x}',
+        '\\label{b}',
+        '\\end{figure}',
+        'Text.\\label{c}',
+        '\\begin{figure}',
+        '\\label{d}',
+        '\\end{figure}',
+        '\\begin{table}',
+        '\\caption{t}\\label{e}',
+        '\\end{table}',
+        '\\end{document}',
+        '',
+      ].join('\n'),
+    );
+    const n = numbering(d.blocks);
+    expect(Object.fromEntries(n.labels)).toEqual({ a: '2', b: '1', c: '2', d: '2', e: '1' });
+  });
+
   it('splits align rows only at \\\\ outside matrices', () => {
     expect(alignRows('A &= \\begin{pmatrix} 1 \\\\ 2 \\end{pmatrix} \\\\ B &= 0')).toHaveLength(2);
     expect(alignRows('a \\\\ b \\\\')).toHaveLength(2);

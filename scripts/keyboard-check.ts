@@ -247,6 +247,41 @@ try {
   await page.getByRole('tab', { name: 'PDF' }).click();
   await page.getByRole('radio', { name: 'Page' }).click();
 
+  // v0.3 step 3: an image figure selected, its Settings open (Label,
+  // Placement, Full width, the slider); then in Three panes. The test file
+  // is opened where it is, so its images are drawn (the page never writes it).
+  {
+    const at = fileURLToPath(new URL('../tests/fixtures/images.tex', import.meta.url));
+    await page.evaluate(([p, t]) => {
+      const q = (window as unknown as Required<DevHooks>).qutex;
+      q.fake.put(p, t);
+      return q.open(p);
+    }, [at, readFileSync(at, 'utf8')]);
+    await page.locator('.b-image img[data-rendered="yes"]').first().waitFor({ timeout: 30000 });
+    await page.locator('.b-image .fig-picture').first().click();
+    await page.getByRole('toolbar', { name: 'Image block' }).getByRole('button', { name: 'Settings' }).click();
+    await page.waitForSelector('.circuit-settings input[name=width]');
+    await blur();
+    await pass('an image figure selected, its settings open');
+    // Without the raw figures at the end, as for the histogram above.
+    const text = readFileSync(at, 'utf8');
+    const head = text.slice(0, text.indexOf('These stay raw LaTeX')) + '\\end{document}\n';
+    await page.evaluate(([p, t]) => {
+      const q = (window as unknown as Required<DevHooks>).qutex;
+      q.fake.put(p, t);
+      return q.open(p);
+    }, [at, head]);
+    await page.locator('.b-image img[data-rendered="yes"]').first().waitFor({ timeout: 30000 });
+    await page.getByRole('radio', { name: 'Panes' }).click();
+    await page.getByRole('tab', { name: 'Selected block' }).click();
+    await page.locator('.b-image .fig-picture').nth(1).click();
+    await page.waitForSelector('.inspector input[name=width]');
+    await blur();
+    await pass('three panes, an image figure in the Selected block');
+    await page.getByRole('tab', { name: 'PDF' }).click();
+    await page.getByRole('radio', { name: 'Page' }).click();
+  }
+
   // A file with errors: the toolbar's count is a button; its list takes the
   // keyboard, and Esc gives the focus back.
   const errors = readFileSync(new URL('../tests/fixtures/errors.tex', import.meta.url), 'utf8');

@@ -284,7 +284,12 @@ describe('a circuit figure read back', () => {
   });
 
   it('gives a circuit the next figure number, and its label that number', () => {
-    const doc = readDocument(`\\begin{document}\n\n\\begin{figure}\n\\end{figure}\n\n${SAMPLE_FIGURE}\n\n\\end{document}\n`);
+    const doc = readDocument(`\\begin{document}\n\n\\begin{figure}\n\\caption{A}\n\\end{figure}\n\n${SAMPLE_FIGURE}\n\n\\end{document}\n`);
     expect(numbering(doc.blocks).labels.get('fig:grover-2q')).toBe('2');
+  });
+
+  it('counts a figure before it only when that figure has a caption, as LaTeX does', () => {
+    const doc = readDocument(`\\begin{document}\n\n\\begin{figure}\n\\end{figure}\n\n${SAMPLE_FIGURE}\n\n\\end{document}\n`);
+    expect(numbering(doc.blocks).labels.get('fig:grover-2q')).toBe('1');
   });
 });

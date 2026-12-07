@@ -38,13 +38,15 @@ function outlineItems(state: EditorState): Item[] {
     } else if (name === 'equation' && node.attrs.numbered) {
       const nums = (numbers.equation.get(id) ?? []).filter(Boolean);
       if (nums.length) items.push({ kind: name, label: `Equation (${nums.join(', ')})`, num: '', depth: 1, pos, active: false });
-    } else if (name === 'circuit' || name === 'histogram') {
-      items.push({ kind: name, label: `Figure ${numbers.figure.get(id) ?? ''}, ${name}`, num: '', depth: 1, pos, active: false });
+    } else if (name === 'circuit' || name === 'histogram' || name === 'image') {
+      // A figure with no caption has no number (as in LaTeX).
+      const n = numbers.figure.get(id);
+      items.push({ kind: name, label: n ? `Figure ${n}, ${name}` : `${name[0].toUpperCase()}${name.slice(1)}, no caption`, num: '', depth: 1, pos, active: false });
     } else if (name === 'raw' && lookKind(node.attrs.latex as string)) {
       // Round 1 of v0.3 (src/looks/v03/).
       const kind = lookKind(node.attrs.latex as string)!;
       const label = /\\label\{([^}]*)\}/.exec(node.attrs.latex as string)?.[1];
-      const text = kind === 'References' ? 'References' : `Figure ${(label && numbers.labels.get(label)) ?? ''}, ${{ Figure: 'image', 'Bloch sphere': 'Bloch sphere' }[kind]}`;
+      const text = kind === 'References' ? 'References' : `Figure ${(label && numbers.labels.get(label)) ?? ''}, Bloch sphere`;
       items.push({ kind, label: text, num: '', depth: kind === 'References' ? 0 : 1, pos, active: false });
     } else return;
     if (here !== null && pos <= here) activeAt = items.length - 1;

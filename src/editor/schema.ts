@@ -10,10 +10,10 @@ import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
 import { NEW_CIRCUIT_QASM } from '../latex/circuit.ts';
 import { lookKind } from '../looks/v03/flag.ts';
 
-export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram'] as const;
+export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram', 'image'] as const;
 
 // The blocks that are figures with a caption typed under their picture.
-export const FIGURES = new Set(['circuit', 'histogram']);
+export const FIGURES = new Set(['circuit', 'histogram', 'image']);
 
 // What the left margin says next to the selected block.
 export function kindLabel(type: string, attrs: Record<string, unknown>): string {
@@ -285,6 +285,34 @@ const Histogram = Node.create({
   ],
 });
 
+// An image figure (docs/SPEC.md, "Figure"): the file it shows, its width and
+// settings as attributes, its caption as the text it holds. `centered` and
+// `captionAbove` keep how a figure read from a file was set.
+const Image = Node.create({
+  name: 'image',
+  group: 'block',
+  content: 'inline*',
+  isolating: true,
+  defining: true,
+  selectable: true,
+  addAttributes: () => ({
+    path: json('path', ''),
+    width: json('width', 0.8),
+    unit: json('unit', 'linewidth'),
+    centered: json('centered', true),
+    captionAbove: json('captionAbove', false),
+    label: json('label', null),
+    placement: json('placement', 'ht'),
+    wide: json('wide', false),
+  }),
+  parseHTML: () => [{ tag: 'figure[data-type="image"]', contentElement: 'figcaption' }],
+  renderHTML: ({ HTMLAttributes }) => [
+    'figure',
+    mergeAttributes({ class: 'block b-image', 'data-type': 'image', 'data-kind': 'Image' }, HTMLAttributes),
+    ['figcaption', 0],
+  ],
+});
+
 // Inline math, $…$ or \(…\).
 const MathInline = Node.create({
   name: 'math',
@@ -358,6 +386,7 @@ export const schemaExtensions = [
   Raw,
   Circuit,
   Histogram,
+  Image,
   MathInline,
   Ref,
   RunIn, // first, so a run-in title made of several styles is one bold span

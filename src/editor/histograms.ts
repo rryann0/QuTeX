@@ -191,7 +191,8 @@ async function settledRun(
 }
 
 function missingNote(view: EditorView, id: string, from: string, opts: RunOptions) {
-  opts.note(`Figure ${figureNumber(view.state, id)} was run from a circuit marked ${from}, which isn’t in the document. Pick its circuit under Counts of.`, true);
+  const n = figureNumber(view.state, id);
+  opts.note(`${n ? `Figure ${n}` : 'This histogram'} was run from a circuit marked ${from}, which isn’t in the document. Pick its circuit under Counts of.`, true);
 }
 
 // Changes a histogram's settings. Label, placement, Full width, decimals and

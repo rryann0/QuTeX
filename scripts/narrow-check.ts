@@ -1,7 +1,7 @@
 // Narrow windows in the real editor, in Playwright's WebKit (docs/SPEC.md,
 // "The main window"; his picks of 2026-12-06): the toolbar's steps down to
-// the window's 720 (the third, a second row, below about 1070 with the
-// sample and 970 for a saved file), every control still there and inside the window, by pointer and
+// the window's 720 (the third, a second row, below about 1100 with the
+// sample and 1000 for a saved file), every control still there and inside the window, by pointer and
 // by Tab; Page's white page narrowed to fit, its equation numbers in view and
 // the selected block's name on its outline; Three panes starting with the
 // sidebar hidden under 1000 wide, and the sidebar coming back; closing
@@ -122,11 +122,11 @@ try {
   // ---- The toolbar's steps, with the sample (its tag and Save… make it widest) ----------
   await openSample(page);
   const steps: string[] = [];
-  for (const w of [1470, 1280, 1100, 1000, 900, 800, 735, 720]) {
+  for (const w of [1470, 1280, 1130, 1000, 900, 800, 735, 720]) {
     await width(page, w);
     const b = await bar(page);
     steps.push(`${w}:${b.step}`);
-    const wantRows = w <= 1060;
+    const wantRows = w <= 1080;
     check(`at ${w} the toolbar fits${wantRows ? ', in two rows' : ' in one row'}`, b.fits && b.rowFits && (b.step === 3) === wantRows, JSON.stringify(b));
     const bad = await outside(page);
     check(`at ${w} every control is there and inside the window`, bad.length === 0, bad.join(', '));
@@ -136,19 +136,19 @@ try {
   await width(page, 1470);
   let b = await bar(page);
   check('back at 1470: one row, the step it started at', b.step === 1 && !b.cut, JSON.stringify(b));
-  await width(page, 1100);
+  await width(page, 1130);
   b = await bar(page);
-  check('at 1100 after that: one row again', b.step === 2 && b.fits, JSON.stringify(b));
+  check('at 1130 after that: one row again', b.step === 2 && b.fits, JSON.stringify(b));
 
   // A saved file has no Sample tag and no Save…, so one row holds lower.
   await open(page, 'grover-sample.tex', fixture('grover-sample.tex'));
-  await width(page, 1000);
+  await width(page, 1030);
   b = await bar(page);
   const kept = await page.locator('.docname-text').evaluate((n) => n.clientWidth);
-  check('a saved file at 1000: still one row, its name whole or at least 120px of it', b.step === 2 && b.fits && (!b.cut || kept >= 119), `${JSON.stringify(b)} name ${kept}px`);
-  await width(page, 940);
+  check('a saved file at 1030: still one row, its name whole or at least 120px of it', b.step === 2 && b.fits && (!b.cut || kept >= 119), `${JSON.stringify(b)} name ${kept}px`);
+  await width(page, 970);
   b = await bar(page);
-  check('and at 940, two rows, the name whole', b.step === 3 && b.fits && b.rowFits && !b.cut, JSON.stringify(b));
+  check('and at 970, two rows, the name whole', b.step === 3 && b.fits && b.rowFits && !b.cut, JSON.stringify(b));
 
   // ---- The second row works -------------------------------------------------------------
   await openSample(page);

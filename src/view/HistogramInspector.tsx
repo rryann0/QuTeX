@@ -37,7 +37,7 @@ export function HistogramInspector({ editor, id, figure, caption, latex }: { edi
         <span className="pane-title" data-kind="Histogram">
           Histogram
         </span>
-        <span className="muted">Figure {figure}</span>
+        {figure && <span className="muted">Figure {figure}</span>}
       </div>
       <div className="insp-actions">
         <RunAgainButton editor={editor} id={id} className="text-btn primary" />

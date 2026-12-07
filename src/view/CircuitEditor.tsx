@@ -634,7 +634,7 @@ export function CircuitEditor(props: {
       <div className="ce-bar">
         <Atom size={16} aria-hidden />
         <span className="pane-title">Circuit</span>
-        <span className="muted">Figure {props.figure}</span>
+        {props.figure && <span className="muted">Figure {props.figure}</span>}
         <span className="ce-sep" />
         <span className="muted" id="ce-qubits">
           Qubits

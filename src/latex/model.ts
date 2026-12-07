@@ -51,7 +51,27 @@ export type BlockData =
   | { kind: 'list'; list: List }
   | CircuitData
   | HistogramData
+  | ImageData
   | { kind: 'raw'; latex: string };
+
+// What an image's width is a share of, as \includegraphics names it.
+export type WidthUnit = 'linewidth' | 'textwidth' | 'columnwidth';
+
+// An image figure (docs/SPEC.md, "Figure"): one \includegraphics in a figure
+// with its caption and label, unmarked (image.ts reads and writes it). Read
+// from any figure of that shape; new ones put the image in figures/.
+export interface ImageData {
+  kind: 'image';
+  path: string; // as \includegraphics names it: figures/setup.pdf, ../plots/a.png, or no extension
+  width: number | null; // a share of `unit`; null: no width given, so the image's own size
+  unit: WidthUnit; // kept as the file has it: \textwidth isn't \linewidth in a two-column page's figure
+  centered: boolean; // \centering
+  captionAbove: boolean; // the caption (and label) before the image, as some papers set them
+  caption?: Inline[];
+  label?: string;
+  placement: string | null; // the figure's [ht], without brackets; null when it has none
+  wide: boolean; // figure*: across both columns of a two-column page
+}
 
 // A circuit figure (docs/SPEC.md, "Circuit"), marked by "% begin circuit
 // <marker>" and "% end circuit <marker>" lines, with its OpenQASM in the

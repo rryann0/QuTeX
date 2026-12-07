@@ -447,12 +447,12 @@ try {
       })),
   );
   await open(page, 'homework-3-entanglement-and-bell-states.tex');
-  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.setViewportSize({ width: 1030, height: 700 });
   await settle(page, 300);
   b = await bar();
   // It is cut to no less than 120px before the toolbar takes a second row
   // (scripts/narrow-check.ts has the narrower windows).
-  check('at 1000 a long file name is cut short, to 120px or more, in one row, and nothing spills', b.fits && b.cut && !b.rows && b.name >= 119 && !b.spills, JSON.stringify(b));
+  check('at 1030 a long file name is cut short, to 120px or more, in one row, and nothing spills', b.fits && b.cut && !b.rows && b.name >= 119 && !b.spills, JSON.stringify(b));
   await page.setViewportSize({ width: 1470, height: 956 });
   await settle(page, 300);
   b = await bar();

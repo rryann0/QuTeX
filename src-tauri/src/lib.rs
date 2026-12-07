@@ -8,6 +8,7 @@ mod compile;
 #[cfg(test)]
 mod scratch;
 mod files;
+mod images;
 mod pasteboard;
 #[cfg(target_os = "macos")]
 mod quit;
@@ -195,6 +196,64 @@ async fn read_pdf<R: Runtime>(app: AppHandle<R>, path: String) -> Result<tauri::
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("Couldn't read the PDF: {e}."))?;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// The bytes of the image an image figure names, for its block (images.rs):
+/// `doc` is the document's path, `search` its `\graphicspath` folders.
+/// "missing" when there is none.
+#[tauri::command]
+async fn read_image(doc: String, path: String, search: Vec<String>) -> Result<tauri::ipc::Response, String> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || images::read(Path::new(&doc), &path, &search))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Copies the image file at `from` into `figures/` beside the document at
+/// `doc`, as `<stem>.<ext>` (images.rs). Gives the path the figure names and
+/// whether that file was already there.
+#[tauri::command]
+async fn import_image(doc: String, from: String, stem: String, ext: String) -> Result<images::Imported, String> {
+    tauri::async_runtime::spawn_blocking(move || images::import(Path::new(&doc), images::Source::File(Path::new(&from)), &stem, &ext, false))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The same for an image's bytes (pasted): the body is the bytes, and the
+/// headers say the rest, each as `encodeURIComponent` wrote it.
+#[tauri::command]
+async fn save_image(request: tauri::ipc::Request<'_>) -> Result<images::Imported, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("No image came with the request.".into());
+    };
+    let header = |name: &str| -> Result<String, String> {
+        let v = request.headers().get(name).and_then(|v| v.to_str().ok()).ok_or(format!("No {name} came with the image."))?;
+        percent_decode(v)
+    };
+    let (doc, stem, ext, kind) = (header("x-doc")?, header("x-stem")?, header("x-ext")?, header("x-kind")?);
+    let numbered = header("x-numbered")? == "yes";
+    let bytes = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || images::import(Path::new(&doc), images::Source::Bytes(&bytes, &kind), &stem, &ext, numbered))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Undoes `encodeURIComponent`.
+fn percent_decode(s: &str) -> Result<String, String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok()).ok_or("A header isn't encoded right.")?;
+            out.push(hex);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|_| "A header isn't UTF-8.".into())
 }
 
 /// A circuit's picture for its block: `text` is the circuit on a page of its
@@ -483,6 +542,9 @@ pub fn run() {
             tex_info,
             compile,
             read_pdf,
+            read_image,
+            import_image,
+            save_image,
             place_pdf,
             compile_circuit,
             copy_text,

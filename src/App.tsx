@@ -17,6 +17,7 @@ import { readDocument } from './latex/read.ts';
 import type { Dialogs, Disk, Opened, RecentFile, Recovery } from './file/backend.ts';
 import { fileName, tauriDialogs, tauriDisk, textHash } from './file/backend.ts';
 import { makeFake } from './file/fake.ts';
+import { devImages, tauriImages } from './file/images.ts';
 import { Session } from './file/session.ts';
 import { Compiler } from './compile/compiler.ts';
 import { devBuilder, tauriBuilder } from './compile/backend.ts';
@@ -384,6 +385,8 @@ function DocumentView({ shown, onLayout, onHome }: { shown: Shown; onLayout: (l:
 const actions: WindowActions = {
   readPdf,
   pictures,
+  images: fake ? devImages : tauriImages,
+  pickImage: () => dialogs.pickImage(),
   async copyText(text) {
     if (tauri) await invoke('copy_text', { text });
     else fake!.copied.push(text);

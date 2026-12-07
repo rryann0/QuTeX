@@ -7,13 +7,15 @@
 // with v0.2 step 2, and the |ψ⟩ menu with step 4 (KetMenu.tsx). Home and
 // Inline math came with his rule that a main feature has a button
 // (2026-12-05). In a narrow window the text and insert buttons move to a
-// second row (his pick of look B, 2026-12-06; useTight below).
+// second row (his pick of look B, 2026-12-06; useTight below). Figure came
+// with v0.3 step 3: it puts in an image (his pick is one Figure button, with
+// a menu of Image and Bloch sphere once Bloch spheres are built in step 4).
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
-import { Atom, Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, House, Italic, List, PanelLeft, PanelRight, Play, Radical, Sigma } from 'lucide-react';
+import { Atom, Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, House, Image, Italic, List, PanelLeft, PanelRight, Play, Radical, Sigma } from 'lucide-react';
 import { currentStyle, inText, insertBlock, insertInlineMath, isItalic, setStyle, toggleItalic } from '../editor/commands.ts';
 import type { InsertKind, Style } from '../editor/commands.ts';
 import { currentTopPos } from '../editor/plugins.ts';
@@ -85,14 +87,15 @@ function StyleMenu({ editor }: { editor: Editor }) {
 
 // In a narrow window the insert buttons show their icons only (styles.css);
 // with less room still, so do the buttons on the right (useTight).
-function InsertButton({ editor, kind, icon, label, keys }: { editor: Editor; kind: InsertKind; icon: ReactNode; label: string; keys?: string }) {
+function InsertButton(props: { editor: Editor; kind: InsertKind; icon: ReactNode; label: string; keys?: string; title?: string }) {
+  const { editor, kind, icon, label, keys } = props;
   return (
     <button
       type="button"
       tabIndex={0}
       className="text-btn"
       aria-label={label}
-      title={keys ? `Insert ${label.toLowerCase()} (${keys})` : `Insert ${label.toLowerCase()}`}
+      title={props.title ?? (keys ? `Insert ${label.toLowerCase()} (${keys})` : `Insert ${label.toLowerCase()}`)}
       onMouseDown={keepFocus}
       onClick={() => insertBlock(editor, kind)}
     >
@@ -255,6 +258,7 @@ export function TitleBar(props: {
         <InsertButton editor={editor} kind="list" icon={<List size={15} aria-hidden />} label="List" />
         <InsertButton editor={editor} kind="raw" icon={<Braces size={15} aria-hidden />} label="Raw LaTeX" keys="⇧⌘L" />
         <InsertButton editor={editor} kind="circuit" icon={<Atom size={15} aria-hidden />} label="Circuit" />
+        <InsertButton editor={editor} kind="image" icon={<Image size={15} aria-hidden />} label="Figure" title="Insert a figure from an image or PDF" />
         <InsertButtons />
         <KetButton editor={editor} />
       </div>

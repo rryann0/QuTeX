@@ -88,9 +88,12 @@ export function CircuitView({ node, editor, getPos, decorations }: ReactNodeView
         {ctx && <CircuitPicture qasm={a.qasm} />}
       </div>
       <div className={node.content.size === 0 ? 'fig-caption empty' : 'fig-caption'}>
-        <span className="fl" contentEditable={false}>
-          Figure {figure}:
-        </span>
+        {/* LaTeX numbers a figure at its caption, so one with none has no number. */}
+        {figure && (
+          <span className="fl" contentEditable={false}>
+            Figure {figure}:
+          </span>
+        )}
         <NodeViewContent<'span'> as="span" className="caption-text" />
         {node.content.size === 0 && (
           <span className="caption-hint" contentEditable={false}>

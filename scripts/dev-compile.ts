@@ -10,6 +10,7 @@ import { delimiter, dirname, join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
+import { importImage, readImage } from './dev-images.ts';
 
 const TEX_DIRS = ['/Library/TeX/texbin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/texbin'];
 const TIME_LIMIT_MS = 120_000;
@@ -105,6 +106,12 @@ async function body(req: IncomingMessage): Promise<string> {
   return s;
 }
 
+async function bytes(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
+}
+
 async function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://localhost');
   try {
@@ -124,6 +131,28 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       }
       res.setHeader('content-type', 'application/pdf');
       return res.end(pdf);
+    }
+    // Image figures' files (dev-images.ts). Reading answers only images; the
+    // two that write take JSON or raw bytes, never a form.
+    if (url.pathname === '/image') {
+      const q = url.searchParams;
+      let image: Buffer;
+      try {
+        image = readImage(q.get('doc') ?? '', q.get('path') ?? '', JSON.parse(q.get('search') ?? '[]'));
+      } catch (e) {
+        res.statusCode = 404;
+        return res.end(String(e instanceof Error ? e.message : e));
+      }
+      res.setHeader('content-type', 'application/octet-stream');
+      return res.end(image);
+    }
+    if (url.pathname === '/image-import' && req.method === 'POST' && req.headers['content-type'] === 'application/json') {
+      const r = JSON.parse(await body(req)) as { doc: string; from: string; stem: string; ext: string };
+      return json(res, importImage(r.doc, { file: r.from }, r.stem, r.ext, false));
+    }
+    if (url.pathname === '/image-save' && req.method === 'POST' && req.headers['content-type'] === 'application/octet-stream') {
+      const h = (name: string) => decodeURIComponent(String(req.headers[name] ?? ''));
+      return json(res, importImage(h('x-doc'), { bytes: await bytes(req), kind: h('x-kind') }, h('x-stem'), h('x-ext'), h('x-numbered') === 'yes'));
     }
     if (url.pathname === '/pdf') {
       const path = url.searchParams.get('path') ?? '';

@@ -2,12 +2,13 @@
 // round-trip tests write: each sample file saved unchanged, and saved with
 // every block written fresh from its data (and, as the app does for a changed
 // circuit or histogram, \usepackage{adjustbox} or pgfplots added when one
-// needs it). Build files go to a temporary folder.
+// needs it, graphicx for an image). Build files go to a temporary folder,
+// with a copy of the fixtures' figures/ for the image figures.
 //
 //   node scripts/compile-fixtures.ts
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TexDocument } from '../src/latex/model.ts';
@@ -15,6 +16,7 @@ import { readDocument } from '../src/latex/read.ts';
 import { writeDocument } from '../src/latex/write.ts';
 import { CIRCUIT_PACKAGES } from '../src/latex/circuit.ts';
 import { HISTOGRAM_PACKAGES } from '../src/latex/histogram.ts';
+import { IMAGE_PACKAGES } from '../src/latex/image.ts';
 import { addPackages, provides } from '../src/latex/preamble.ts';
 
 // Files that are meant not to compile on their own, and why.
@@ -29,12 +31,14 @@ const WRAPPER = '\\documentclass{article}\n\\usepackage{amsmath}\n\\usepackage{b
 const latexmk = '/Library/TeX/texbin/latexmk';
 const fixtures = new URL('../tests/fixtures/', import.meta.url);
 const work = mkdtempSync(join(tmpdir(), 'qutex-compile-'));
+cpSync(new URL('figures/', fixtures), join(work, 'figures'), { recursive: true });
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const allEdited = (doc: TexDocument): TexDocument => {
   const { preamble } = doc;
   const needs = [
     ...(doc.blocks.some((b) => b.kind === 'circuit') ? CIRCUIT_PACKAGES : []),
     ...(doc.blocks.some((b) => b.kind === 'histogram') ? HISTOGRAM_PACKAGES : []),
+    ...(doc.blocks.some((b) => b.kind === 'image') ? IMAGE_PACKAGES : []),
   ];
   return {
     ...doc,

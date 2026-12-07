@@ -10,10 +10,13 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorView } from '@tiptap/pm/view';
 import { closeHistory } from '@tiptap/pm/history';
 import { newId } from '../latex/model.ts';
-import type { Block } from '../latex/model.ts';
+import type { Block, Inline } from '../latex/model.ts';
 import { numbering } from '../latex/numbering.ts';
 import type { Numbers } from '../latex/numbering.ts';
 import { enterCaption, pasteQasm } from './circuits.ts';
+import { fileSource } from '../file/images.ts';
+import type { ImageSource } from '../file/images.ts';
+import type { DropAt } from './images.ts';
 import { FIGURES } from './schema.ts';
 import { braketInText, typedInText } from './notation.ts';
 import { hangPlugin } from './hang.ts';
@@ -40,6 +43,9 @@ export interface QutexStorage {
   openDocument: ((field: 'title' | 'author' | 'date') => void) | null;
   // Puts up a notice at the bottom of the window (the window sets it).
   note: ((text: string, problem?: boolean) => void) | null;
+  // Image figures (the window sets it): Image… picks a file; pasted images
+  // are copied into figures/ and put in at the cursor.
+  images: { pick(): void; add(sources: ImageSource[], at: DropAt | null): void } | null;
 }
 
 export const storageOf = (editorStorage: unknown): QutexStorage =>
@@ -106,6 +112,10 @@ const uniqueIds = new Plugin({
 
 export const numbersKey = new PluginKey<{ numbers: Numbers; decos: DecorationSet }>('numbers');
 
+// A figure's caption, as far as numbering asks: whether it has one, as LaTeX
+// numbers a figure at its \caption (his pick of 2026-12-06).
+const captioned = (node: PMNode): Inline[] | undefined => (node.content.size ? [{ type: 'text', text: node.textContent, marks: [] }] : undefined);
+
 // The numbers LaTeX will give, from the blocks that take part in numbering.
 function computeNumbers(doc: PMNode): { numbers: Numbers; decos: DecorationSet } {
   const blocks: Block[] = [];
@@ -120,9 +130,11 @@ function computeNumbers(doc: PMNode): { numbers: Numbers; decos: DecorationSet }
       blocks.push({ id, before: 'paragraph', kind: 'equation', env: a.env, numbered: a.numbered, latex: a.latex, label });
     else if (node.type.name === 'raw') blocks.push({ id, before: 'paragraph', kind: 'raw', latex: a.latex });
     else if (node.type.name === 'circuit')
-      blocks.push({ id, before: 'paragraph', kind: 'circuit', marker: a.marker, qasm: '', placement: null, wide: false, label });
+      blocks.push({ id, before: 'paragraph', kind: 'circuit', marker: a.marker, qasm: '', placement: null, wide: false, label, caption: captioned(node) });
     else if (node.type.name === 'histogram')
-      blocks.push({ id, before: 'paragraph', kind: 'histogram', marker: a.marker, from: '', bars: 'counts', bits: [], values: [], reversed: false, placement: null, wide: false, label });
+      blocks.push({ id, before: 'paragraph', kind: 'histogram', marker: a.marker, from: '', bars: 'counts', bits: [], values: [], reversed: false, placement: null, wide: false, label, caption: captioned(node) });
+    else if (node.type.name === 'image')
+      blocks.push({ id, before: 'paragraph', kind: 'image', path: '', width: null, unit: 'linewidth', centered: true, captionAbove: false, placement: null, wide: false, label, caption: captioned(node) });
   });
   const numbers = numbering(blocks);
   const decos: Decoration[] = [];
@@ -228,7 +240,7 @@ const currentPlugin = new Plugin<Current>({
 
 // ---- Typing -----------------------------------------------------------------
 
-const BLOCK_ATOMS = new Set(['title', 'equation', 'raw', 'circuit', 'histogram']);
+const BLOCK_ATOMS = new Set(['title', 'equation', 'raw', 'circuit', 'histogram', 'image']);
 const OPENS_QUOTE = /[\s([{\u00a0\u201c\u2018\u2014\u2013/]/; // space, brackets, opening quotes, dashes
 
 // Inline math holding `latex`, for putting in at `from`: it takes the text's
@@ -389,12 +401,20 @@ function openOnPress(storage: () => QutexStorage) {
 
 // ---- Pasting ------------------------------------------------------------------
 
-// OpenQASM pasted into the document becomes circuit blocks (circuits.ts).
+// A copied image pasted into the document goes into figures/ as a new file
+// and into a figure (his pick of 2026-12-06; the window does the copying).
+// OpenQASM pasted becomes circuit blocks (circuits.ts).
 function pastePlugin(storage: () => QutexStorage) {
   return new Plugin({
     key: new PluginKey('pasteQasm'),
     props: {
       handlePaste(view, event) {
+        const files = Array.from(event.clipboardData?.files ?? []);
+        const images = storage().images;
+        if (files.length && images) {
+          void Promise.all(files.map((f) => fileSource(f, true))).then((sources) => images.add(sources, null));
+          return true;
+        }
         const text = event.clipboardData?.getData('text/plain');
         return !!text && pasteQasm(view, text, storage().note);
       },
@@ -404,7 +424,7 @@ function pastePlugin(storage: () => QutexStorage) {
 
 export const QutexPlugins = Extension.create<object, QutexStorage>({
   name: 'qutex',
-  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, openSlot: null, slashKeys: null, openDocument: null, note: null }),
+  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, openSlot: null, slashKeys: null, openDocument: null, note: null, images: null }),
   addProseMirrorPlugins() {
     const storage = () => this.storage;
     return [uniqueIds, numbersPlugin, currentPlugin, textInputPlugin(storage), keysPlugin(storage), openOnPress(storage), pastePlugin(storage), hangPlugin];

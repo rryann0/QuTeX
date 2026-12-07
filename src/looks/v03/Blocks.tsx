@@ -4,8 +4,9 @@
 // selected block with a settings panel under it.
 //
 // The histogram's look became the real block in step 2 (src/editor/views/
-// HistogramView.tsx). Figure: the image in figures/, drawn by pdf.js. Bloch sphere:
-// the PDF Qiskit drew. References: BibTeX's printed entries, or the file's own
+// HistogramView.tsx), and the image figure's in step 3 (ImageView.tsx), which
+// draws a Bloch sphere's figure through here until step 4. Bloch sphere: the
+// PDF Qiskit drew. References: BibTeX's printed entries, or the file's own
 // thebibliography.
 
 import { useContext, useEffect, useState } from 'react';
@@ -19,7 +20,6 @@ import {
   FileUp,
   Pencil,
   Plus,
-  Replace,
   SlidersHorizontal,
 } from 'lucide-react';
 import { CircuitContext } from '../../editor/views/circuitContext.ts';
@@ -66,7 +66,6 @@ export function LookBlock(props: ReactNodeViewProps) {
     selectBlock(props.editor.view, props.getPos());
   };
   const body: Record<LookKind, ReactNode> = {
-    Figure: <ImageFigure editor={props.editor} latex={latex} tools={tools} />,
     'Bloch sphere': <BlochFigure editor={props.editor} latex={latex} tools={tools} />,
     References: <References latex={latex} tools={tools} current={current} />,
   };
@@ -86,88 +85,6 @@ function Caption({ editor, latex, label }: { editor: Editor; latex: string; labe
         <InlineText latex={latex} labels={labels} cites={writtenNumbers(editor.state.doc) ?? cites} />
       </span>
     </div>
-  );
-}
-
-// ---- Image figure ---------------------------------------------------------------------
-
-const WIDTHS = [
-  { value: 0.5, label: 'Half' },
-  { value: 0.8, label: '80%' },
-  { value: 1, label: 'Full' },
-];
-
-function ImageFigure({ editor, latex, tools }: { editor: Editor; latex: string; tools: boolean }) {
-  const parts = figureParts(latex);
-  const pdf = useFile(parts.file);
-  const [settings, setSettings] = useState(hasScene('settings'));
-  // Look B's drag, held part way for the picture: the width it would have.
-  const dragging = V03 === 'b' && hasScene('drag');
-  const width = dragging ? 0.65 : parts.width;
-  return (
-    <>
-      {tools && (
-        <div className="circuit-tools" contentEditable={false}>
-          <div className="block-toolbar" role="toolbar" aria-label="Figure block">
-            <ToolButton icon={<Replace size={14} aria-hidden />} title="Pick another image; it is copied into figures/">
-              Replace…
-            </ToolButton>
-            {V03 === 'a' && (
-              <>
-                <span className="sep" />
-                <span className="look-tb-label">Width</span>
-                <div className="look-seg" role="radiogroup" aria-label="Width">
-                  {WIDTHS.map((w) => (
-                    <button key={w.label} type="button" tabIndex={0} role="radio" aria-checked={w.value === parts.width} onMouseDown={(e) => e.preventDefault()}>
-                      {w.label}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-            <span className="sep" />
-            <SettingsButton open={settings} onClick={() => setSettings(!settings)} />
-          </div>
-          {settings && (
-            <div className="circuit-settings look-settings" role="group" aria-label="Figure settings">
-              <div className="field-row">
-                <Field label="Label" value={parts.label} />
-                <Select label="Placement" value={placementWords(parts.placement)} />
-              </div>
-              {V03 === 'a' && (
-                <label className="field">
-                  <span>Width: {Math.round(parts.width * 100)}% of the text width</span>
-                  <input type="range" tabIndex={0} min={10} max={100} step={5} value={parts.width * 100} readOnly className="look-range" />
-                </label>
-              )}
-              <div className="look-file">
-                <span className="muted">File</span> <code>{parts.file}</code> <span className="muted">in the document’s folder</span>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      <div className="fig-picture look-picture">
-        <div className={tools && V03 === 'b' ? 'look-resize on' : 'look-resize'} style={{ width: width * LINEWIDTH * SCALE }}>
-          {pdf ? <PdfPicture pdf={pdf} width={width * LINEWIDTH * SCALE} label="The image in figures/, drawn by pdf.js" /> : <div className="fig-note">Loading the image…</div>}
-          {tools && V03 === 'b' && (
-            <>
-              {['nw', 'ne', 'sw', 'se', 'w', 'e'].map((h) => (
-                <span key={h} className={`look-handle ${h}`} aria-hidden />
-              ))}
-              {dragging && (
-                <span className="look-readout">
-                  <b>{Math.round(width * 100)}%</b>
-                  <br />
-                  of the text width
-                </span>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-      <Caption editor={editor} latex={parts.caption} label={parts.label} />
-    </>
   );
 }
 

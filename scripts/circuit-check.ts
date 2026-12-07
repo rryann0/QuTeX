@@ -446,8 +446,10 @@ try {
     await page.waitForTimeout(150);
     check('Esc closes it, and the cursor is in the empty caption', (await page.getByRole('region', { name: 'Circuit editor' }).count()) === 0 && (await selection(page)).in === 'circuit');
     check('which asks for one', (await fig.locator('.caption-hint').innerText()) === 'Type a caption');
-    const [label, hint] = [await fig.locator('.fig-caption .fl').boundingBox(), await fig.locator('.caption-hint').boundingBox()];
-    check('beside "Figure 1:"', !!label && !!hint && Math.abs(label.y - hint.y) < 4 && hint.x > label.x, JSON.stringify({ label, hint }));
+    // LaTeX numbers a figure at its caption, so a new one has no number yet.
+    check('with no "Figure n:" until it has a caption, as in LaTeX', (await fig.locator('.fig-caption .fl').count()) === 0);
+    const caption = await fig.locator('.fig-caption').boundingBox();
+    check('the hint on one line with the place to type', !!caption && caption.height < 32, JSON.stringify(caption));
     check(
       'the three lines a circuit needs are added to the preamble',
       (await preamble(page)).includes('\\usepackage{tikz}\n\\usetikzlibrary{quantikz2}\n\\usepackage{adjustbox}\n'),
@@ -460,6 +462,9 @@ try {
     await page.keyboard.type('Two qubits.');
     await page.waitForTimeout(100);
     check('a caption typed is written', (await figureText(page, 'fig:circuit-1')).includes('\\caption{Two qubits.}'));
+    const label = await fig.locator('.fig-caption .fl').boundingBox();
+    const typed = await fig.locator('.caption-text').boundingBox();
+    check('and it is Figure 1, the number beside the caption', (await fig.locator('.fig-caption .fl').innerText().catch(() => '')).trim() === 'Figure 1:' && !!label && !!typed && Math.abs(label.y - typed.y) < 4 && typed.x > label.x, JSON.stringify({ label, typed }));
     for (let i = 0; i < 6; i++) await page.keyboard.press('Meta+KeyZ');
     await page.waitForTimeout(150);
     check('⌘Z takes the circuit away; the preamble lines stay', (await page.locator('.b-circuit').count()) === 0 && (await preamble(page)).includes('\\usepackage{adjustbox}'));

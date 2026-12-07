@@ -11,7 +11,7 @@
 import type { JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { newId } from '../latex/model.ts';
-import type { Block, BlockData, CircuitData, HistogramData, Inline, List, Mark, TexDocument } from '../latex/model.ts';
+import type { Block, BlockData, CircuitData, HistogramData, ImageData, Inline, List, Mark, TexDocument } from '../latex/model.ts';
 import { normalize } from '../latex/inline.ts';
 import { blockLatex } from '../latex/write.ts';
 
@@ -81,6 +81,8 @@ export function blockJSON(b: Block): JSONContent {
       // As a circuit: one edited by hand shows as its LaTeX, with the offer.
       if (b.handEdited) return { type: 'raw', attrs: { ...attrs, latex: b.source ?? blockLatex(b), histogram: histogramFields(b) } };
       return histogramNodeJSON(histogramFields(b), attrs);
+    case 'image':
+      return { type: 'image', attrs: { ...attrs, ...imageAttrs(b) }, content: inlineJSON(b.caption ?? []) };
     case 'raw':
       return { type: 'raw', attrs: { ...attrs, latex: b.latex } };
   }
@@ -147,6 +149,18 @@ const histogramFields = (b: HistogramData): HistogramFields => ({
 export function histogramNodeJSON(f: HistogramFields, attrs: { id: string; before: string }): JSONContent {
   return { type: 'histogram', attrs: { ...attrs, ...histogramAttrs(f) }, content: inlineJSON(f.caption ?? []) };
 }
+
+// What an image node's attributes hold.
+export const imageAttrs = (b: Omit<ImageData, 'kind' | 'caption'>) => ({
+  path: b.path,
+  width: b.width,
+  unit: b.unit,
+  centered: b.centered,
+  captionAbove: b.captionAbove,
+  label: b.label ?? null,
+  placement: b.placement,
+  wide: b.wide,
+});
 
 // The editor ends with an empty paragraph (unless the last block is one), so
 // there is always a line to type on below the last block. It is there from
@@ -255,6 +269,21 @@ export function nodeData(node: PMNode): BlockData | null {
         wide: a.wide,
       };
     }
+    case 'image': {
+      const caption = allInline(node);
+      return {
+        kind: 'image',
+        path: a.path,
+        width: a.width,
+        unit: a.unit,
+        centered: a.centered,
+        captionAbove: a.captionAbove,
+        ...(caption.length && { caption }),
+        ...withLabel(a.label),
+        placement: a.placement,
+        wide: a.wide,
+      };
+    }
     default:
       return null;
   }
@@ -325,6 +354,19 @@ function canon(d: BlockData): string {
         d.placement,
         d.wide,
         d.handEdited ?? false,
+      ]);
+    case 'image':
+      return JSON.stringify([
+        'image',
+        d.path,
+        d.width,
+        d.unit,
+        d.centered,
+        d.captionAbove,
+        d.caption?.length ? canonInline(d.caption) : null,
+        d.label ?? null,
+        d.placement,
+        d.wide,
       ]);
     case 'raw':
       return JSON.stringify(['raw', d.latex]);

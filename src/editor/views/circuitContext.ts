@@ -1,11 +1,13 @@
-// What a circuit block needs from the window: its picture compiled, the
-// layout (its toolbar sits on the block in Page only), whether the document
-// has two columns (for Full width), the buttons' actions, and the circuit
-// editor docked at the window's foot.
+// What a figure block needs from the window: a circuit's picture compiled,
+// an image's file read, the layout (its toolbar sits on the block in Page
+// only), whether the document has two columns (for Full width), the buttons'
+// actions, and the circuit editor docked at the window's foot.
 
 import { createContext, useContext } from 'react';
 import type { Pictures } from '../../circuit/picture.ts';
 import type { RunOptions } from '../histograms.ts';
+import type { DropAt } from '../images.ts';
+import type { ImageSource } from '../../file/images.ts';
 
 export interface CircuitActions {
   copy(text: string): Promise<void>; // onto the pasteboard
@@ -15,8 +17,19 @@ export interface CircuitActions {
   note(text: string, problem?: boolean): void; // a notice at the bottom of the window
 }
 
+// What an image figure needs (docs/SPEC.md, "Figure").
+export interface ImageActions {
+  read(path: string): Promise<Uint8Array>; // the file the figure names; throws MISSING when it isn't there
+  pick(): void; // Image…: picks an image, copies it into figures/ and puts it in at the cursor
+  add(sources: ImageSource[], at: DropAt | null): void; // dropped or pasted images, the same way
+  replace(id: string): void; // Replace…: picks another image for this figure
+  saved: boolean; // the document has a folder (the sample has none)
+  seen: number; // grows when the files may have changed: the window came forward
+}
+
 export interface CircuitSetting {
   pictures: Pictures;
+  images: ImageActions;
   actions: CircuitActions;
   layout: 'page' | 'panes';
   twoColumn: boolean;

@@ -147,13 +147,13 @@ export function loadedPackages(preamble: string): { names: Set<string>; lastEnd:
 // What a block may need from the preamble (docs/SPEC.md, "The preamble").
 // 'quantikz2' is TikZ's library, loaded with \usetikzlibrary, not a package.
 // 'pgfplots' (a histogram) comes with its compat line, without which pgfplots
-// warns that it runs in an old mode.
-export type Package = 'amsmath' | 'braket' | 'enumitem' | 'tikz' | 'quantikz2' | 'adjustbox' | 'pgfplots';
+// warns that it runs in an old mode. 'graphicx' is for an image figure.
+export type Package = 'amsmath' | 'braket' | 'enumitem' | 'graphicx' | 'tikz' | 'quantikz2' | 'adjustbox' | 'pgfplots';
 
 // The order lines are added in when several are added at once: braket before
 // TikZ (quantikz2 defines a \braket of its own only when nothing has yet), and
 // TikZ before its library.
-const ORDER: Package[] = ['amsmath', 'braket', 'enumitem', 'tikz', 'quantikz2', 'adjustbox', 'pgfplots'];
+const ORDER: Package[] = ['amsmath', 'braket', 'enumitem', 'graphicx', 'tikz', 'quantikz2', 'adjustbox', 'pgfplots'];
 
 // The line that loads it (two for pgfplots, joined by \n).
 export const packageLine = (p: Package): string =>
