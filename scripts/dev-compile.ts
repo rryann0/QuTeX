@@ -81,7 +81,8 @@ function compileNow(req: { name: string; folder: string | null; text: string }, 
         pdf = join(build, 'view.pdf');
         copyFileSync(join(build, `${stem}.pdf`), pdf);
       }
-      resolve({ exit, timed_out: timedOut, log: read(join(build, `${stem}.log`)), output: read(printed).slice(-4000), pdf, source: tex, seconds });
+      const bbl = join(build, `${stem}.bbl`);
+      resolve({ exit, timed_out: timedOut, log: read(join(build, `${stem}.log`)), output: read(printed).slice(-4000), pdf, source: tex, seconds, bbl: existsSync(bbl) ? read(bbl) : null });
     });
   });
 }
@@ -166,6 +167,25 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (url.pathname === '/bloch-draw') return json(res, (await python.drawBloch(r.doc, r.figure, r.v)) ?? null);
       if (url.pathname === '/qiskit-run') return json(res, await python.runQiskit(r.code));
       if (url.pathname === '/free-figure') return json(res, python.freeFigure(r.doc, r.stem, r.taken));
+    }
+    // The .bib beside a document (src/file/bib.ts): read and written on the
+    // real disk, as BibTeX reads it there. Only .bib files, by full path.
+    if (url.pathname === '/bib') {
+      const path = req.method === 'POST' ? null : (url.searchParams.get('path') ?? '');
+      if (req.method === 'POST') {
+        if (req.headers['content-type'] !== 'application/json') throw new Error('Send JSON.');
+        const r = JSON.parse(await body(req)) as { path: string; text: string };
+        if (!r.path.startsWith('/') || !r.path.endsWith('.bib')) throw new Error('Only a .bib, by its full path.');
+        writeFileSync(r.path, r.text);
+        return json(res, null);
+      }
+      if (!path!.startsWith('/') || !path!.endsWith('.bib')) throw new Error('Only a .bib, by its full path.');
+      if (!existsSync(path!)) {
+        res.statusCode = 404;
+        return res.end('no such file');
+      }
+      res.setHeader('content-type', 'text/plain; charset=utf-8');
+      return res.end(readFileSync(path!, 'utf8'));
     }
     if (url.pathname === '/pdf') {
       const path = url.searchParams.get('path') ?? '';

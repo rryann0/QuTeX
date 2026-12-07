@@ -7,13 +7,13 @@ import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import type { EditorState } from '@tiptap/pm/state';
-import { Atom, Braces, Heading1, Heading2, Heading3, Image, List, Orbit, Sigma } from 'lucide-react';
+import { Atom, BookMarked, Braces, Heading1, Heading2, Heading3, Image, List, Orbit, Sigma } from 'lucide-react';
 import { insertBlock } from '../editor/commands.ts';
 import type { InsertKind } from '../editor/commands.ts';
 import { storageOf } from '../editor/plugins.ts';
 import { useRelayout } from './useRelayout.ts';
 
-const ITEMS: { kind: InsertKind; label: string; icon: ReactNode }[] = [
+const ITEMS: { kind: InsertKind; label: string; icon: ReactNode; also?: string }[] = [
   { kind: 1, label: 'Heading 1', icon: <Heading1 size={15} /> },
   { kind: 2, label: 'Heading 2', icon: <Heading2 size={15} /> },
   { kind: 3, label: 'Heading 3', icon: <Heading3 size={15} /> },
@@ -23,6 +23,7 @@ const ITEMS: { kind: InsertKind; label: string; icon: ReactNode }[] = [
   { kind: 'circuit', label: 'Circuit', icon: <Atom size={15} /> },
   { kind: 'image', label: 'Image', icon: <Image size={15} /> },
   { kind: 'bloch', label: 'Bloch sphere', icon: <Orbit size={15} /> },
+  { kind: 'references', label: 'References', icon: <BookMarked size={15} />, also: 'bibliography citations' },
 ];
 
 // A top-level paragraph holding only "/" and some letters, with the cursor
@@ -37,12 +38,13 @@ function slashAt(state: EditorState): { query: string; id: string; start: number
   return { query: m[1], id: p.attrs.id, start: $from.start(), end: $from.end(), cursor: $from.pos };
 }
 
-// "eq" finds Equation, "h" the headings, "latex" Raw LaTeX, "heading 2" Heading 2.
+// "eq" finds Equation, "h" the headings, "latex" Raw LaTeX, "heading 2"
+// Heading 2, "bib" References.
 function matching(query: string) {
   const q = query.trim().toLowerCase();
   return ITEMS.filter((it) => {
     const label = it.label.toLowerCase();
-    return label.startsWith(q) || label.split(' ').some((w) => w.startsWith(q));
+    return label.startsWith(q) || `${label} ${it.also ?? ''}`.split(' ').some((w) => w && w.startsWith(q));
   });
 }
 

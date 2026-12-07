@@ -8,9 +8,8 @@
 
 import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
 import { NEW_CIRCUIT_QASM } from '../latex/circuit.ts';
-import { lookKind } from '../looks/v03/flag.ts';
 
-export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram', 'image', 'bloch'] as const;
+export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram', 'image', 'bloch', 'references'] as const;
 
 // The blocks that are figures with a caption typed under their picture.
 export const FIGURES = new Set(['circuit', 'histogram', 'image', 'bloch']);
@@ -21,10 +20,9 @@ export function kindLabel(type: string, attrs: Record<string, unknown>): string 
     case 'heading':
       return `Heading ${attrs.level as number}`;
     case 'raw':
-      // Round 1 of v0.3 (src/looks/v03/): a raw block standing for a new kind.
       if (attrs.circuit) return 'Circuit, edited by hand';
       if (attrs.histogram) return 'Histogram, edited by hand';
-      return lookKind(attrs.latex as string) ?? 'Raw LaTeX';
+      return 'Raw LaTeX';
     case 'bloch':
       return 'Bloch sphere';
     default:
@@ -347,6 +345,28 @@ const Bloch = Node.create({
   ],
 });
 
+// The References block (docs/SPEC.md, "Citations"): the list at the end, from
+// a .bib (form 'bib': its name and style) or written in the file as a
+// thebibliography (form 'list': the text before its items, the items, and
+// the \end line). Edited in the References panel, not on the page.
+const References = Node.create({
+  name: 'references',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  addAttributes: () => ({
+    form: json('form', 'bib'),
+    name: json('name', ''),
+    style: json('style', 'plain'),
+    styleAfter: json('styleAfter', false),
+    head: json('head', ''),
+    items: json('items', []),
+    end: json('end', ''),
+  }),
+  parseHTML: () => [{ tag: 'section[data-type="references"]' }],
+  renderHTML: ({ HTMLAttributes }) => ['section', mergeAttributes({ class: 'block b-refs', 'data-type': 'references', 'data-kind': 'References' }, HTMLAttributes)],
+});
+
 // Inline math, $…$ or \(…\).
 const MathInline = Node.create({
   name: 'math',
@@ -422,6 +442,7 @@ export const schemaExtensions = [
   Histogram,
   Image,
   Bloch,
+  References,
   MathInline,
   Ref,
   RunIn, // first, so a run-in title made of several styles is one bold span

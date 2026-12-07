@@ -55,7 +55,7 @@ function fakeTauri([pdfBase64, circuitBase64]: [string, string]) {
     layout_for: () => null,
     close_pdf_window: () => null,
     tex_info: () => ({ found: true, distribution: 'TeX Live 2026' }),
-    compile: () => ({ exit: 0, timed_out: false, log: '', output: '', pdf: '/cache/builds/sample/view.pdf', source: '/cache/builds/sample/grover-sample.tex', seconds: 0.5 }),
+    compile: () => ({ exit: 0, timed_out: false, log: '', output: '', pdf: '/cache/builds/sample/view.pdf', source: '/cache/builds/sample/grover-sample.tex', seconds: 0.5, bbl: null }),
     read_pdf: () => bytes.slice().buffer,
     compile_circuit: () => circuit.slice().buffer,
     'plugin:event|listen': () => next++,

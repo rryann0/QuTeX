@@ -55,7 +55,7 @@ import type { Selection, Transaction } from '@tiptap/pm/state';
 import { Atom } from 'lucide-react';
 import type { Pictures } from '../circuit/picture.ts';
 import { CircuitContext } from '../editor/views/circuitContext.ts';
-import type { BlochActions, CircuitSetting, ImageActions } from '../editor/views/circuitContext.ts';
+import type { BlochActions, CircuitSetting, ImageActions, ReferencesActions } from '../editor/views/circuitContext.ts';
 import { changeImage, dropTarget, insertImages } from '../editor/images.ts';
 import type { DropAt } from '../editor/images.ts';
 import { MISSING, fileSource, sourceName } from '../file/images.ts';
@@ -82,8 +82,18 @@ import type { CircuitAttrs } from './CircuitFields.tsx';
 import { fileName } from '../file/backend.ts';
 import { saveLine } from '../file/status.ts';
 import { Notices } from './Notices.tsx';
-import { CitePicker, LookInspector, ReferencesPanel, V03, lookKind, useLook } from '../looks/v03/index.tsx';
+import { ReferencesPanel } from './ReferencesPanel.tsx';
+import { CitePicker } from './CitePicker.tsx';
+import { ReferencesInspector } from './ReferencesInspector.tsx';
+import { useBib } from './useBib.ts';
+import { counting } from '../latex/numbering.ts';
+import { appendEntries, plainBib, readBib, shown as shownEntry } from '../latex/bib.ts';
+import type { EntryShown } from '../latex/bib.ts';
+import { bibData, bibFileName, bibPath, newBibName, setStyleIn, styleIn } from '../latex/references.ts';
+import { insertReferences, referencesAt } from '../editor/references.ts';
+import { setNumbering } from '../editor/plugins.ts';
 import type { Notice } from './Notices.tsx';
+import type { BibFiles } from '../file/bib.ts';
 
 const NOTES_SHOWN = 3; // the newest notes, when several are up at once
 
@@ -132,6 +142,8 @@ export interface WindowActions {
   images: ImageFiles; // image figures' files
   pickImage(): Promise<string | null>; // the Open dialog for Image… and Replace…
   pickPython(): Promise<string | null>; // the Open dialog for Choose Python…
+  bib: BibFiles; // the .bib beside the document
+  pickBib(): Promise<string | null>; // the Open dialog for Import .bib…
 }
 
 // "Copied Plot One.png into figures/ as plot-one.png", and the like: what
@@ -202,8 +214,7 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
     equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
   if (!shown) return <div className="inspector muted">Click a block to see it here.</div>;
-  // Round 1 of v0.3 (src/looks/v03/): a new kind's fields.
-  if (V03 && !shown.circuit && lookKind(shown.latex)) return <LookInspector editor={editor} latex={shown.latex} />;
+  if (shown.kind === 'References') return <ReferencesInspector key={shown.id} editor={editor} latex={shown.latex} />;
   if ('histogram' in shown && shown.histogram)
     return <HistogramInspector key={shown.id} editor={editor} id={shown.id} figure={shown.histogram.figure} caption={shown.histogram.caption} latex={shown.latex} />;
   if ('bloch' in shown && shown.bloch)
@@ -331,8 +342,9 @@ export function Window(props: {
   const [rightPane, setRightPane] = useState(true);
   const [tab, setTab] = useState<'pdf' | 'block'>('pdf');
   const [sheet, setSheet] = useState<HTMLElement | null>(null);
-  const look = useLook(); // round 1 of v0.3 (src/looks/v03/)
-  const refsPanel = V03 === 'a' && look.refs;
+  // The References panel (docs/SPEC.md, "Citations"), a column on the right
+  // as the Document panel is; one of the two at a time.
+  const [refsPanel, setRefsPanel] = useState(false);
   const scroller = useRef<HTMLElement>(null);
   // The Document panel, and the field it opened at; `fromPage`: opened from
   // the title block, so closing it goes back to the page.
@@ -534,7 +546,10 @@ export function Window(props: {
   useEffect(() => {
     if (!editor) return;
     const storage = storageOf(editor.storage);
-    storage.openDocument = (field) => setDocPanel({ field, fromPage: true });
+    storage.openDocument = (field) => {
+      setRefsPanel(false);
+      setDocPanel({ field, fromPage: true });
+    };
     storage.note = showNote;
     return () => {
       storage.openDocument = null;
@@ -742,6 +757,146 @@ export function Window(props: {
     addEventListener('focus', forward);
     return () => removeEventListener('focus', forward);
   }, []);
+  // ---- Citations (docs/SPEC.md, "Citations") ----
+  // The References block of the .bib form names a .bib beside the document:
+  // read when known, again when the window comes forward, and written at
+  // once by the References panel (his pick of 2026-12-07), which then
+  // compiles again, as BibTeX reads it.
+  const refsBlock = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      const at = e ? referencesAt(e.state) : null;
+      return at ? { form: at.data.form, name: at.data.name } : null;
+    },
+    equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  });
+  const bibAt = status.path !== null && refsBlock?.form === 'bib' ? bibPath(status.path, refsBlock.name) : null;
+  const bibProblem = useCallback((text: string) => showNote(text, true), [showNote]);
+  const [bib, writeBibFile] = useBib(actions.bib, bibAt, seen, bibProblem);
+  const writeBib = useCallback(
+    async (text: string, at?: string) => {
+      const ok = await writeBibFile(text, at);
+      if (ok) compiler.filesChanged();
+      return ok;
+    },
+    [writeBibFile, compiler],
+  );
+  // Whole entries added (Paste BibTeX, Import .bib…): to the block's .bib,
+  // or to a new <document>.bib with a References block at the end, the
+  // sample being saved first. Keys already there are left out.
+  const addEntries = useCallback(
+    async (entries: { key: string; text: string }[], from: string | null): Promise<boolean> => {
+      if (!editor) return false;
+      const block = referencesAt(editor.state);
+      if (block?.data.form === 'list') return false;
+      const docPath = await folderFor();
+      if (!docPath || editor.isDestroyed) return false;
+      const name = block?.data.name ?? newBibName(docPath);
+      const path = bibPath(docPath, name);
+      let existing: string | null;
+      try {
+        existing = await actions.bib.read(path);
+      } catch (e) {
+        showNote(`Couldn’t read ${bibFileName(name)}: ${String(e)}`, true);
+        return false;
+      }
+      const have = new Set(readBib(existing ?? '').map((e) => e.key));
+      const fresh = entries.filter((e) => !have.has(e.key));
+      const file = bibFileName(name);
+      const left = entries.length - fresh.length;
+      const leftOut = left ? `; ${left === 1 ? 'one was' : `${left} were`} there already and left out` : '';
+      if (!fresh.length) {
+        showNote(entries.length === 1 ? `${entries[0].key} is already in ${file}` : `They are all in ${file} already`);
+        return false;
+      }
+      if (!(await writeBib(appendEntries(existing ?? '', fresh.map((e) => e.text)), path))) return false;
+      if (!block && !editor.isDestroyed) insertReferences(editor.view, bibData(name, 'plain'));
+      const what = fresh.length === 1 ? fresh[0].key : `${fresh.length} references`;
+      showNote(`Added ${what}${from ? ` from ${from}` : ''} to ${file}${leftOut}`);
+      return true;
+    },
+    [editor, folderFor, actions, writeBib, showNote],
+  );
+  const importBib = useCallback(async () => {
+    const path = await actions.pickBib();
+    if (!path) return;
+    let text: string | null;
+    try {
+      text = await actions.bib.read(path);
+    } catch (e) {
+      return showNote(`Couldn’t read ${fileName(path)}: ${String(e)}`, true);
+    }
+    const found = readBib(text ?? '');
+    if (!found.length) return showNote(`${fileName(path)} holds no BibTeX entries`, true);
+    await addEntries(
+      found.map((e) => ({ key: e.key, text: text!.slice(e.from, e.to) })),
+      fileName(path),
+    );
+  }, [actions, addEntries, showNote]);
+  const openReferences = useCallback(() => {
+    setDocPanel(null);
+    setRefsPanel(true);
+  }, []);
+  const closeReferences = useCallback(() => {
+    setRefsPanel(false);
+    editor?.commands.focus();
+  }, [editor]);
+  // References from the insert list or the / menu: the block made, with an
+  // empty .bib beside the document (or the one there already); when there
+  // is one, it is selected. The panel opens either way.
+  const addReferencesBlock = useCallback(async () => {
+    if (!editor) return;
+    const block = referencesAt(editor.state);
+    if (block) {
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, block.pos)).scrollIntoView());
+      editor.view.focus();
+      return openReferences();
+    }
+    const docPath = await folderFor();
+    if (!docPath || editor.isDestroyed) return;
+    const name = newBibName(docPath);
+    const path = bibPath(docPath, name);
+    const existing = await actions.bib.read(path).catch(() => null);
+    if (existing === null && !(await writeBib('', path))) return;
+    insertReferences(editor.view, bibData(name, 'plain'));
+    if (existing === null) showNote(`Made ${bibFileName(name)} beside the document for its references`);
+    openReferences();
+  }, [editor, folderFor, actions, writeBib, showNote, openReferences]);
+  useEffect(() => {
+    if (!editor) return;
+    const storage = storageOf(editor.storage);
+    storage.references = { insert: () => void addReferencesBlock(), open: openReferences };
+    return () => {
+      storage.references = null;
+    };
+  }, [editor, addReferencesBlock, openReferences]);
+  // What numbering needs from outside the document: the preamble's
+  // theorems and counters, and the .bbl of the last compile.
+  const countingNow = useMemo(() => counting(preamble), [preamble]);
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) setNumbering(editor.view, { counting: countingNow, bbl: compile.bbl });
+  }, [editor, countingNow, compile.bbl]);
+  const printingNow = useEditorState({ editor, selector: ({ editor: e }) => (e ? (numbersKey.getState(e.state)?.printing ?? null) : null) });
+  const refsForm = refsBlock?.form ?? null;
+  const listItems = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      const at = e ? referencesAt(e.state) : null;
+      return at?.data.form === 'list' ? at.data.items : null;
+    },
+    equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  });
+  // The references the cite picker offers, in the order the panel lists them.
+  const citable = useMemo<EntryShown[]>(() => {
+    if (refsForm === 'list') return (listItems ?? []).map((it) => ({ key: it.key, who: '', year: '', title: plainBib(it.text) }));
+    if (refsForm !== 'bib') return [];
+    const order = new Map((printingNow?.entries ?? []).map((e, i) => [e.key, i]));
+    return bib.entries
+      .map((e, i) => ({ e, i }))
+      .sort((a, b) => (order.get(a.e.key) ?? order.size + a.i) - (order.get(b.e.key) ?? order.size + b.i))
+      .map(({ e }) => shownEntry(e));
+  }, [refsForm, listItems, bib.entries, printingNow]);
+
   // Dropping image files from Finder (his pick of 2026-12-06): a line shows
   // the gap between blocks where they will go. The app hears the drop from
   // Tauri, with the files' paths; a plain browser (the checks in scripts/)
@@ -925,11 +1080,26 @@ export function Window(props: {
     }),
     [status.path, choosePython, compiler],
   );
+  const preambleStyle = styleIn(preamble);
+  const referencesActions = useMemo<ReferencesActions>(
+    () => ({
+      bibName: bibAt ? bibFileName(bibAt) : null,
+      bibCount: bib.text !== null ? bib.entries.length : null,
+      bibMissing: bib.read && bib.text === null,
+      compiled: compile.upToDate,
+      panelOpen: refsPanel,
+      openPanel: openReferences,
+      preambleStyle,
+      setPreambleStyle: (style) => preambleNow.current !== null && setPreamble(setStyleIn(preambleNow.current, style)),
+    }),
+    [bibAt, bib, compile.upToDate, refsPanel, openReferences, preambleStyle, setPreamble],
+  );
   const circuitSetting = useMemo<CircuitSetting>(
     () => ({
       pictures: actions.pictures,
       images: imageActions,
       bloch: blochActions,
+      references: referencesActions,
       layout,
       twoColumn: columns,
       editing: editingId ?? null,
@@ -943,7 +1113,7 @@ export function Window(props: {
         },
       },
     }),
-    [actions, imageActions, blochActions, layout, columns, showNote, status.path, editingId, editCircuit],
+    [actions, imageActions, blochActions, referencesActions, layout, columns, showNote, status.path, editingId, editCircuit],
   );
 
   const compileNow = useCallback(() => compiler.compileNow(), [compiler]);
@@ -970,7 +1140,10 @@ export function Window(props: {
         }}
         onHome={props.onHome}
         documentOpen={docPanel !== null}
-        onDocument={() => setDocPanel(docPanel ? null : { field: null, fromPage: false })}
+        onDocument={() => {
+          setRefsPanel(false);
+          setDocPanel(docPanel ? null : { field: null, fromPage: false });
+        }}
         documentButton={setDocButton}
       >
         {/* Save, when there is something autosave won't save: a sample, a
@@ -1019,12 +1192,24 @@ export function Window(props: {
             </PreambleContext.Provider>
             <ListToolbar editor={editor} sheet={sheet} />
             <SlashMenu editor={editor} sheet={sheet} />
-            {V03 && <CitePicker editor={editor} sheet={sheet} />}
+            <CitePicker editor={editor} sheet={sheet} entries={citable} numbers={printingNow?.labels ?? null} onOpenReferences={openReferences} />
           </article>
         </main>
         {/* The Document panel takes a column on the right, in place of the right pane. */}
         {docPanel && <DocumentPanel preamble={preamble} onChange={setPreamble} field={docPanel.field} onClose={closeDocPanel} />}
-        {refsPanel && !docPanel && <ReferencesPanel editor={editor} />}
+        {refsPanel && !docPanel && (
+          <ReferencesPanel
+            editor={editor}
+            bib={bib}
+            sample={status.path === null}
+            newFile={status.path === null ? null : bibFileName(newBibName(status.path))}
+            addEntries={addEntries}
+            writeBib={writeBib}
+            importBib={() => void importBib()}
+            note={showNote}
+            onClose={closeReferences}
+          />
+        )}
         {panes && rightPane && !docPanel && !refsPanel && (
           <div className="rightpane">
             <div className="pane-tabs" role="tablist" aria-label="Right pane">

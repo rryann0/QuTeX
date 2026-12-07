@@ -213,3 +213,16 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-07: Circuits from the code card go in after the block the cursor is in, as every insert button does, even when that is the title block (his pick, as mine).
 - 2026-12-07: Circuits from Qiskit code come with no caption, so no figure number until one is typed, as in LaTeX and as his rule of step 3 (his pick, as mine).
 - 2026-12-07: LaTeX's missing-file error for a sphere whose PDF isn't there yet shows on the block like any other, and goes once the sphere is drawn; it is not hidden (his pick, as mine).
+- 2026-12-07: v0.3 step 5 (citations, with theorem numbers and labels after equations) starts now, on `v0.3-step-5`, made from `v0.3-step-4`.
+- 2026-12-07: A `\cite` with several keys (`\cite{a,b}`) is one chip showing what the PDF prints, [1, 2]; a reference picked with the cursor right after a cite chip goes into that `\cite` (his pick, as mine).
+- 2026-12-07: The References block gets a Style menu: plain (by author, the default for a new block) and unsrt (in the order first cited); a style already in the file is kept and shown (his pick, as mine).
+- 2026-12-07: Changes in the References panel are written to the `.bib` at once, whatever Autosave says, so the next compile uses them; the document's ⌘Z doesn't take them back, the BibTeX box has its own undo (his pick, as mine).
+- 2026-12-07: Remove on a reference the document still cites asks first, in place ("Cited twice. Remove it anyway?", Remove and Keep); an uncited one goes at once (his pick, as mine).
+- 2026-12-07 (my call): A new References block's `.bib` takes the document's own name (`paper.tex` gives `paper.bib`), made empty beside it when it isn't there, with a notice saying so.
+- 2026-12-07 (my call): The References panel and the Document panel share the window's right side, so opening one closes the other.
+- 2026-12-07 (my call): A cite whose key has no number yet (no compile, or a key the list doesn't hold) shows the key in grey, [grover1996], not a question mark.
+- 2026-12-07 (my call): The cite picker's Open References, with no references yet, takes the `[@` away first: the reference is added in the panel and cited after.
+- 2026-12-07 (my call): With icons only, the toolbar's buttons are narrower (26 points, were 28; 5 points of padding, were 7), so Cite fits in one row at 1470 with the sample's Save…; below 820 points of second row its buttons sit closer (was below 760), so they keep their words at 720.
+- 2026-12-07 (my call): Round 1's looks (`src/looks/v03/`, on only with `?v03`) are taken out, now that every part of v0.3 is built for real.
+- 2026-12-07 (my call, from the real-app trial): The toolbar counts the PDF's state at its widest words, "PDF out of date", when it works out its step, and a step comes back with 4 points to spare (was 8). At 1280 with `citations.tex`, the buttons on the right lost their words at the first keystroke and never got them back; now they show icons only from the start there, and the step stays the same before, during and after compiling. The sample keeps its one row at 1470.
+- 2026-12-07 (my call, from the real-app trial): The cite picker moves left to stay inside the window; at a line's end it ran past the window's edge.

@@ -99,6 +99,10 @@ export function makeFake(): Fake {
       asked.push('Choose Python');
       return answers.shift() || null;
     },
+    async pickBib() {
+      asked.push('Import a .bib');
+      return answers.shift() || null;
+    },
     async pickToSave(name) {
       asked.push(`Save ${name}`);
       return answers.shift() ?? null;

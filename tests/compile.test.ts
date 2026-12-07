@@ -141,7 +141,7 @@ function fakeBuilder(o: { found?: boolean } = {}) {
           request,
           finish: (done) => {
             running--;
-            resolve({ exit: 0, timed_out: false, log: OK_LOG, output: '', pdf: `/cache/view-${calls.length}.pdf`, source: '/build/paper.tex', seconds: 0.5, ...done });
+            resolve({ exit: 0, timed_out: false, log: OK_LOG, output: '', pdf: `/cache/view-${calls.length}.pdf`, source: '/build/paper.tex', seconds: 0.5, bbl: null, ...done });
           },
         });
       }),

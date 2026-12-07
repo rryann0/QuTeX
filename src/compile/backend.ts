@@ -25,6 +25,7 @@ export interface Compiled {
   pdf: string | null; // the PDF to show, when made without errors
   source: string; // the build copy's path, as TeX names the main file
   seconds: number;
+  bbl: string | null; // what BibTeX wrote, for a document with a .bib
 }
 
 export interface Builder {

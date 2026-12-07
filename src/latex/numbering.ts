@@ -1,9 +1,16 @@
-// The numbers LaTeX's article class gives sections, equations, figures and
-// tables, worked out from the blocks the same way, so the editor can show
-// "Section 2" and "(3)" before the PDF is compiled.
+// The numbers LaTeX's article class gives sections, equations, figures,
+// tables and theorem-like environments, worked out from the blocks the same
+// way, so the editor can show "Section 2" and "(3)" before the PDF is
+// compiled.
+//
+// As in LaTeX, a \label takes the number of the last thing numbered, and an
+// environment is a group: once it ends, a \label takes the number from before
+// it again. So a label after an equation, a figure or a theorem gets the
+// section's number, as pdfLaTeX's .aux shows (checked 2026-12-06 and
+// 2026-12-07, tests/numbering.test.ts).
 
 import type { Block } from './model.ts';
-import { lineContentEnd } from './scan.ts';
+import { findEnvEnd, lineContentEnd } from './scan.ts';
 
 export interface Numbers {
   // Per block: the heading's number ("2.1"), or the equation's numbers, one
@@ -14,7 +21,46 @@ export interface Numbers {
   labels: Map<string, string>; // label -> number, for \ref and \eqref
 }
 
-const LABEL = /\\label\{([^{}]*)\}/;
+// What the preamble says about counting: the theorem-like environments
+// \newtheorem makes, and counters numbered within a section.
+export interface Counting {
+  // Environment -> the counter it steps; null for \newtheorem* (no number).
+  theorems: Map<string, string | null>;
+  // Counter -> the sectioning level it restarts at and is printed under
+  // (1 section, 2 subsection): \newtheorem{lemma}{Lemma}[section] or
+  // \numberwithin{equation}{section}.
+  within: Map<string, number>;
+}
+
+const LEVELS: Record<string, number> = { section: 1, subsection: 2, subsubsection: 3 };
+
+// The preamble without its comments.
+const uncommented = (s: string) => s.replace(/(?<!\\)%[^\n]*/g, '');
+
+export function counting(preamble: string | null): Counting {
+  const theorems = new Map<string, string | null>();
+  const within = new Map<string, number>();
+  const text = uncommented(preamble ?? '');
+  const NEW = /\\newtheorem(\*?)\s*\{([^{}]+)\}\s*(?:\[([^\]]+)\])?\s*\{(?:[^{}]|\{[^{}]*\})*\}\s*(?:\[([^\]]+)\])?/g;
+  for (const m of text.matchAll(NEW)) {
+    const [, star, env, shared, inside] = m;
+    const name = env.trim();
+    if (star) theorems.set(name, null);
+    else if (shared) theorems.set(name, theorems.get(shared.trim()) ?? shared.trim());
+    else {
+      theorems.set(name, name);
+      const level = inside ? LEVELS[inside.trim()] : undefined;
+      if (level) within.set(name, level);
+    }
+  }
+  for (const m of text.matchAll(/\\(?:numberwithin|counterwithin)\s*\{(\w+)\}\s*\{(\w+)\}/g)) {
+    const level = LEVELS[m[2]];
+    if (level) within.set(m[1], level);
+  }
+  return { theorems, within };
+}
+
+const LABEL = /\\label\{([^{}]*)\}/g;
 
 // The rows of an align: split at \\ outside braces and nested environments.
 export function alignRows(latex: string): string[] {
@@ -43,77 +89,121 @@ export function alignRows(latex: string): string[] {
 }
 
 const unnumberedRow = (row: string) => /\\(nonumber|notag)\b/.test(row);
+const TAG = /\\tag\*?\s*\{([^{}]*)\}/;
 
-const SECTION_LEVEL: Record<string, number> = { section: 1, subsection: 2, subsubsection: 3 };
+// Display math environments that number their rows, in raw LaTeX: the
+// first kind one number, the second one per row.
+const ONE_ROW = new Set(['equation', 'multline']);
+const ROWS = new Set(['align', 'gather', 'eqnarray', 'flalign', 'alignat']);
 
-// Things in raw LaTeX that take a number, in the order they appear. A figure
-// or table takes its number at each \caption inside it, as in LaTeX, so one
-// with no caption has none; a subfigure's caption numbers the subfigure. A
-// float is a group: once it ends, a \label takes the number from before it
-// again (checked with pdfLaTeX, 2026-12-06).
-const RAW_COUNTED =
-  /(?:^|\n)[ \t]*\\(?<sec>section|subsection|subsubsection)(?<secStar>\*?)|\\begin\{(?<begin>equation|figure|table|subfigure)(?<beginStar>\*?)\}|\\end\{(?<end>figure|table|subfigure)\*?\}|(?<caption>\\caption)(?![A-Za-z@*])|\\label\{(?<label>[^{}]*)\}/g;
+// What raw LaTeX holds that numbering reads, in order. Sections count only
+// at the start of a line, as the reader makes them blocks there.
+const RAW_TOKENS =
+  /(?:^|\n)[ \t]*\\(?<sec>section|subsection|subsubsection)(?<secStar>\*?)(?![A-Za-z])|\\begin\{(?<begin>[^{}]+)\}|\\end\{(?<end>[^{}]+)\}|(?<caption>\\caption)(?![A-Za-z@*])|\\label\{(?<label>[^{}]*)\}|(?<!\\)%[^\n]*/g;
 
-export function numbering(blocks: Block[]): Numbers {
+export function numbering(blocks: Block[], count: Counting = counting(null)): Numbers {
   const heading = new Map<string, string>();
   const equation = new Map<string, (string | null)[]>();
   const figure = new Map<string, string>();
   const labels = new Map<string, string>();
   const sec = [0, 0, 0];
-  let eq = 0;
-  let fig = 0;
-  let tab = 0;
+  const counters = new Map<string, number>();
   // As in LaTeX, a \label takes the number of the last thing numbered.
   let current = '';
+
+  // The counter stepped and printed as LaTeX's \the<counter> would.
+  const step = (counter: string): string => {
+    const n = (counters.get(counter) ?? 0) + 1;
+    counters.set(counter, n);
+    const level = count.within.get(counter);
+    return level ? `${sec.slice(0, level).join('.')}.${n}` : String(n);
+  };
   const stepSection = (level: number) => {
     sec[level - 1]++;
     for (let k = level; k < 3; k++) sec[k] = 0;
+    // Counters numbered within this level or a deeper one start again.
+    for (const [counter, within] of count.within) if (within >= level) counters.set(counter, 0);
     return (current = sec.slice(0, level).join('.'));
   };
+  // A numbered display's rows: each row's number (null when it has none),
+  // labels in a row taking its number.
+  const displayRows = (rows: string[], numbered: boolean): (string | null)[] =>
+    rows.map((row) => {
+      const tag = TAG.exec(row);
+      let n: string | null = null;
+      if (tag) n = tag[1];
+      else if (numbered && !unnumberedRow(row)) n = step('equation');
+      if (n !== null) current = n;
+      for (const m of row.matchAll(LABEL)) labels.set(m[1], current);
+      return n;
+    });
+
   for (const b of blocks) {
     if (b.kind === 'heading') {
       if (b.numbered) heading.set(b.id, stepSection(b.level));
       if (b.label) labels.set(b.label, current);
-    } else if (b.kind === 'equation' && b.numbered) {
+    } else if (b.kind === 'equation') {
+      const before = current;
       const rows = b.env === 'align' ? alignRows(b.latex) : [b.latex];
-      const nums = rows.map((row) => {
-        if (b.env === 'align' && unnumberedRow(row)) return null;
-        current = String(++eq);
-        const label = LABEL.exec(row);
-        if (label) labels.set(label[1], current);
-        return current;
-      });
+      const nums = displayRows(rows, b.numbered);
       if (b.label) labels.set(b.label, current);
-      equation.set(b.id, nums);
+      if (b.numbered) equation.set(b.id, nums);
+      current = before; // the environment ends: a group
     } else if (b.kind === 'circuit' || b.kind === 'histogram' || b.kind === 'image' || b.kind === 'bloch') {
       // Numbered only with a caption, as LaTeX numbers a figure at its
       // \caption (his pick of 2026-12-06); a label without one takes the
       // number from before the figure, as in LaTeX, and so does any label
       // after the figure.
       const before = current;
-      if (b.caption?.length) figure.set(b.id, (current = String(++fig)));
+      if (b.caption?.length) figure.set(b.id, (current = step('figure')));
       if (b.label) labels.set(b.label, current);
       current = before;
     } else if (b.kind === 'raw') {
-      let float: 'figure' | 'table' | null = null;
-      let outside = current; // the number from before the float
-      let sub = 0;
-      for (const m of b.latex.matchAll(RAW_COUNTED)) {
+      // Each environment keeps the number from before it, given back at its
+      // end; a float's \caption steps its counter, outside a subfigure.
+      const groups: { name: string; before: string }[] = [];
+      const inFloat = () => {
+        for (let g = groups.length - 1; g >= 0; g--) {
+          const name = groups[g].name.replace(/\*$/, '');
+          if (name === 'subfigure' || name === 'subtable') return null;
+          if (name === 'figure' || name === 'table') return name;
+        }
+        return null;
+      };
+      const latex = b.latex;
+      const tokens = new RegExp(RAW_TOKENS.source, 'g');
+      let m: RegExpExecArray | null;
+      while ((m = tokens.exec(latex))) {
         const g = m.groups!;
-        if (g.sec && !g.secStar) stepSection(SECTION_LEVEL[g.sec]);
-        else if (g.begin === 'equation' && !g.beginStar) current = String(++eq);
-        else if (g.begin === 'figure' || g.begin === 'table') {
-          float = g.begin;
-          outside = current;
-        }
-        else if (g.begin === 'subfigure') sub++;
-        else if (g.end === 'subfigure') sub = Math.max(0, sub - 1);
-        else if (g.end) {
-          float = null;
-          current = outside;
-        }
-        else if (g.caption && float && !sub) current = String(float === 'figure' ? ++fig : ++tab);
-        else if (g.label !== undefined) labels.set(g.label, current);
+        if (g.sec) {
+          if (!g.secStar) stepSection(LEVELS[g.sec]);
+        } else if (g.begin !== undefined) {
+          const name = g.begin.trim();
+          const bare = name.replace(/\*$/, '');
+          if (ONE_ROW.has(bare) || ROWS.has(bare)) {
+            const end = findEnvEnd(latex, m.index + m[0].length, name);
+            if (!end) continue;
+            const inner = latex.slice(m.index + m[0].length, end.start);
+            const before = current;
+            displayRows(ROWS.has(bare) ? alignRows(inner) : [inner], name === bare);
+            current = before;
+            tokens.lastIndex = end.end;
+            continue;
+          }
+          groups.push({ name, before: current });
+          const counter = count.theorems.get(name);
+          if (counter) current = step(counter);
+        } else if (g.end !== undefined) {
+          const name = g.end.trim();
+          const open = groups.map((x) => x.name).lastIndexOf(name);
+          if (open !== -1) {
+            current = groups[open].before;
+            groups.length = open;
+          }
+        } else if (g.caption) {
+          const float = inFloat();
+          if (float) current = step(float);
+        } else if (g.label !== undefined) labels.set(g.label, current);
       }
     }
   }

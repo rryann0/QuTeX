@@ -11,7 +11,7 @@
 import type { JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { newId } from '../latex/model.ts';
-import type { BlochData, Block, BlockData, CircuitData, HistogramData, ImageData, Inline, List, Mark, TexDocument } from '../latex/model.ts';
+import type { BlochData, Block, BlockData, CircuitData, HistogramData, ImageData, Inline, List, Mark, ReferencesData, TexDocument } from '../latex/model.ts';
 import { normalize } from '../latex/inline.ts';
 import { blockLatex } from '../latex/write.ts';
 import { roundVector } from '../latex/bloch.ts';
@@ -86,10 +86,23 @@ export function blockJSON(b: Block): JSONContent {
       return { type: 'image', attrs: { ...attrs, ...imageAttrs(b) }, content: inlineJSON(b.caption ?? []) };
     case 'bloch':
       return { type: 'bloch', attrs: { ...attrs, ...blochAttrs(b) }, content: inlineJSON(b.caption ?? []) };
+    case 'references':
+      return { type: 'references', attrs: { ...attrs, ...referencesAttrs(b) } };
     case 'raw':
       return { type: 'raw', attrs: { ...attrs, latex: b.latex } };
   }
 }
+
+// What a References node's attributes hold.
+export const referencesAttrs = (b: Omit<ReferencesData, 'kind'>) => ({
+  form: b.form,
+  name: b.name,
+  style: b.style,
+  styleAfter: b.styleAfter,
+  head: b.head,
+  items: b.items,
+  end: b.end,
+});
 
 // What a circuit node's attributes hold.
 export const circuitAttrs = (b: Omit<CircuitData, 'kind' | 'caption' | 'handEdited'>) => ({
@@ -313,6 +326,8 @@ export function nodeData(node: PMNode): BlockData | null {
         wide: a.wide,
       };
     }
+    case 'references':
+      return { kind: 'references', form: a.form, name: a.name, style: a.style, styleAfter: a.styleAfter, head: a.head, items: a.items, end: a.end };
     default:
       return null;
   }
@@ -412,6 +427,17 @@ function canon(d: BlockData): string {
         d.label ?? null,
         d.placement,
         d.wide,
+      ]);
+    case 'references':
+      return JSON.stringify([
+        'references',
+        d.form,
+        d.name,
+        d.style,
+        d.styleAfter,
+        d.head,
+        d.items.map((it) => [it.key, it.label, it.text.trim(), it.gap]),
+        d.end,
       ]);
     case 'raw':
       return JSON.stringify(['raw', d.latex]);

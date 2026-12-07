@@ -8,6 +8,7 @@ import { message, open, save } from '@tauri-apps/plugin-dialog';
 import { NO_TEX } from '../compile/status.ts';
 import { pickImageFile } from './images.ts';
 import { pickPythonFile } from './python.ts';
+import { pickBibFile } from './bib.ts';
 
 export interface Opened {
   text: string;
@@ -46,6 +47,7 @@ export interface Dialogs {
   pickToOpen(): Promise<string | null>;
   pickImage(): Promise<string | null>; // Image… and Replace…
   pickPython(): Promise<string | null>; // Choose Python…
+  pickBib(): Promise<string | null>; // Import .bib…
   pickToSave(name: string): Promise<string | null>;
   problem(title: string, text: string): Promise<void>;
   noTex(): Promise<boolean>; // true: open MacTeX's page
@@ -136,6 +138,7 @@ export const tauriDialogs: Dialogs = {
   pickToSave: (name) => save({ defaultPath: name, filters: TEX }),
   pickImage: pickImageFile,
   pickPython: () => pickPythonFile(null),
+  pickBib: pickBibFile,
   async problem(title, text) {
     await message(text, { title, kind: 'error' });
   },

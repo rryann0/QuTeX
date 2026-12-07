@@ -11,8 +11,12 @@ import type { EditorView } from '@tiptap/pm/view';
 import { closeHistory } from '@tiptap/pm/history';
 import { newId } from '../latex/model.ts';
 import type { Block, Inline } from '../latex/model.ts';
-import { numbering } from '../latex/numbering.ts';
-import type { Numbers } from '../latex/numbering.ts';
+import { counting, numbering } from '../latex/numbering.ts';
+import type { Counting, Numbers } from '../latex/numbering.ts';
+import { citeKeys, citeText } from '../latex/bib.ts';
+import { printing } from '../latex/references.ts';
+import type { Printing } from '../latex/references.ts';
+import { nodeData } from './convert.ts';
 import { enterCaption, pasteQasm } from './circuits.ts';
 import { looksLikeQiskit } from '../circuit/qiskit.ts';
 import { fileSource } from '../file/images.ts';
@@ -21,7 +25,6 @@ import type { DropAt } from './images.ts';
 import { FIGURES } from './schema.ts';
 import { braketInText, typedInText } from './notation.ts';
 import { hangPlugin } from './hang.ts';
-import { citeShown } from '../looks/v03/cites.ts';
 
 // ---- Shared between the plugins and the block views ---------------------------
 
@@ -49,6 +52,10 @@ export interface QutexStorage {
   images: { pick(): void; add(sources: ImageSource[], at: DropAt | null): void } | null;
   // Bloch spheres (the window sets it): a new one at the cursor.
   bloch: { insert(): void } | null;
+  // References (the window sets it): the References block from the insert
+  // list and the / menu, made or selected, and the References panel opened
+  // (Enter on the selected block).
+  references: { insert(): void; open(): void } | null;
   // Qiskit code (the window sets it): pasted, a notice asks whether to run
   // it for its circuits (`asText` is set while it pastes as text after all);
   // typed in the toolbar's card, it runs at once, and the answer is null when
@@ -118,14 +125,46 @@ const uniqueIds = new Plugin({
 
 // ---- Numbers ----------------------------------------------------------------
 
-export const numbersKey = new PluginKey<{ numbers: Numbers; decos: DecorationSet }>('numbers');
+// What numbering needs from outside the document: what the preamble says
+// about counting (\newtheorem, \numberwithin), and the last compile's .bbl,
+// which gives the numbers BibTeX's style prints for a .bib's references.
+// The window sets it (setNumbering) when either changes.
+export interface NumberingContext {
+  counting: Counting;
+  bbl: string | null;
+}
+
+export interface NumbersState {
+  numbers: Numbers;
+  // The document's References block as the PDF prints it: its own
+  // thebibliography, or the .bbl for a .bib; null without one, or until a
+  // .bbl is there.
+  printing: Printing | null;
+  decos: DecorationSet;
+  ctx: NumberingContext;
+}
+
+export const numbersKey = new PluginKey<NumbersState>('numbers');
+
+export function setNumbering(view: EditorView, ctx: NumberingContext) {
+  view.dispatch(view.state.tr.setMeta(numbersKey, ctx).setMeta('addToHistory', false));
+}
 
 // A figure's caption, as far as numbering asks: whether it has one, as LaTeX
 // numbers a figure at its \caption (his pick of 2026-12-06).
 const captioned = (node: PMNode): Inline[] | undefined => (node.content.size ? [{ type: 'text', text: node.textContent, marks: [] }] : undefined);
 
+// The document's first References block, as data.
+export function referencesNode(doc: PMNode): { node: PMNode; pos: number } | null {
+  let found: { node: PMNode; pos: number } | null = null;
+  doc.forEach((node, pos) => {
+    if (!found && node.type.name === 'references') found = { node, pos };
+  });
+  return found;
+}
+
 // The numbers LaTeX will give, from the blocks that take part in numbering.
-function computeNumbers(doc: PMNode): { numbers: Numbers; decos: DecorationSet } {
+function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
   const blocks: Block[] = [];
   const key = (node: PMNode, pos: number): string => node.attrs.id ?? `at${pos}`;
   doc.forEach((node, pos) => {
@@ -146,7 +185,10 @@ function computeNumbers(doc: PMNode): { numbers: Numbers; decos: DecorationSet }
     else if (node.type.name === 'bloch')
       blocks.push({ id, before: 'paragraph', kind: 'bloch', marker: a.marker, state: a.state, vector: a.vector, path: '', width: null, unit: 'linewidth', centered: true, captionAbove: false, placement: null, wide: false, label, caption: captioned(node) });
   });
-  const numbers = numbering(blocks);
+  const numbers = numbering(blocks, ctx.counting);
+  const refs = referencesNode(doc);
+  const data = refs ? nodeData(refs.node) : null;
+  const printed = printing(data?.kind === 'references' ? data : null, ctx.bbl);
   const decos: Decoration[] = [];
   doc.forEach((node, pos) => {
     const id = key(node, pos);
@@ -157,24 +199,35 @@ function computeNumbers(doc: PMNode): { numbers: Numbers; decos: DecorationSet }
       decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { nums: numbers.equation.get(id) ?? [] }));
     } else if (FIGURES.has(node.type.name)) {
       decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { figure: numbers.figure.get(id) ?? '' }));
+    } else if (node.type.name === 'references') {
+      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { printing: printed }));
     }
   });
   doc.descendants((node, pos) => {
     if (node.type.name !== 'ref') return;
     const { command, key: label } = node.attrs;
-    // What LaTeX prints: the number, ?? for an unknown label, a cite's key.
+    // What LaTeX prints: the number, ?? for an unknown label; a cite's
+    // numbers once known ([1, 2]), else its keys.
+    if (command === 'cite') {
+      const known = printed !== null && citeKeys(label).every((k) => printed.labels.has(k));
+      decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': citeText(label, printed?.labels ?? null), ...(known ? {} : { 'data-unknown': '' }) }));
+      return;
+    }
     const n = numbers.labels.get(label) ?? '??';
-    const shown = command === 'cite' ? (citeShown(label, doc) ?? `[${label}]`) : command === 'eqref' ? `(${n})` : n;
-    decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': shown }));
+    decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': command === 'eqref' ? `(${n})` : n }));
   });
-  return { numbers, decos: DecorationSet.create(doc, decos) };
+  return { numbers, printing: printed, decos: DecorationSet.create(doc, decos), ctx };
 }
 
-const numbersPlugin = new Plugin({
+export const numbersPlugin = new Plugin<NumbersState>({
   key: numbersKey,
   state: {
-    init: (_, state) => computeNumbers(state.doc),
-    apply: (tr, value) => (tr.docChanged ? computeNumbers(tr.doc) : value),
+    init: (_, state) => computeNumbers(state.doc, { counting: counting(null), bbl: null }),
+    apply: (tr, value) => {
+      const ctx = tr.getMeta(numbersKey) as NumberingContext | undefined;
+      if (ctx) return computeNumbers(tr.doc, ctx);
+      return tr.docChanged ? computeNumbers(tr.doc, value.ctx) : value;
+    },
   },
   props: { decorations: (state) => numbersKey.getState(state)!.decos },
 });
@@ -250,7 +303,7 @@ const currentPlugin = new Plugin<Current>({
 
 // ---- Typing -----------------------------------------------------------------
 
-const BLOCK_ATOMS = new Set(['title', 'equation', 'raw', 'circuit', 'histogram', 'image', 'bloch']);
+const BLOCK_ATOMS = new Set(['title', 'equation', 'raw', 'circuit', 'histogram', 'image', 'bloch', 'references']);
 const OPENS_QUOTE = /[\s([{\u00a0\u201c\u2018\u2014\u2013/]/; // space, brackets, opening quotes, dashes
 
 // Inline math holding `latex`, for putting in at `from`: it takes the text's
@@ -350,6 +403,11 @@ function keysPlugin(storage: () => QutexStorage) {
           s.openDocument('title');
           return true;
         }
+        if (event.key === 'Enter' && sel instanceof NodeSelection && sel.node.type.name === 'references' && s.references) {
+          event.preventDefault();
+          s.references.open();
+          return true;
+        }
         if (event.key === 'Enter' && sel instanceof NodeSelection && ['equation', 'raw', 'math'].includes(sel.node.type.name)) {
           event.preventDefault();
           return enterNode(view, sel.from, 'start', s);
@@ -442,7 +500,7 @@ function pastePlugin(storage: () => QutexStorage) {
 
 export const QutexPlugins = Extension.create<object, QutexStorage>({
   name: 'qutex',
-  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, openSlot: null, slashKeys: null, openDocument: null, note: null, images: null, bloch: null, qiskit: null }),
+  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, openSlot: null, slashKeys: null, openDocument: null, note: null, images: null, bloch: null, references: null, qiskit: null }),
   addProseMirrorPlugins() {
     const storage = () => this.storage;
     return [uniqueIds, numbersPlugin, currentPlugin, textInputPlugin(storage), keysPlugin(storage), openOnPress(storage), pastePlugin(storage), hangPlugin];

@@ -72,7 +72,7 @@ export function setStyle(editor: Editor, style: Style) {
   view.focus();
 }
 
-export type InsertKind = 'paragraph' | 'equation' | 'list' | 'raw' | 'circuit' | 'image' | 'bloch' | 1 | 2 | 3;
+export type InsertKind = 'paragraph' | 'equation' | 'list' | 'raw' | 'circuit' | 'image' | 'bloch' | 'references' | 1 | 2 | 3;
 
 // Inserts a new block after the block holding the cursor, or in place of an
 // empty paragraph, and puts the cursor in it. An equation opens for typing
@@ -83,6 +83,7 @@ export function insertBlock(editor: Editor, kind: InsertKind, latex = '') {
   if (kind === 'circuit') return insertCircuit(editor.view);
   if (kind === 'image') return void storageOf(editor.storage).images?.pick();
   if (kind === 'bloch') return void storageOf(editor.storage).bloch?.insert();
+  if (kind === 'references') return void storageOf(editor.storage).references?.insert();
   const { state, view } = editor;
   const { schema } = state;
   const sel = state.selection;

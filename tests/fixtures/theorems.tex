@@ -1,0 +1,87 @@
+% Theorem-like environments and labels after displays, numbered as
+% pdfLaTeX numbers them (sample content, v0.3 step 5).
+\documentclass{article}
+\usepackage{amsmath}
+\usepackage{amsthm}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}{Proposition}[section]
+\newtheorem{corollary}{Corollary}
+\newtheorem*{remark}{Remark}
+\begin{document}
+
+\section{First}\label{sec:first}
+
+\begin{theorem}\label{thm:a}
+A first statement.
+\end{theorem}
+Text after it.\label{after:thm}
+
+\begin{lemma}[Named]
+\label{lem:b}
+A lemma on the theorem's counter.
+\end{lemma}
+
+\begin{proposition}\label{prop:c}
+Numbered within the section.
+\end{proposition}
+
+\begin{equation}
+  x = 1
+  \label{eq:one}
+\end{equation}
+\label{after:eq}
+
+\begin{proof}
+A proof has no number.\label{in:proof}
+\end{proof}
+
+\begin{remark}\label{rem:d}
+No number either.
+\end{remark}
+
+\section{Second}
+
+\begin{proposition}
+\label{prop:e}
+Starts again at 1.
+\end{proposition}
+
+\begin{corollary}\label{cor:f}
+Its own counter.
+\end{corollary}
+
+\begin{theorem}
+\begin{equation}
+  y = 2 \label{eq:in-thm}
+\end{equation}
+\label{after:eq-in-thm}
+\end{theorem}
+
+\begin{align}
+  a &= b \label{eq:row1} \\
+  c &= d \nonumber \\
+  e &= f \tag{*} \label{eq:tagged}
+\end{align}
+
+\begin{equation}
+  z = 3 \nonumber
+\end{equation}
+\label{after:unnumbered}
+
+\begin{gather}
+  p = q \label{eq:gather1} \\
+  r = s \label{eq:gather2}
+\end{gather}
+
+\begin{multline}
+  u = v \label{eq:multline}
+\end{multline}
+
+\subsection{Third}\label{sec:third}
+
+\begin{proposition}\label{prop:g}
+Within the section still.
+\end{proposition}
+
+\end{document}

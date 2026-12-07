@@ -17,7 +17,9 @@
 //   4. \section{…} and the like, alone on a line: a heading block. A
 //      \paragraph{…} title starting a paragraph: that paragraph, with the
 //      title kept as its run-in title.
-//   5. \maketitle alone on a line: the title block.
+//   5. \maketitle alone on a line: the title block. \bibliographystyle{…}
+//      and \bibliography{…} lines, or a \bibliography line alone: the
+//      References block (references.ts), as a thebibliography is in rule 2.
 //   6. Other lines are grouped into paragraphs, ending at a blank line or at
 //      a line where one of the above starts. A paragraph of inline markup only
 //      is a paragraph block; anything else is a raw block.
@@ -29,6 +31,7 @@ import { readCircuit } from './circuit.ts';
 import { readHistogram } from './histogram.ts';
 import { readImage } from './image.ts';
 import { readBloch } from './bloch.ts';
+import { readBibLines, readList } from './references.ts';
 import {
   findEnvEnd,
   findToken,
@@ -281,7 +284,15 @@ class BodyReader {
       return this.raw(i, j);
     }
 
-    // 2. Environments.
+    // 2. Environments; a thebibliography in a group that sets its type size.
+    if (t.startsWith('{')) {
+      const close = matchBrace(this.s, at);
+      const last = close === null ? i : this.lineAt(close, i);
+      if (close !== null && last > i && this.restBlank(last, close + 1) && this.s.slice(at, close).includes('\\begin{thebibliography}')) {
+        const data = readList(this.s.slice(at, close + 1));
+        if (data) return { last, data };
+      }
+    }
     if (t.startsWith('\\begin{')) {
       const name = readEnvName(this.s, at + 7);
       if (!name || name === 'document') return null;
@@ -296,6 +307,8 @@ class BodyReader {
       else if (name === 'itemize' || name === 'enumerate') {
         const list = listData(name, this.s, afterBegin, end.start);
         if (list) data = { kind: 'list', list };
+      } else if (name === 'thebibliography') {
+        data = readList(this.s.slice(at, end.end));
       } else if (name === 'figure' || name === 'figure*') {
         const placement = /^\[([^\]\n]*)\]/.exec(this.s.slice(afterBegin, end.start));
         data = readImage(name, placement ? placement[1] : null, this.s.slice(afterBegin + (placement?.[0].length ?? 0), end.start));
@@ -338,8 +351,13 @@ class BodyReader {
       };
     }
 
-    // 5. The title.
+    // 5. The title, and the References block of a .bib.
     if (t.trimEnd() === '\\maketitle') return { last: i, data: { kind: 'title' } };
+    if (t.startsWith('\\bibliography')) {
+      const next = i + 1 < this.lines.length ? this.text(i + 1).trimStart() : null;
+      const refs = readBibLines(t, next);
+      if (refs) return { last: i + refs.lines - 1, data: refs.data };
+    }
     return null;
   }
 

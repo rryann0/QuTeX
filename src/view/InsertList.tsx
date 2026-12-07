@@ -3,10 +3,9 @@
 
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
-import { Atom, Braces, Heading, Image, List, Orbit, Pilcrow, Plus, Sigma } from 'lucide-react';
+import { Atom, BookMarked, Braces, Heading, Image, List, Orbit, Pilcrow, Plus, Sigma } from 'lucide-react';
 import { insertBlock } from '../editor/commands.ts';
 import type { InsertKind } from '../editor/commands.ts';
-import { LOOK_ITEMS } from '../looks/v03/index.tsx';
 
 const ITEMS: { kind: InsertKind; label: string; icon: ReactNode }[] = [
   { kind: 'paragraph', label: 'Paragraph', icon: <Pilcrow size={15} /> },
@@ -17,6 +16,7 @@ const ITEMS: { kind: InsertKind; label: string; icon: ReactNode }[] = [
   { kind: 'circuit', label: 'Circuit', icon: <Atom size={15} /> },
   { kind: 'image', label: 'Image', icon: <Image size={15} /> },
   { kind: 'bloch', label: 'Bloch sphere', icon: <Orbit size={15} /> },
+  { kind: 'references', label: 'References', icon: <BookMarked size={15} /> },
 ];
 
 export function InsertList({ editor }: { editor: Editor }) {
@@ -33,16 +33,6 @@ export function InsertList({ editor }: { editor: Editor }) {
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertBlock(editor, it.kind)}
             >
-              <span aria-hidden>{it.icon}</span>
-              {it.label}
-              <Plus size={14} className="plus" aria-hidden />
-            </button>
-          </li>
-        ))}
-        {/* Round 1 of v0.3 (src/looks/v03/). */}
-        {LOOK_ITEMS.map((it) => (
-          <li key={it.label}>
-            <button type="button" tabIndex={0} data-kind={it.kind} onMouseDown={(e) => e.preventDefault()}>
               <span aria-hidden>{it.icon}</span>
               {it.label}
               <Plus size={14} className="plus" aria-hidden />

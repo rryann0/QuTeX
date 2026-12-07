@@ -22,6 +22,7 @@
     "test:histogram": "node scripts/histogram-check.ts",
     "test:image": "node scripts/image-check.ts",
     "test:bloch": "node scripts/bloch-check.ts",
+    "test:cite": "node scripts/cite-check.ts",
     "test:sim-speed": "node scripts/sim-speed.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

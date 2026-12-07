@@ -106,6 +106,9 @@ pub struct Compiled {
     /// The build copy's path, as TeX names the main file in its errors.
     pub source: String,
     pub seconds: f64,
+    /// What BibTeX wrote for a document with a .bib (its .bbl), for the
+    /// numbers the cites print. None when there is none.
+    pub bbl: Option<String>,
 }
 
 /// Process groups of the compiles running now, stopped if the app quits.
@@ -225,7 +228,8 @@ pub fn compile(build: &Path, name: &str, folder: Option<&Path>, text: &str, limi
         }
     }
     let source = tex.to_string_lossy().into_owned();
-    Ok(Compiled { exit, timed_out, log, output, pdf, source, seconds })
+    let bbl = fs::read(build.join(format!("{stem}.bbl"))).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
+    Ok(Compiled { exit, timed_out, log, output, pdf, source, seconds, bbl })
 }
 
 fn tail(text: &str, max: usize) -> String {

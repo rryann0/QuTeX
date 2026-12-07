@@ -1,5 +1,6 @@
 // The outline in the sidebar: the title, the abstract, headings with their
-// numbers, numbered equations and circuit figures, in document order.
+// numbers, numbered equations, figures and the References block, in
+// document order.
 // Clicking one goes there.
 
 import type { Editor } from '@tiptap/core';
@@ -9,7 +10,6 @@ import type { EditorState } from '@tiptap/pm/state';
 import { plainText } from '../latex/inline.ts';
 import { currentTopPos, numbersKey } from '../editor/plugins.ts';
 import { nodeData } from '../editor/convert.ts';
-import { lookKind } from '../looks/v03/flag.ts';
 import { FIGURES } from '../editor/schema.ts';
 
 interface Item {
@@ -43,10 +43,9 @@ function outlineItems(state: EditorState): Item[] {
       const n = numbers.figure.get(id);
       const what = name === 'bloch' ? 'Bloch sphere' : name;
       items.push({ kind: name, label: n ? `Figure ${n}, ${what}` : `${what[0].toUpperCase()}${what.slice(1)}, no caption`, num: '', depth: 1, pos, active: false });
-    } else if (name === 'raw' && lookKind(node.attrs.latex as string)) {
-      // Round 1 of v0.3 (src/looks/v03/).
-      const kind = lookKind(node.attrs.latex as string)!;
-      items.push({ kind, label: 'References', num: '', depth: 0, pos, active: false });
+    } else if (name === 'references') {
+      // No dot: the row's word says what it is (his pick of 2026-12-07).
+      items.push({ kind: name, label: 'References', num: '', depth: 0, pos, active: false });
     } else return;
     if (here !== null && pos <= here) activeAt = items.length - 1;
   });

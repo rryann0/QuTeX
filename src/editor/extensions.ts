@@ -28,7 +28,7 @@ import { CircuitView } from './views/CircuitView.tsx';
 import { HistogramView } from './views/HistogramView.tsx';
 import { ImageView } from './views/ImageView.tsx';
 import { BlochView } from './views/BlochView.tsx';
-import { RawOrLook, V03 } from '../looks/v03/index.tsx';
+import { ReferencesView } from './views/ReferencesView.tsx';
 import { leaveCaption, selectFigure } from './circuits.ts';
 
 // A block view's outer element carries what the CSS and the outline need:
@@ -54,13 +54,14 @@ function blockView(component: ComponentType<ReactNodeViewProps>, className: stri
 
 const VIEWS: Record<string, () => ReturnType<typeof ReactNodeViewRenderer>> = {
   equation: () => blockView(EquationView, 'b-eqblock', 'equation'),
-  // Round 1 of v0.3 (src/looks/v03/): with ?v03= the new blocks' looks, drawn again with their decorations.
-  raw: () => (V03 ? blockView(RawOrLook, 'b-raw', 'redraw') : blockView(RawView, 'b-raw')),
+  raw: () => blockView(RawView, 'b-raw'),
   title: () => blockView(TitleView, 'b-title'),
   circuit: () => blockView(CircuitView, 'b-circuit', 'figure'),
   histogram: () => blockView(HistogramView, 'b-histogram', 'figure'),
   image: () => blockView(ImageView, 'b-image', 'figure'),
   bloch: () => blockView(BlochView, 'b-bloch', 'figure'),
+  // Drawn again with its decorations: the list as printed, and its toolbar.
+  references: () => blockView(ReferencesView, 'b-refs', 'redraw'),
   math: () => ReactNodeViewRenderer(MathView, { as: 'span', className: 'math' }),
 };
 

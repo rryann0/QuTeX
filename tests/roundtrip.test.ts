@@ -172,7 +172,7 @@ describe('what the sample files read as', () => {
       'raw', // \verb
       '+raw', // verbatim, holding a fake \end{itemize}
       'raw', // \newpage, \cite and \footnote
-      'raw', // thebibliography
+      'references', // thebibliography
     ]);
   });
 

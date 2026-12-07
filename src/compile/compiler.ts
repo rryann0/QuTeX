@@ -47,6 +47,7 @@ export interface CompileStatus {
   pdf: ShownPdf | null; // the last PDF made without errors
   seconds: number | null; // how long the last compile took
   placeProblem: string | null; // the PDF couldn't be put next to the .tex: why
+  bbl: string | null; // what BibTeX wrote in the last compile, for the cites' numbers
 }
 
 let serial = 0;
@@ -85,6 +86,7 @@ export class Compiler {
   private seconds: number | null = null;
   private good: { text: string; placed: boolean } | null = null; // the text the PDF shown was made from
   private placeProblem: string | null = null;
+  private bbl: string | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
   private status: CompileStatus;
@@ -202,6 +204,7 @@ export class Compiler {
       if (this.closed) return;
       this.compiledText = snap.text;
       this.seconds = done.seconds;
+      this.bbl = done.bbl ?? null;
       this.errors = placeErrors(readLog(done.log), done.source, snap.layout);
       this.failure = done.timed_out
         ? 'TeX ran for two minutes without finishing, so it was stopped.'
@@ -252,6 +255,7 @@ export class Compiler {
       pdf: this.pdf,
       seconds: this.seconds,
       placeProblem: this.placeProblem,
+      bbl: this.bbl,
     };
   }
 

@@ -12,9 +12,9 @@
 //   node scripts/shoot.ts colour colour                the colours he picked: the blue band and the kinds' colours
 //   node scripts/shoot.ts v0.2-step-4 notation         v0.2 step 4's: kets typed, the |ψ⟩ menu, its Settings switch
 //   node scripts/shoot.ts narrow narrow                narrow windows: the second row, the page fitted, Three panes
-//   node scripts/shoot.ts v0.3-round-1 v03             v0.3 round 1: the looks for histograms, figures, Bloch spheres, citations
 //   node scripts/shoot.ts v0.3-step-2 histogram        v0.3 step 2: Run, the histogram block, out of date, the Outcomes column
 //   node scripts/shoot.ts v0.3-step-3 image            v0.3 step 3: image figures: Figure, widths, drop and paste, the test file, Three panes
+//   node scripts/shoot.ts v0.3-step-5 cite             v0.3 step 5: citations: chips, the References block and panel, the picker, Style, a written list
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -36,7 +36,7 @@ import { blochFrom } from '../src/sim/bloch.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation', 'narrow', 'v03', 'histogram', 'image' or 'bloch': one set of pictures alone
+const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation', 'narrow', 'histogram', 'image', 'bloch' or 'cite': one set of pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -1165,300 +1165,6 @@ async function punctuation(page: Page, on: boolean) {
   console.log(`punctuation picture: the text ${found}px wide`);
 }
 
-// ---- v0.3 round 1: the looks (src/looks/v03/), before anything is built ----------
-// The sample is scripts/looks/v0.3/round1/round1.tex, opened by its real path
-// so TeX finds figures/ and round1.bib beside it. Its data is real:
-// make_data.py ran Qiskit Aer, QuTiP and matplotlib; make_tex.ts ran BibTeX.
-
-const ROUND1 = fileURLToPath(new URL('./looks/v0.3/round1/', import.meta.url));
-async function openRound(page: Page, file = 'round1.tex') {
-  const path = ROUND1 + file;
-  await inPage(page, (q, [p, t]: string[]) => (q.fake.put(p, t), q.open(p)), [path, readFileSync(path, 'utf8')]);
-  await page.waitForSelector('.look-block');
-  await compiledNow(page);
-  // Every picture on the page drawn: the circuits' and the new blocks'.
-  await page.waitForFunction(() => [...document.querySelectorAll('.b-circuit canvas, .look-block canvas')].every((c) => (c as HTMLElement).dataset.rendered === 'yes'), null, {
-    timeout: 30000,
-  });
-  await page.waitForTimeout(300);
-}
-// Scrolls the document so the nth `selector` starts `top` px below the window's top.
-async function scrollTo(page: Page, selector: string, top: number, nth = 0) {
-  await page.evaluate(
-    ([s, t, n]) => {
-      const el = document.querySelectorAll(s)[n as number] as HTMLElement;
-      const scroller = document.querySelector('.editor-scroll')!;
-      scroller.scrollTop += el.getBoundingClientRect().top - (t as number);
-    },
-    [selector, top, nth] as const,
-  );
-  await page.waitForTimeout(150);
-}
-const lookBlock = (kind: string) => `.look-block[data-look-kind="${kind}"]`;
-async function selectLook(page: Page, kind: string) {
-  await scrollTo(page, lookBlock(kind), 300);
-  await page.locator(`${lookBlock(kind)} .fig-picture, ${lookBlock(kind)} .look-refs-h`).first().click();
-  await page.waitForTimeout(250);
-}
-const drawn = (page: Page) =>
-  page.waitForFunction(() => [...document.querySelectorAll('.look-block canvas, .b-circuit canvas, .ce canvas')].every((c) => (c as HTMLElement).dataset.rendered === 'yes'), null, {
-    timeout: 30000,
-  });
-
-// A sheet of real output for a picture that isn't the app: PNGs Ghostscript
-// made from PDFs, side by side, each with a caption.
-function sheet(items: { png: string; caption: string; width: number }[], title: string): string {
-  const imgs = items
-    .map((it) => `<figure><img src="data:image/png;base64,${readFileSync(it.png).toString('base64')}" style="width:${it.width}px"><figcaption>${it.caption}</figcaption></figure>`)
-    .join('');
-  return `<!doctype html><meta charset="utf-8"><style>body{margin:40px;font:15px/1.5 -apple-system,sans-serif;color:#18181b}h1{font-size:18px;margin:0 0 24px}figure{display:inline-block;vertical-align:top;margin:0 36px 24px 0}img{display:block;border:1px solid #e4e4e7}figcaption{margin-top:10px;max-width:420px}</style><h1>${title}</h1>${imgs}`;
-}
-function pdfPng(pdf: string, png: string, dpi: number) {
-  execFileSync('gs', ['-q', '-dNOPAUSE', '-dBATCH', '-sDEVICE=png16m', `-r${dpi}`, '-dTextAlphaBits=4', '-dGraphicsAlphaBits=4', `-sOutputFile=${png}`, pdf]);
-}
-
-// The histogram as TeX draws it: the spec's look, numbers on the bars, and the
-// outcomes in reading order. Compiled here with latexmk from the real counts.
-function histogramStyles(): { png: string; caption: string; width: number }[] {
-  const counts = JSON.parse(readFileSync(ROUND1 + 'data.json', 'utf8')).counts as Record<string, number>;
-  const qiskitOrder = Object.keys(counts).sort();
-  const reading = qiskitOrder.map((o) => [[...o].reverse().join(''), counts[o]] as const).sort(([a], [b]) => a.localeCompare(b));
-  const plot = (opts: string, xs: readonly (readonly [string, number])[], xlabel: string) =>
-    `\\begin{tikzpicture}\\begin{axis}[ybar, symbolic x coords={${xs.map(([o]) => o).join(',')}}, xtick=data, xlabel={${xlabel}}, ylabel={Counts}, ymin=0, width=216pt, height=5cm${opts}]\n\\addplot${opts.includes('fill') ? '[fill=black!25, draw=black]' : ''} coordinates {${xs.map(([o, n]) => `(${o},${n})`).join(' ')}};\n\\end{axis}\\end{tikzpicture}`;
-  const tidy = ', axis lines*=left, ymajorgrids, grid style={black!12}, nodes near coords, nodes near coords style={font=\\footnotesize}, enlarge y limits={upper, value=0.12}, bar width=13pt, fill';
-  const docs = {
-    spec: plot('', qiskitOrder.map((o) => [o, counts[o]] as const), 'Outcome'),
-    tidy: plot(tidy, qiskitOrder.map((o) => [o, counts[o]] as const), 'Outcome ($q_2q_1q_0$)'),
-    reading: plot(tidy, reading, 'Outcome ($q_0q_1q_2$)'),
-  };
-  const dir = mkdtempSync(join(tmpdir(), 'qutex-hist-'));
-  const out: { png: string; caption: string; width: number }[] = [];
-  const captions = {
-    spec: 'A. As the spec has it: pgfplots’ own look, outcomes as Qiskit prints them (c[2] c[1] c[0]), so 011 is q₀ = 1, q₁ = 1, q₂ = 0.',
-    tidy: 'B. The same counts with the number on each bar, a light grid, no box, plain grey bars, and the order said on the axis.',
-    reading: 'C. As B, with the outcomes in reading order, q₀ first: the marked state reads 110, as the circuit’s wires go from the top.',
-  };
-  for (const [name, tikz] of Object.entries(docs)) {
-    writeFileSync(join(dir, `${name}.tex`), `\\documentclass[border=4pt]{standalone}\n\\usepackage{pgfplots}\n\\pgfplotsset{compat=1.18}\n\\begin{document}\n${tikz}\n\\end{document}\n`);
-    execFileSync('latexmk', ['-norc', '-pdf', '-interaction=nonstopmode', `${name}.tex`], { cwd: dir, env: { ...process.env, PATH: `/Library/TeX/texbin:${process.env.PATH}` }, stdio: 'ignore' });
-    pdfPng(join(dir, `${name}.pdf`), join(dir, `${name}.png`), 220);
-    out.push({ png: join(dir, `${name}.png`), caption: captions[name as keyof typeof captions], width: 420 });
-  }
-  return out;
-}
-
-const v03: CompileShot[] = [
-  {
-    png: 'hist-run.png',
-    url: '?v03=a',
-    about: 'Histogram, look A. Run sits on the circuit’s toolbar beside Edit circuit. It runs the circuit (1000 shots) and puts its counts under it as a new figure, drawn by TeX with pgfplots. Here Figure 3 is already there. These counts are a real run of Figure 2 in Qiskit Aer (seed 1); in the app they would come from QuTeX’s own simulator.',
-    run: async (page) => {
-      await openRound(page);
-      await scrollTo(page, '.b-circuit', 330, 1);
-      await page.locator('.b-circuit .fig-picture').nth(1).click();
-      await page.waitForTimeout(200);
-      await scrollTo(page, '.b-circuit.selected', 70);
-      await drawn(page);
-    },
-  },
-  {
-    png: 'hist-selected.png',
-    url: '?v03=a&scene=settings',
-    about: 'Histogram, look A, the histogram selected: Run again (its shots and seed under the pointer), Copy as pgfplots and Save as .tex figure (as the circuit has), and Settings: label, placement, shots and seed, bars as counts or chances, and which way round the outcomes are written.',
-    run: async (page) => {
-      await openRound(page);
-      await selectLook(page, 'Histogram');
-      await scrollTo(page, `${lookBlock('Histogram')}`, 70);
-      await drawn(page);
-    },
-  },
-  {
-    png: 'hist-stale.png',
-    url: '?v03=a',
-    about: 'Both looks: a Z gate added to the circuit after the run (its picture drawn again by TeX). The histogram fades and says so until Run again is pressed. The file keeps the old counts until then, with “from fig:grover-3q” in the marker line.',
-    run: async (page) => {
-      await openRound(page);
-      await page.evaluate(() => {
-        const ed = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor;
-        ed.state.doc.forEach((n, pos) => {
-          if (n.type.name === 'circuit' && n.attrs.label === 'fig:grover-3q')
-            ed.view.dispatch(ed.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, qasm: (n.attrs.qasm as string).replace('measure q -> c;', 'z q[1];\nmeasure q -> c;') }));
-        });
-      });
-      await page.waitForSelector('.look-stale');
-      // The circuit's picture is drawn again by TeX after a pause.
-      await page.waitForTimeout(1500);
-      await page.waitForFunction(() => [...document.querySelectorAll('.fig-picture-in')].every((d) => (d as HTMLElement).dataset.state === 'drawn'), null, { timeout: 30000 });
-      await drawn(page);
-      await scrollTo(page, '.b-circuit', 70, 1);
-      await page.waitForTimeout(300);
-    },
-  },
-  {
-    png: 'hist-dock.png',
-    url: '?v03=b',
-    about: 'Histogram, look B. Run opens the circuit editor with an Outcomes column at its right: the chance of each outcome, worked out exactly from the state and updated as gates change. “Run into Figure 3” samples 1000 shots into the histogram. The chances here are Qiskit’s, exact for this circuit: 25/32 for 011 and 1/32 for each other outcome. The column takes width from the grid, which scrolls sooner.',
-    run: async (page) => {
-      await openRound(page);
-      await scrollTo(page, '.b-circuit', 330, 1);
-      await page.locator('.b-circuit .fig-picture').nth(1).click();
-      await page.waitForTimeout(200);
-      await page.getByRole('toolbar', { name: 'Circuit block' }).getByRole('button', { name: 'Run' }).click();
-      await page.waitForSelector('.look-outcomes');
-      await page.waitForTimeout(400);
-      await scrollTo(page, lookBlock('Histogram'), 70);
-      await drawn(page);
-    },
-  },
-  {
-    png: 'hist-panes.png',
-    url: '?v03=a',
-    about: 'Histogram in Three panes: its fields in Selected block. The counts can be read (and later edited by hand), and the LaTeX box shows what the file holds: the marker lines with the circuit it came from, its shots and seed, around an ordinary pgfplots figure.',
-    run: async (page) => {
-      await openRound(page);
-      await toPanes(page);
-      await page.waitForTimeout(400);
-      await selectLook(page, 'Histogram');
-      await page.getByRole('tab', { name: 'Selected block' }).click();
-      await scrollTo(page, lookBlock('Histogram'), 70);
-      await drawn(page);
-    },
-  },
-  {
-    png: 'hist-figure.png',
-    about: 'The histogram as TeX draws it in the paper, three ways, from the same real counts. Which look, and which way round the outcomes are written, is one of the questions.',
-    run: async (page) => {
-      await page.setContent(sheet(histogramStyles(), 'The histogram in the PDF: three ways (compiled by TeX, pgfplots 1.18)'));
-      await page.waitForTimeout(300);
-    },
-  },
-  {
-    png: 'fig-a.png',
-    url: '?v03=a&scene=settings',
-    about: 'Image figure, look A. Figure in the toolbar (and the insert list) picks an image or PDF, copies it into figures/ beside the .tex and puts it in as a figure. Selected, it has Replace… and the width as Half, 80% and Full; Settings has the label, placement and a slider for any width. The image is a matplotlib plot of sin²((2k+1)θ).',
-    run: async (page) => {
-      await openRound(page);
-      await selectLook(page, 'Figure');
-      await scrollTo(page, lookBlock('Figure'), 70);
-      await drawn(page);
-    },
-  },
-  {
-    png: 'fig-b.png',
-    url: '?v03=b&scene=drag',
-    about: 'Image figure, look B: handles on the selected picture’s corners and sides, dragged like a picture in Word. Held part way here: the picture follows, and the label beside it says the width it will be written with (65% of the text width). No width buttons in the toolbar.',
-    run: async (page) => {
-      await openRound(page);
-      await selectLook(page, 'Figure');
-      await scrollTo(page, lookBlock('Figure'), 70);
-      await drawn(page);
-    },
-  },
-  {
-    png: 'bloch-a.png',
-    url: '?v03=a&scene=state',
-    about: 'Bloch sphere, look A: the state is edited in a panel on the block. Typed as a ket, (|0> + e^(i pi/4)|1>)/sqrt(2), shown as math with its angles and Bloch vector, or one of six common states; or “From a circuit” (next picture). The sphere is Qiskit’s plot_bloch_vector, run by your Python and saved as figures/bloch.pdf.',
-    run: async (page) => {
-      await openRound(page);
-      await selectLook(page, 'Bloch sphere');
-      await scrollTo(page, lookBlock('Bloch sphere'), 70);
-      await drawn(page);
-    },
-  },
-  {
-    png: 'bloch-b.png',
-    url: '?v03=b&scene=blochdock,fromcircuit',
-    about: 'Bloch sphere, look B: the state is edited in a dock along the window’s foot, as circuits are, with the sphere drawn beside it. Here it comes from a circuit: q0 of Figure 2 after its last gate. The numbers are Qiskit’s, from q0’s reduced density matrix: (0.50, 0, −0.75), length 0.90, inside the sphere because q0 is entangled with q1 and q2.',
-    run: async (page) => {
-      await openRound(page);
-      await page.waitForSelector('.look-bloch-dock');
-      await selectLook(page, 'Bloch sphere');
-      await scrollTo(page, lookBlock('Bloch sphere'), 70);
-      await drawn(page);
-    },
-  },
-  {
-    png: 'bloch-drawers.png',
-    about: 'The two drawings QuTeX could ask your Python for, of the same state, TH|0⟩. Both are the libraries’ own output, saved as PDF. QuTiP’s cuts off the top of its |0⟩ label when saved.',
-    run: async (page) => {
-      const dir = mkdtempSync(join(tmpdir(), 'qutex-bloch-'));
-      pdfPng(ROUND1 + 'figures/bloch-qiskit.pdf', join(dir, 'q.png'), 150);
-      pdfPng(ROUND1 + 'figures/bloch-qutip.pdf', join(dir, 'u.png'), 150);
-      const made = JSON.parse(readFileSync(ROUND1 + 'data.json', 'utf8')).made_with as Record<string, string>;
-      await page.setContent(
-        sheet(
-          [
-            { png: join(dir, 'q.png'), caption: `Qiskit ${made.qiskit}: plot_bloch_vector([0.71, 0.71, 0]).`, width: 420 },
-            { png: join(dir, 'u.png'), caption: `QuTiP ${made.qutip}: Bloch(), add_vectors, save(format="pdf").`, width: 420 },
-          ],
-          'The Bloch sphere: Qiskit’s drawing or QuTiP’s',
-        ),
-      );
-      await page.waitForTimeout(300);
-    },
-  },
-  {
-    png: 'bloch-nopython.png',
-    url: '?v03=a&scene=nopython',
-    about: 'A Bloch sphere on a Mac without Qiskit or QuTiP (shown here by pretending; this Mac has both). The block says what is missing, with a button to pick a Python and one to the install steps; the caption and the state stay in the file.',
-    run: async (page) => {
-      await openRound(page);
-      await scrollTo(page, lookBlock('Bloch sphere'), 160);
-    },
-  },
-  {
-    png: 'refs-a.png',
-    url: '?v03=a&scene=refs,entry',
-    about: 'References, look A: a panel on the right, like Document. The list is round1.bib beside the .tex; each row says how often the paper cites it, and opening one shows its BibTeX to edit. Paste BibTeX and Import .bib… add more. On the page, the References block shows the list as the PDF prints it (BibTeX’s own output, plain style).',
-    run: async (page) => {
-      await openRound(page);
-      await selectLook(page, 'References');
-      await scrollTo(page, lookBlock('References'), 110);
-    },
-  },
-  {
-    png: 'refs-b.png',
-    url: '?v03=b&scene=entry',
-    about: 'References, look B: no panel; the list is edited where it is. Selected, the References block has Paste BibTeX and Import .bib…; a click on an entry opens its BibTeX under it.',
-    run: async (page) => {
-      await openRound(page);
-      await selectLook(page, 'References');
-      await scrollTo(page, lookBlock('References'), 110);
-    },
-  },
-  {
-    png: 'refs-thebib.png',
-    url: '?v03=b&scene=entry',
-    about: 'Your paper’s case: references written in the file as thebibliography (round1-thebib.tex). The same block, each entry a key and its text as LaTeX; Add a reference in place of Paste BibTeX. In look A the panel shows the same two fields. The cite picker finds these keys too.',
-    run: async (page) => {
-      await openRound(page, 'round1-thebib.tex');
-      await selectLook(page, 'References');
-      await scrollTo(page, lookBlock('References'), 110);
-    },
-  },
-  {
-    png: 'cite.png',
-    url: '?v03=a',
-    about: 'Citing, both looks: typing [@ (or Cite, the “ button beside √) opens a list of the references at the cursor, found by author, title, year or key; “boy” finds Boyer et al. ↩ puts in \\cite{boyer1998}. Cite chips in the text show the number the PDF prints, [2], with the key under the pointer.',
-    run: async (page) => {
-      await openRound(page);
-      // At the end of the paragraph that holds the words.
-      await page.evaluate(() => {
-        const ed = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor;
-        let end = -1;
-        ed.state.doc.forEach((node, p) => {
-          if (end < 0 && node.textContent.includes('asymptotically fewer')) end = p + node.nodeSize - 1;
-        });
-        ed.chain().focus().setTextSelection(end).scrollIntoView().run();
-      });
-      await page.waitForTimeout(150);
-      await page.keyboard.type(' Tight bounds are given in [@boy');
-      await page.waitForSelector('.look-cite');
-      await scrollTo(page, '.look-cite', 330);
-    },
-  },
-];
-
 // v0.3 step 2: Run and the histogram block (look A of screens/v0.3-round-1/),
 // the circuit editor's Outcomes column (look B). Pictures drawn by TeX.
 const histogramsDrawn = (page: Page, n = 1) =>
@@ -2071,9 +1777,246 @@ const bloch: CompileShot[] = [
   },
 ];
 
+// v0.3 step 5: citations (docs/SPEC.md, "Citations"; look A of round 1). Each
+// document is opened in its own real folder with its .bib beside it, and
+// latexmk runs BibTeX there, so the numbers are the PDF's.
+async function openCited(page: Page, name: string, file = 'citations.tex', text = fixture(file)) {
+  const { dir } = imageFolder(name);
+  if (file === 'citations.tex') cpSync(new URL('../tests/fixtures/citations.bib', import.meta.url), join(dir, 'citations.bib'));
+  await openReal(page, join(dir, file), text);
+  await page.waitForFunction(() => [...document.querySelectorAll('.ref[data-command="cite"]')].every((r) => !r.hasAttribute('data-unknown')), null, { timeout: 60000 });
+  return dir;
+}
+const refsPanel = (page: Page) => page.getByRole('complementary', { name: 'References' });
+async function selectRefs(page: Page) {
+  await page.locator('.b-refs .refs-h').click();
+  await page.waitForTimeout(200);
+}
+async function openRefsPanel(page: Page) {
+  await selectRefs(page);
+  await page.getByRole('toolbar', { name: 'References block' }).getByRole('button', { name: 'Edit references' }).click();
+  await page.waitForTimeout(200);
+}
+const THEOREMS = `\\documentclass{article}
+\\usepackage{amsmath}
+\\newtheorem{theorem}{Theorem}
+\\newtheorem{lemma}[theorem]{Lemma}
+\\newtheorem{proposition}{Proposition}[section]
+\\begin{document}
+
+\\section{Search}
+
+\\begin{theorem}\\label{thm:speedup}
+Grover's algorithm finds a marked item in $O(\\sqrt{N})$ queries.
+\\end{theorem}
+
+\\begin{lemma}\\label{lem:rotation}
+Each iteration rotates the state by $2\\theta$.
+\\end{lemma}
+
+\\begin{proposition}\\label{prop:optimal}
+No algorithm does it in fewer queries.
+\\end{proposition}
+
+\\begin{equation}\\label{eq:angle}
+\\sin\\theta = \\frac{1}{\\sqrt{N}}
+\\end{equation}
+
+By Theorem~\\ref{thm:speedup}, Lemma~\\ref{lem:rotation} and Proposition~\\ref{prop:optimal}, the angle in \\eqref{eq:angle} sets the number of iterations.
+
+\\end{document}
+`;
+const cite: CompileShot[] = [
+  {
+    png: 'chips.png',
+    about:
+      'A document with its references in citations.bib beside it, compiled: each \\cite shows the number the PDF prints, [3], and \\cite{bennett1997,boyer1998} is one chip, [1, 2] (his pick); the key shows under the pointer. At the end the References block, selected: the list as BibTeX’s plain style prints it, and its toolbar with Edit references, the Style menu and where the references are.',
+    run: async (page) => {
+      await openCited(page, 'chips');
+      await selectRefs(page);
+      await page.locator('.ref[data-command="cite"]').nth(1).hover();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'panel.png',
+    about:
+      'Edit references opens the References panel on the right, as Document does (look A). The list goes in the order the PDF numbers it; each reference has its authors, year, number, title, key and how often the document cites it. Opened, grover1996’s BibTeX is there to edit, with its own undo: each change is written to citations.bib at once (his pick), and the next compile uses it. Cite here puts \\cite at the cursor in the text; Remove takes it out.',
+    run: async (page) => {
+      await openCited(page, 'panel');
+      await openRefsPanel(page);
+      await refsPanel(page).locator('.refs-rows > li', { hasText: 'grover1996' }).locator('> button').click();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'picker.png',
+    about: 'Typing [@ in the text (or Cite, the “ button beside √) opens the references at the cursor; letters narrow the list by author, title, year or key. “boy” finds Boyer and others; ↩ puts in \\cite{boyer1998}, joined to a cite just before it.',
+    run: async (page) => {
+      await openCited(page, 'picker');
+      await cursorAt(page, 'queries');
+      await page.keyboard.type(' (tight bounds in [@boy');
+      await page.waitForSelector('.cite-picker');
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'search.png',
+    about: 'The panel’s search: “1998” finds the one reference from that year.',
+    run: async (page) => {
+      await openCited(page, 'search');
+      await openRefsPanel(page);
+      await refsPanel(page).getByLabel('Find a reference').fill('1998');
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'paste.png',
+    about:
+      'Paste BibTeX opens a box to ⌘V into (macOS asks before an app reads the pasteboard by itself, so the paste is yours). BibTeX that reads goes into citations.bib at once; here the braces don’t match, so it stays in the box with the reason, to fix and Add.',
+    run: async (page) => {
+      await openCited(page, 'paste');
+      await openRefsPanel(page);
+      await refsPanel(page).getByRole('button', { name: 'Paste BibTeX' }).click();
+      await page.evaluate(() => {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', '@article{shor1997,\n  author = {Peter W. Shor},\n  title = {Polynomial-Time Algorithms for Prime Factorization},\n  year = {1997}\n');
+        const e = new Event('paste', { bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'clipboardData', { value: dt });
+        document.activeElement!.dispatchEvent(e);
+      });
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'added.png',
+    about: 'A paste that reads: shor1997 is added at the end of citations.bib, a notice says so, and it waits at the foot of the list, not cited yet.',
+    run: async (page) => {
+      await openCited(page, 'added');
+      await openRefsPanel(page);
+      await refsPanel(page).getByRole('button', { name: 'Paste BibTeX' }).click();
+      await page.evaluate(() => {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', '@article{shor1997,\n  author = {Peter W. Shor},\n  title = {Polynomial-Time Algorithms for Prime Factorization and Discrete Logarithms on a Quantum Computer},\n  journal = {SIAM Journal on Computing},\n  year = {1997}\n}');
+        const e = new Event('paste', { bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'clipboardData', { value: dt });
+        document.activeElement!.dispatchEvent(e);
+      });
+      await page.waitForSelector('.notice');
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'remove-ask.png',
+    about: 'Remove on a reference the document still cites asks first, in place (his pick): “Cited once. Remove it anyway?” with Remove and Keep. One not cited goes at once.',
+    run: async (page) => {
+      await openCited(page, 'remove');
+      await openRefsPanel(page);
+      const row = refsPanel(page).locator('.refs-rows > li', { hasText: 'kay2018' });
+      await row.locator('> button').click();
+      await row.getByRole('button', { name: 'Remove' }).click();
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'unsrt.png',
+    about: 'Style unsrt picked on the block’s toolbar: the line becomes \\bibliographystyle{unsrt}, and once compiled the numbers go in the order first cited, so Grover is [1] and the pair [2, 3].',
+    run: async (page) => {
+      await openCited(page, 'unsrt');
+      await selectRefs(page);
+      await page.getByRole('toolbar', { name: 'References block' }).getByRole('radio', { name: 'unsrt' }).click();
+      await page.waitForFunction(() => document.querySelector('.ref[data-command="cite"]')?.getAttribute('data-num') === '[1]', null, { timeout: 60000 });
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'written-list.png',
+    about:
+      'A thebibliography written in the file, as his paper has it, inside {\\small …}: the same block, its items numbered in order (a labelled one keeps its label, [G96]), with no compile needed. The panel has Add a reference in place of Paste BibTeX, and an opened item is its key and its text in LaTeX; changes are the document’s, so ⌘Z takes them back.',
+    run: async (page) => {
+      await openCited(page, 'list', 'references-list.tex');
+      await openRefsPanel(page);
+      await refsPanel(page).locator('.refs-rows > li', { hasText: 'grover1996' }).locator('> button').click();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'panes.png',
+    about: 'Three panes, the References block selected: the right pane’s Selected block tab has Edit references, the Style menu and the LaTeX the block writes.',
+    run: async (page) => {
+      await openCited(page, 'panes');
+      await toPanes(page);
+      await page.waitForTimeout(300);
+      await selectRefs(page);
+      await page.getByRole('tab', { name: 'Selected block' }).click();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'no-references.png',
+    about: 'A document with no references yet: [@ says so, with Open References, which takes the [@ away and opens the panel.',
+    run: async (page) => {
+      const { dir } = imageFolder('none');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+      await cursorAt(page, 'queries.');
+      await page.keyboard.type(' [@');
+      await page.waitForSelector('.cite-picker');
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'new-block.png',
+    about:
+      'References from the / menu (“/bib” finds it): an empty grover.bib is made beside the document and the References block goes at the end with \\bibliographystyle{plain}; the panel opens to add the first reference. Nothing is cited yet, so the block says the PDF lists nothing.',
+    run: async (page) => {
+      const { dir } = imageFolder('new');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+      await cursorAt(page, 'queries.');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('/bib');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.b-refs');
+      await compiledNow(page);
+      await bringUp(page, '.b-refs');
+      await page.waitForTimeout(400);
+    },
+  },
+  {
+    png: 'theorems.png',
+    about:
+      'Numbers as LaTeX gives them, fixed with this step: \\ref to a theorem, a lemma that shares its counter, and a proposition numbered within its section ([section] in \\newtheorem) show 1, 2 and 1.1, as pdfLaTeX’s .aux has them, before any compile.',
+    run: async (page) => {
+      const { dir } = imageFolder('theorems');
+      await openReal(page, join(dir, 'theorems.tex'), THEOREMS);
+      await cursorAt(page, 'sets the number of iterations.');
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'toolbar-1470.png',
+    about: 'The toolbar at 1470 with the sample (its tag and Save… make it widest): Cite sits beside √, and the toolbar still takes one row, as before (with icons only, its buttons are 26px wide, not 28 and 30).',
+    run: async (page) => {
+      await inPage(page, (q) => q.showSample(), null);
+      await page.waitForSelector('.b-title-view');
+      await cursorAt(page, 'Grover');
+      await page.locator('.titlebar').getByRole('button', { name: 'Cite', exact: true }).hover();
+      await page.waitForTimeout(900);
+    },
+  },
+  {
+    png: 'narrow-720.png',
+    width: 720,
+    about: 'The window at its narrowest, 720: the second row holds Cite too, and the insert buttons keep their words.',
+    run: async (page) => {
+      const { dir } = imageFolder('narrow');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'v03' ? v03 : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();
@@ -2162,6 +2105,11 @@ const real = [
   { png: 'real-paste-ask.png', about: 'The real app: Qiskit code put on the pasteboard and ⌘V pressed with the cursor at the end of the first paragraph: QuTeX asks first, Run or Paste as text.' },
   { png: 'real-paste-run.png', about: 'The real app: Run picked. The code’s circuit (duo: H, then CZ) went in under the paragraph as fig:duo. The pasteboard held the same text afterwards.' },
   { png: 'real-python-settings.png', about: 'The real Settings window (620 high now): the Python group says which Qiskit and Python are used, picked here, with Choose Python… and Use the one QuTeX finds. The path is in full since the scratch home holds no Python.' },
+  { png: 'real-chips.png', about: 'The real app (Tauri, macOS; release build, scratch home) on a copy of citations.tex and its .bib in a scratch folder, its window 1280 wide: after the first compile each cite shows what BibTeX numbered it, [3], and [1, 2] for two keys, and the References block lists what the PDF prints. At this width the buttons on the right show their icons only, from the start.' },
+  { png: 'real-picker.png', about: 'The real app: “ Also [@kay” typed with real keys at the end of the last paragraph. The picker sits inside the window (in the first try, before the fix, it ran past the right edge), and the toolbar keeps its step while the PDF is out of date (before the fix, the buttons on the right lost their words here for good).' },
+  { png: 'real-cited.png', about: 'The real app: ↩ wrote \\cite{kay2018} into the file (saved automatically) and, once compiled, the chip is [4]. The toolbar is as it was before typing.' },
+  { png: 'real-import.png', about: 'The real app (first try): the block’s double click opened the References panel; Import .bib… through macOS’s Open dialog (⌘⇧G to the folder) picked more.bib. shor1997 went into citations.bib on disk, not cited yet; nielsen2010 was already there and was left out, as the notice says.' },
+  { png: 'real-unsrt.png', about: 'The real app (first try): Style unsrt. The file’s \\bibliographystyle line changed, and after the compile the cites, the list and the panel go in the order first cited. (The blue circle over “drawn” is macOS’s own Writing Tools button, a small window of its own, not the page.)' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

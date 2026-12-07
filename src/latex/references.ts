@@ -1,0 +1,190 @@
+// The References block (docs/SPEC.md, "Citations"), read and written.
+//
+// Two forms. A .bib beside the document:
+//
+//   \bibliographystyle{plain}
+//   \bibliography{paper}
+//
+// each line alone, in either order, or the \bibliography line alone (the
+// style set elsewhere). Or a thebibliography written in the file, read as
+// the text before its first \bibitem (the \begin line and anything after
+// it), each \bibitem's key, label and text, and the \end line; also inside
+// a group that sets its type size, as his paper's is ({\footnotesize …}). A list read
+// and changed keeps every item it didn't change byte for byte, with the
+// line breaks around it.
+
+import type { BibItem, ReferencesData } from './model.ts';
+import { bibitems, citeLabels, readBbl } from './bib.ts';
+import type { Printed } from './bib.ts';
+
+export const STYLES = ['plain', 'unsrt'] as const; // the Style menu's (his pick of 2026-12-07)
+
+const STYLE_LINE = /^\\bibliographystyle\s*\{([^{}\s%\\]+)\}[ \t]*$/;
+const BIB_LINE = /^\\bibliography\s*\{([^{},%\\]+)\}[ \t]*$/;
+
+// The lines starting a References block of the .bib form, or null. `line`
+// and `next` are the first line and the one after it, without their indent.
+export function readBibLines(line: string, next: string | null): { data: ReferencesData; lines: 1 | 2 } | null {
+  const style = STYLE_LINE.exec(line);
+  const bib = BIB_LINE.exec(line);
+  const nextStyle = next === null ? null : STYLE_LINE.exec(next);
+  const nextBib = next === null ? null : BIB_LINE.exec(next);
+  if (style && nextBib) return { data: bibData(nextBib[1].trim(), style[1], false), lines: 2 };
+  if (bib && nextStyle) return { data: bibData(bib[1].trim(), nextStyle[1], true), lines: 2 };
+  if (bib) return { data: bibData(bib[1].trim(), null, false), lines: 1 };
+  return null;
+}
+
+export const bibData = (name: string, style: string | null, styleAfter = false): ReferencesData => ({
+  kind: 'references',
+  form: 'bib',
+  name,
+  style,
+  styleAfter,
+  head: '',
+  items: [],
+  end: '',
+});
+
+// What may come before a thebibliography inside a group around it, as in
+// {\footnotesize \begin{thebibliography}…\end{thebibliography}}: type
+// sizes and spacing for the list.
+const GROUP_START =
+  /^\{(?:\s*(?:\\(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE)(?![A-Za-z])|\\setlength\s*\{[^{}]*\}\s*\{[^{}]*\}|\\linespread\s*\{[^{}]*\}|\\selectfont(?![A-Za-z])))*\s*$/;
+
+// A thebibliography environment's whole text, \begin to \end, as a block;
+// or a group holding one and the type size it is set in, { to }.
+export function readList(text: string): ReferencesData | null {
+  const beginAt = text.indexOf('\\begin{thebibliography}');
+  const endAt = text.lastIndexOf('\\end{thebibliography}');
+  if (beginAt === -1 || endAt < beginAt) return null;
+  const after = text.slice(endAt + '\\end{thebibliography}'.length);
+  if (beginAt === 0 ? after !== '' : !GROUP_START.test(text.slice(0, beginAt)) || !/^\s*\}$/.test(after)) return null;
+  const found = bibitems(text);
+  const items: BibItem[] = found.map((b) => ({
+    key: b.key,
+    label: b.label,
+    text: text.slice(b.textFrom, b.textTo).replace(/^\s+/, ''),
+    source: text.slice(b.at, b.textTo),
+    gap: text.slice(b.textTo, b.next),
+  }));
+  return {
+    kind: 'references',
+    form: 'list',
+    name: '',
+    style: null,
+    styleAfter: false,
+    head: text.slice(0, found.length ? found[0].at : endAt),
+    items,
+    end: text.slice(endAt),
+  };
+}
+
+// An item as the app writes it.
+export function itemLatex(it: Pick<BibItem, 'key' | 'label' | 'text'>, nl = '\n'): string {
+  const text = it.text.trim().replace(/\r?\n/g, nl);
+  return `\\bibitem${it.label !== null ? `[${it.label}]` : ''}{${it.key}}${text ? ' ' + text : ''}`;
+}
+
+export function referencesLatex(b: ReferencesData, nl = '\n'): string {
+  if (b.form === 'bib') {
+    const bib = `\\bibliography{${b.name}}`;
+    if (b.style === null) return bib;
+    const style = `\\bibliographystyle{${b.style}}`;
+    return b.styleAfter ? bib + nl + style : style + nl + bib;
+  }
+  return b.head + b.items.map((it) => (it.source ?? itemLatex(it, nl)) + it.gap).join('') + b.end;
+}
+
+// ---- Changing a list ----------------------------------------------------------
+
+// A new item goes last, with the gap the last one had before \end, which
+// then takes the gap the items mostly have between them (the first such
+// when it's a tie).
+export function addItem(items: BibItem[], key: string, text: string, nl = '\n'): BibItem[] {
+  if (!items.length) return [{ key, label: null, text, gap: nl }];
+  const last = items[items.length - 1];
+  const gaps = items.slice(0, -1).map((it) => it.gap);
+  const count = (g: string) => gaps.filter((x) => x === g).length;
+  const between = gaps.reduce<string | null>((best, g) => (best === null || count(g) > count(best) ? g : best), null) ?? last.gap;
+  return [...items.slice(0, -1), { ...last, gap: between }, { key, label: null, text, gap: last.gap }];
+}
+
+// Taking the last item out, the one before it takes its gap before \end.
+export function removeItem(items: BibItem[], index: number): BibItem[] {
+  const kept = items.filter((_, i) => i !== index);
+  if (index === items.length - 1 && kept.length) kept[kept.length - 1] = { ...kept[kept.length - 1], gap: items[index].gap };
+  return kept;
+}
+
+export function changeItem(items: BibItem[], index: number, change: Partial<Pick<BibItem, 'key' | 'text'>>): BibItem[] {
+  return items.map((it, i) => {
+    if (i !== index) return it;
+    const next = { ...it, ...change };
+    delete next.source;
+    return next;
+  });
+}
+
+// Why a key can't be used: it holds what \cite would split or LaTeX would
+// read as a command, or it is already taken.
+export function keyProblem(key: string, taken: string[]): string | null {
+  if (!key.trim()) return 'A reference needs a key, the name \\cite uses.';
+  if (/[\s,{}%\\#~]/.test(key)) return 'A key can’t hold spaces, commas, braces or \\ % # ~.';
+  if (taken.includes(key)) return `${key} is already a key here.`;
+  return null;
+}
+
+// ---- What the document prints ---------------------------------------------------
+
+// The list as the PDF prints it, and what each key's cite prints: from the
+// file's own thebibliography, or from BibTeX's .bbl for a .bib (null until
+// there is one).
+export interface Printing {
+  entries: Printed[];
+  labels: Map<string, string>;
+}
+
+export function printing(b: ReferencesData | null, bbl: string | null): Printing | null {
+  if (!b) return null;
+  const entries = b.form === 'list' ? b.items.map((it) => ({ key: it.key, label: it.label, text: it.text })) : bbl === null ? null : readBbl(bbl);
+  return entries ? { entries, labels: citeLabels(entries) } : null;
+}
+
+// The heading the list prints under: \refname in an article, \bibname in a
+// report or book.
+export const listHeading = (preamble: string | null): string =>
+  /\\documentclass\s*(\[[^\]]*\])?\s*\{\s*(report|book|memoir|scrbook|scrreprt)\s*\}/.test(preamble ?? '') ? 'Bibliography' : 'References';
+
+// The .bib a block names, beside the document at `doc`: "refs" is refs.bib
+// in the document's folder.
+export function bibPath(doc: string, name: string): string {
+  const folder = doc.slice(0, doc.lastIndexOf('/') + 1);
+  return folder + (name.endsWith('.bib') ? name : `${name}.bib`);
+}
+
+export const bibFileName = (name: string): string => {
+  const file = name.split('/').pop()!;
+  return file.endsWith('.bib') ? file : `${file}.bib`;
+};
+
+// A name for a new .bib: the document's own ("paper" for paper.tex), kept
+// to what \bibliography takes.
+export const newBibName = (doc: string): string =>
+  (doc.split('/').pop() ?? 'references').replace(/\.tex$/, '').replace(/[^A-Za-z0-9_.-]/g, '-') || 'references';
+
+// ---- A style set outside the block ----------------------------------------------
+
+const STYLE_ANYWHERE = /^([^%\n]*?(?:^|[^\\%\n]))\\bibliographystyle\s*\{([^{}]*)\}/m;
+
+// The style a \bibliographystyle outside the block sets (in the preamble,
+// say), or null.
+export function styleIn(text: string | null): string | null {
+  const m = text === null ? null : STYLE_ANYWHERE.exec(text);
+  return m ? m[2].trim() : null;
+}
+
+// The text with that \bibliographystyle's style changed.
+export function setStyleIn(text: string, style: string): string {
+  return text.replace(STYLE_ANYWHERE, (_all, before: string) => `${before}\\bibliographystyle{${style}}`);
+}

@@ -9,6 +9,7 @@ import { circuitLatex } from './circuit.ts';
 import { histogramLatex } from './histogram.ts';
 import { imageLatex } from './image.ts';
 import { blochLatex } from './bloch.ts';
+import { referencesLatex } from './references.ts';
 import { gapKind } from './read.ts';
 
 const HEADING_COMMANDS = ['section', 'subsection', 'subsubsection'] as const;
@@ -69,6 +70,8 @@ export function blockLatex(b: Block, nl = '\n'): string {
       return imageLatex(b, nl);
     case 'bloch':
       return blochLatex(b, nl);
+    case 'references':
+      return referencesLatex(b, nl);
     case 'raw':
       return b.latex;
   }

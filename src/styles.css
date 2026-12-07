@@ -45,6 +45,8 @@
   --k-img-soft: #eef2f6;
   --k-bloch: #a21caf; /* his pick of 2026-12-06 */
   --k-bloch-soft: #fbeefc;
+  --k-refs: #78716c; /* his pick of 2026-12-07 */
+  --k-refs-soft: #f3f1ef;
 }
 
 * {
@@ -937,14 +939,14 @@ button.compile-state:hover {
     display: none;
   }
   .titlebar .tb-group .text-btn {
-    padding: 0 7px;
+    padding: 0 5px;
   }
 }
 .titlebar.tight .tb-group .text-btn .lbl {
   display: none;
 }
 .titlebar.tight .tb-group .text-btn {
-  padding: 0 7px;
+  padding: 0 5px;
 }
 /* With icons only, the menus' chevrons sit close and small (v0.3 step 4), so
    Circuit's chevron and Figure's cost about 20px, not 37 (the kets' button's
@@ -977,6 +979,9 @@ button.compile-state:hover {
   .titlebar .tb-group .text-btn.ket {
     padding-right: 3px;
   }
+  .titlebar .tb-group .icon-btn {
+    width: 26px;
+  }
   .titlebar .ket-more {
     width: 10px;
     height: 10px;
@@ -985,6 +990,12 @@ button.compile-state:hover {
 }
 .titlebar.tight .tb-group {
   padding: 0 6px;
+}
+/* The Cite button (v0.3 step 5): with icons only, the buttons in the text
+   and insert groups are 26px wide, not 28 and 30, which takes back the room
+   Cite takes, so the toolbar keeps its steps at the widths it had. */
+.titlebar.tight .tb-group .icon-btn {
+  width: 26px;
 }
 .titlebar.tight .menu-box > .text-btn[aria-haspopup] {
   padding-right: 3px;
@@ -2323,6 +2334,12 @@ kbd {
 .pane-title[data-kind='Bloch sphere'] {
   color: var(--k-bloch);
 }
+.insert button[data-kind='references'] > span,
+.pop-item[data-kind='references'] .pop-icon,
+.pane-title[data-kind='References'],
+.refs-icon {
+  color: var(--k-refs);
+}
 /* The outline: a dot of its kind's colour before each equation and figure
    (the row's words already say which it is). */
 .outline button[data-kind='equation']::before,
@@ -2410,6 +2427,13 @@ kbd {
   color: var(--k-bloch);
   background: var(--k-bloch-soft);
 }
+.ProseMirror > .block.selected[data-kind='References']:not(.has-error) {
+  outline-color: var(--k-refs);
+}
+.ProseMirror > .block.selected[data-kind='References']::after {
+  color: var(--k-refs);
+  background: var(--k-refs-soft);
+}
 /* Raw LaTeX's box on the page is warm, so code stands apart from the paper. */
 .b-raw .codebox {
   background: #fdf8f1;
@@ -2475,15 +2499,18 @@ kbd {
 }
 /* The second row near the window's narrowest: its buttons and groups sit
    closer, and the menus' chevrons too, so they keep their words down to 720
-   (with Figure ▾ and Circuit's chevron the row needs about 774px at the
-   usual spacing). */
-@container (max-width: 760px) {
+   (with Figure ▾, Circuit's chevron and Cite the row needs about 805px at
+   the usual spacing). */
+@container (max-width: 820px) {
   .toolrow .text-btn {
-    padding: 0 5px;
+    padding: 0 4px;
     gap: 4px;
   }
+  .toolrow .icon-btn {
+    width: 26px;
+  }
   .toolrow .tb-group {
-    padding: 0 6px;
+    padding: 0 5px;
   }
   .toolrow .menu-box .menu-more {
     margin-left: -3px;
@@ -2976,4 +3003,234 @@ kbd {
 .settings-group .python-line {
   display: block;
   margin: 0 0 8px;
+}
+
+/* ---- v0.3 step 5: citations (docs/SPEC.md, "Citations"; round 1's look A) ---- */
+/* A cite whose number isn't known yet shows its key, as the PDF shows ?. */
+.ref[data-unknown]::after {
+  color: var(--muted);
+}
+/* The References block, as the PDF prints the list. */
+.b-refs .refs {
+  font-size: 15.5px;
+  cursor: default;
+}
+.refs-h {
+  font-weight: 700;
+  font-size: 20px;
+  margin: 6px 0 12px;
+}
+.refs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.refs-list li {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 10px;
+  line-height: 1.45;
+}
+.refs-n {
+  flex: none;
+  min-width: 30px;
+  font-variant-numeric: tabular-nums;
+}
+.refs-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.refs-empty {
+  margin: 0;
+  font: 13px/1.45 var(--ui);
+  color: var(--muted);
+}
+.bib-url {
+  font-family: var(--mono);
+  font-size: 0.86em;
+}
+.tb-note {
+  padding: 0 8px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* The References panel */
+.refs-panel .dp-body {
+  gap: 12px;
+}
+.refs-where,
+.refs-none {
+  margin: 0;
+}
+.refs-where code,
+.refs-key code,
+.refs-top code,
+.cite-foot code {
+  font: 11.5px var(--mono);
+  color: var(--muted);
+}
+.refs-where code {
+  font-size: 12px;
+  color: var(--text);
+}
+.refs-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  flex: none;
+  padding: 0 10px;
+  color: var(--muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+}
+.refs-search:focus-within {
+  border-color: var(--accent);
+}
+.refs-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+}
+.refs-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.refs-rows > li > button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  text-align: left;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.refs-rows > li > button:hover {
+  background: var(--chrome);
+}
+.refs-rows > li.open > button {
+  background: var(--k-refs-soft);
+}
+.refs-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.refs-who {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.refs-item-text {
+  font-weight: 400;
+}
+.refs-num {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.refs-title {
+  color: var(--text);
+}
+.refs-key {
+  color: var(--muted);
+  font-size: 12px;
+}
+.refs-open {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 2px 10px;
+}
+.refs-bibtex .cm-content {
+  min-height: 90px;
+}
+.refs-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.refs-form textarea,
+.refs-open textarea {
+  padding: 6px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  resize: vertical;
+  background: var(--bg);
+  color: var(--text);
+}
+.refs-form textarea:focus-visible,
+.refs-open textarea:focus-visible {
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+.refs-form textarea[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.field textarea.mono,
+.field input.mono,
+.refs-form textarea.mono {
+  font: 12.5px var(--mono);
+}
+.refs-ask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.text-btn.danger {
+  color: var(--danger);
+}
+/* The cite picker, at the cursor */
+.cite-picker {
+  width: 400px;
+  max-height: 340px;
+  overflow: auto;
+  border-radius: 9px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+.cite-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 8px;
+  font-weight: 600;
+}
+.cite-h .muted {
+  font-weight: 400;
+}
+.pop-item.cite-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  padding: 7px 10px;
+}
+.cite-none {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cite-foot {
+  margin-top: 4px;
+  padding: 7px 8px 3px;
+  font-size: 12px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+.cite-picker kbd {
+  font: 11px var(--ui);
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
 }

@@ -18,6 +18,7 @@ import type { Dialogs, Disk, Opened, RecentFile, Recovery } from './file/backend
 import { fileName, tauriDialogs, tauriDisk, textHash } from './file/backend.ts';
 import { makeFake } from './file/fake.ts';
 import { devImages, tauriImages } from './file/images.ts';
+import { devBib, tauriBib } from './file/bib.ts';
 import { devOpened } from './file/python.ts';
 import { refreshPython } from './view/pythonStatus.ts';
 import { Session } from './file/session.ts';
@@ -392,6 +393,8 @@ const actions: WindowActions = {
   images: fake ? devImages : tauriImages,
   pickImage: () => dialogs.pickImage(),
   pickPython: () => dialogs.pickPython(),
+  bib: fake ? devBib : tauriBib,
+  pickBib: () => dialogs.pickBib(),
   async copyText(text) {
     if (tauri) await invoke('copy_text', { text });
     else fake!.copied.push(text);

@@ -53,7 +53,33 @@ export type BlockData =
   | HistogramData
   | ImageData
   | BlochData
+  | ReferencesData
   | { kind: 'raw'; latex: string };
+
+// One \bibitem of a thebibliography written in the file.
+export interface BibItem {
+  key: string;
+  label: string | null; // \bibitem[label]{key}: printed in place of a number
+  text: string; // what it prints, as LaTeX
+  source?: string; // exact text read, from \bibitem to the end of its text; dropped once edited
+  gap: string; // the spaces and line breaks after it, up to the next \bibitem or \end{thebibliography}
+}
+
+// The References block (docs/SPEC.md, "Citations"): the list at the end of
+// a paper, in one of two forms. 'bib': \bibliographystyle and \bibliography
+// lines, the entries in a .bib beside the document, printed by BibTeX.
+// 'list': a thebibliography written in the file, each \bibitem's key and
+// text. The fields of the other form are left empty.
+export interface ReferencesData {
+  kind: 'references';
+  form: 'bib' | 'list';
+  name: string; // bib: the .bib's name as \bibliography gives it, "refs" for refs.bib
+  style: string | null; // bib: \bibliographystyle's argument; null when the block has no style line
+  styleAfter: boolean; // bib: the style line comes after the \bibliography line
+  head: string; // list: from \begin{thebibliography} to the first \bibitem
+  items: BibItem[]; // list
+  end: string; // list: \end{thebibliography}
+}
 
 // What an image's width is a share of, as \includegraphics names it.
 export type WidthUnit = 'linewidth' | 'textwidth' | 'columnwidth';

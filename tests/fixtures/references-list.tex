@@ -1,0 +1,28 @@
+% A thebibliography written in the file, inside a group that sets its
+% type size, with a labelled item and one commented out (sample content,
+% v0.3 step 5).
+\documentclass{article}
+\begin{document}
+
+The standard text is~\cite{nc2000}; the search algorithm is in~\cite{grover1996, boyer1998}.
+
+{\small
+\begin{thebibliography}{9}\setlength{\itemsep}{0pt}
+
+\bibitem{nc2000} M. A. Nielsen and I. L. Chuang,
+  \emph{Quantum Computation and Quantum Information},
+  Cambridge University Press, 2000.
+
+\bibitem[G96]{grover1996} L. K. Grover, A fast quantum mechanical algorithm
+  for database search, in \emph{Proceedings of the 28th Annual ACM
+  Symposium on Theory of Computing}, 1996, pp.~212--219.
+
+% \bibitem{left-out} A commented-out item.
+\bibitem{boyer1998} M. Boyer, G. Brassard, P. H{\o}yer and A. Tapp,
+  Tight bounds on quantum searching, \emph{Fortschritte der Physik}
+  46 (1998), 493--505.
+
+\end{thebibliography}
+}
+
+\end{document}

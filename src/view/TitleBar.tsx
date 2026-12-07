@@ -16,13 +16,13 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
-import { Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, House, Italic, List, PanelLeft, PanelRight, Play, Radical, Sigma } from 'lucide-react';
+import { Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, House, Italic, List, PanelLeft, PanelRight, Play, Quote, Radical, Sigma } from 'lucide-react';
 import { currentStyle, inText, insertBlock, insertInlineMath, isItalic, setStyle, toggleItalic } from '../editor/commands.ts';
 import type { InsertKind, Style } from '../editor/commands.ts';
 import { currentTopPos } from '../editor/plugins.ts';
 import { kindLabel } from '../editor/schema.ts';
 import { KetButton } from './KetMenu.tsx';
-import { CiteButton } from '../looks/v03/index.tsx';
+import { startCite } from './CitePicker.tsx';
 import { CircuitButtons, FigureMenu } from './InsertMenus.tsx';
 
 // Buttons that act on the document keep the cursor where it is. Every
@@ -165,6 +165,11 @@ export function CompileBar(props: {
 // the second step. Returns 0 to 3.
 const ROWS = 3;
 const NAME_KEPT = 120;
+// The widest words the compile state shows while a document is edited
+// (src/compile/status.ts); "Couldn’t compile" and "No TeX found" are wider,
+// but rare, and counting them cost the sample its one row at 1470.
+const WIDEST_STATES = ['PDF out of date'];
+let measurer: CanvasRenderingContext2D | null = null;
 function useTight(header: RefObject<HTMLElement | null>): number {
   const [level, setLevel] = useState(0);
   const short = useRef<number[]>([]); // the room at each level when it ran short (negative)
@@ -174,13 +179,28 @@ function useTight(header: RefObject<HTMLElement | null>): number {
     if (!el) return;
     const spacer = el.querySelector<HTMLElement>(':scope > .spacer');
     const name = el.querySelector<HTMLElement>('.docname-text');
+    // The compile state's words change as it compiles ("PDF up to date",
+    // "PDF out of date", "Compiling…"), so the room is measured as if they
+    // were its widest. Else a wider state took the toolbar a step down while
+    // typing, and the step never came back (found in the real app at 1280).
+    const statusExtra = () => {
+      const lbl = el.querySelector<HTMLElement>('.compile-state .lbl');
+      const style = lbl && getComputedStyle(lbl);
+      // None yet, or the words kept only for VoiceOver at this step.
+      if (!lbl || !style || style.position === 'absolute' || style.display === 'none') return 0;
+      const ctx = (measurer ??= document.createElement('canvas').getContext('2d'));
+      if (!ctx) return 0;
+      ctx.font = style.font;
+      const widest = Math.max(...WIDEST_STATES.map((t) => ctx.measureText(t).width));
+      return Math.max(0, Math.ceil(widest - lbl.getBoundingClientRect().width));
+    };
     // The room left at the right end: the spacer's width, or less than
     // nothing when the last button runs past the toolbar's padding.
     const room = () => {
       const last = el.lastElementChild as HTMLElement | null;
       if (!spacer || !last) return 0;
       const end = el.getBoundingClientRect().left + el.clientWidth - parseFloat(getComputedStyle(el).paddingRight);
-      return spacer.offsetWidth + Math.min(0, end - last.getBoundingClientRect().right);
+      return spacer.offsetWidth + Math.min(0, end - last.getBoundingClientRect().right) - statusExtra();
     };
     const measure = () => {
       if (!spacer) return;
@@ -202,7 +222,9 @@ function useTight(header: RefObject<HTMLElement | null>): number {
       }
       if (level === 0) return;
       if (!gave.current[level]) gave.current[level] = Math.max(1, free - short.current[level - 1]);
-      if (free > gave.current[level] + 8) {
+      // A step comes back with 4px to spare: the compile state's words are
+      // counted at their widest, so they no longer move the room.
+      if (free > gave.current[level] + 4) {
         gave.current[level] = 0;
         setLevel(level - 1);
       }
@@ -252,8 +274,9 @@ export function TitleBar(props: {
         <IconButton label="Inline math" keys="$" disabled={!text} onClick={() => insertInlineMath(editor)}>
           <Radical size={16} aria-hidden />
         </IconButton>
-        {/* Round 1 of v0.3 (src/looks/v03/). */}
-        <CiteButton editor={editor} disabled={!text} />
+        <IconButton label="Cite" keys="[@" disabled={!text} onClick={() => startCite(editor)}>
+          <Quote size={16} aria-hidden />
+        </IconButton>
       </div>
       <div className="tb-group" role="toolbar" aria-label="Insert">
         <InsertButton editor={editor} kind="equation" icon={<Sigma size={15} aria-hidden />} label="Equation" keys="⇧⌘E" />
