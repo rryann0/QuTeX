@@ -17,5 +17,5 @@ export function RawOrLook(props: ReactNodeViewProps) {
 export { V03, lookKind } from './flag.ts';
 export { citeShown } from './cites.ts';
 export { BlochDock } from './Bloch.tsx';
-export { CiteButton, CitePicker, InsertButtons, LOOK_ITEMS, LookInspector, OutcomesColumn, ReferencesPanel, RunButton } from './Panels.tsx';
+export { CiteButton, CitePicker, InsertButtons, LOOK_ITEMS, LookInspector, ReferencesPanel } from './Panels.tsx';
 export { useLook } from './store.ts';

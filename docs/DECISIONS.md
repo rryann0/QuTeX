@@ -156,3 +156,23 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-06: Step 1 is committed on `v0.3-step-1` (his word).
 - 2026-12-06: The numbers on the bars turn upright where flat ones can't fit: at 8 bars with 3 or 4 decimals or with counts from 2000 shots, and at 16 bars always. Decided from the settings, never the counts, so a count changed by hand doesn't turn them (my call after his decimals pick; flat, they ran together in a two-column page's column).
 - 2026-12-06: His answers to step 1 (the decimals setting, upright numbers) are committed on `v0.3-step-1` (his word).
+- 2026-12-06: v0.3 step 2 (Run and the histogram block) starts now, on `v0.3-step-2`, made from `v0.3-step-1`.
+- 2026-12-06: A histogram is out of date when running it again with its own shots and seed (or working out its exact chances) gives other numbers than the file's. The app checks on opening and whenever its circuit changes, off the typing thread; nothing new is written in the file. Counts changed by hand show too, in their own words (his pick, as mine).
+- 2026-12-06: Run on a circuit that already has a histogram runs that histogram again (as its Run again does); it never makes a second one (his pick, as mine).
+- 2026-12-06: The circuit editor's Outcomes column, for a circuit with no measurement, says to add one (M) and its Run is greyed for the same reason (his pick, as mine).
+- 2026-12-06: Below about 1100 points wide, the circuit editor's selected gate and Outcomes share one column with two tabs, Gate and Outcomes; selecting a gate shows Gate. Wider, both columns show (his pick, as mine).
+- 2026-12-06: Run puts the histogram right under its circuit, labelled `<circuit's label>-counts` (`fig:histogram-1` and on when the circuit has no label), with 1000 shots and seed 1 (my call in step 2).
+- 2026-12-06: A histogram runs again when its shots, seed or circuit (Counts of) change, or when its bars go to or from exact chances; counts and chances share one run, so switching between them doesn't run (my call in step 2).
+- 2026-12-06: Shots and Seed take effect on Return or on leaving the box, not at each key, since each new value is a run (my call in step 2; at each key, typing 2000 ran four times).
+- 2026-12-06: A histogram's caption follows its shots and bars only while it is still the caption the app gave it; one typed by hand is left alone (my call in step 2).
+- 2026-12-06: A circuit's new label goes with its histogram: the begin line's `from` and the `\ref` in the histogram's caption follow it (my call in step 2).
+- 2026-12-06: Page's histogram Settings shows Counts of only when the histogram's circuit isn't in the document; Three panes always shows it (my call in step 2, to keep Page's panel short).
+- 2026-12-06: The Outcomes column's Shots and Seed are used by its own button only; they start as the histogram's (my call in step 2).
+- 2026-12-06: After Run, the cursor goes to the end of the new histogram's caption rather than selecting the figure, so the window keeps the histogram in view while its picture is drawn (my call in step 2; a figure selected as it is made ended up with its caption selected instead).
+- 2026-12-06: Run on a circuit whose histogram was edited by hand makes nothing and says to pick Keep my LaTeX or Rewrite from the counts first (my call in step 2; running would throw away the hand edits without asking).
+- 2026-12-06: The out-of-date note has four wordings: changed after this run (its circuit changed in this session after the histogram matched it), aren't what Figure n gives (on opening, or counts changed by hand), a circuit that isn't in the document, and a circuit that can't be run now (my call in step 2, under his pick of run-and-compare).
+- 2026-12-06: The selected block's toolbar buttons keep their words on one line (my call in step 2; with Run added, "Editing below" broke onto two lines).
+- 2026-12-06: No guard against the histogram vanishing on Run again. It happened once in the real-app trial, while he was using the laptop during the synthetic clicks; his own try worked (his pick, as mine).
+- 2026-12-06: The Outcomes column stays beside the grid at 1470 wide, though it narrows the grid to 686 points and long circuits scroll sideways sooner (his pick, as mine).
+- 2026-12-06: Run stays refused on a histogram edited by hand until Keep my LaTeX or Rewrite from the counts is picked (his pick, as mine).
+- 2026-12-06: Step 2 is committed on `v0.3-step-2` (his word, after his own try in the real app worked).

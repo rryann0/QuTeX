@@ -250,16 +250,6 @@ export function figureParts(latex: string) {
 // The placement as the circuit's Placement menu names it.
 export const placementWords = (p: string | null): string => PLACEMENTS.find((o) => o.value === (p ?? 'ht'))?.label ?? p ?? '';
 
-// A small number field in a toolbar or a row.
-export function NumberBox({ label, value, width = 52 }: { label: string; value: string; width?: number }) {
-  return (
-    <label className="look-num">
-      <span>{label}</span>
-      <input type="text" tabIndex={0} readOnly value={value} style={{ width }} onMouseDown={(e) => e.stopPropagation()} />
-    </label>
-  );
-}
-
 // The Bloch sphere's picture: the typed state's, or q0's from the circuit when
 // the state comes from there.
 export const blochPicture = (fromCircuit: boolean) => (fromCircuit ? 'figures/bloch-circuit-qiskit.pdf' : 'figures/bloch.pdf');

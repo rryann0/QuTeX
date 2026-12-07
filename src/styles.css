@@ -39,6 +39,8 @@
   --k-raw-soft: #fdf1e3;
   --k-circuit: #2563eb;
   --k-circuit-soft: #eaf0fe;
+  --k-hist: #15803d; /* his pick of 2026-12-06 */
+  --k-hist-soft: #e8f5ec;
 }
 
 * {
@@ -725,6 +727,8 @@ ol.b-list[data-style='lettered'] > li::before {
 }
 .block-toolbar button {
   height: 28px;
+  flex-shrink: 0;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1413,7 +1417,8 @@ kbd {
 }
 
 /* ---- Circuit block (v0.2 step 2; the approved mockups' .b-fig) ------------- */
-.b-circuit-view .fig-picture {
+.b-circuit-view .fig-picture,
+.b-histogram-view .fig-picture {
   text-align: center;
   user-select: none;
   -webkit-user-select: none;
@@ -1458,7 +1463,8 @@ kbd {
 /* A figure selected whole shows by its outline; the browser's own selection
    colour would paint a band under its caption. */
 .ProseMirror.ProseMirror-hideselection::selection,
-.b-circuit.ProseMirror-selectednode ::selection {
+.b-circuit.ProseMirror-selectednode ::selection,
+.b-histogram.ProseMirror-selectednode ::selection {
   background: transparent;
 }
 /* Page: the toolbar and settings panel on the selected circuit. */
@@ -1470,6 +1476,15 @@ kbd {
 }
 .circuit-tools .block-toolbar {
   margin-bottom: 0;
+  /* In a narrow page the buttons go on to a second row, never past the
+     figure's edge (with Run added in v0.3 step 2 they ran past at 1000). */
+  max-width: 100%;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+/* Room for the focus ring when a control is scrolled into view. */
+.circuit-tools :focus-visible {
+  scroll-margin: 10px;
 }
 .circuit-tools .block-toolbar .text-btn {
   height: 28px;
@@ -1478,6 +1493,12 @@ kbd {
   background: transparent;
   padding: 0 9px;
   gap: 6px;
+}
+/* A point less each side than other toolbars: at 1470, with the circuit
+   editor open, Editing below and Run need it to keep one row. */
+.circuit-tools .block-toolbar button,
+.circuit-tools .block-toolbar .text-btn {
+  padding: 0 8px;
 }
 .circuit-tools .block-toolbar .text-btn:hover {
   background: var(--hover);
@@ -1508,7 +1529,8 @@ kbd {
   display: flex;
   gap: 12px;
 }
-.field-row > .field {
+.field-row > .field,
+.field-row > .field-gap {
   flex: 1;
   min-width: 0;
 }
@@ -2208,10 +2230,14 @@ kbd {
 .ce-bar .pane-title {
   color: var(--k-circuit);
 }
+.pane-title[data-kind='Histogram'] {
+  color: var(--k-hist);
+}
 /* The outline: a dot of its kind's colour before each equation and figure
    (the row's words already say which it is). */
 .outline button[data-kind='equation']::before,
-.outline button[data-kind='circuit']::before {
+.outline button[data-kind='circuit']::before,
+.outline button[data-kind='histogram']::before {
   content: '';
   flex: none;
   align-self: center;
@@ -2226,6 +2252,9 @@ kbd {
 }
 .outline button[data-kind='circuit']::before {
   background: var(--k-circuit);
+}
+.outline button[data-kind='histogram']::before {
+  background: var(--k-hist);
 }
 /* The selected block: its name in a tinted tag beside it, and for the kinds
    with a colour, its outline in that colour too (red stays red when the
@@ -2261,6 +2290,13 @@ kbd {
 .ProseMirror > .block.selected[data-kind='Circuit']::after {
   color: var(--k-circuit);
   background: var(--k-circuit-soft);
+}
+.ProseMirror > .block.selected[data-kind='Histogram']:not(.has-error) {
+  outline-color: var(--k-hist);
+}
+.ProseMirror > .block.selected[data-kind='Histogram']::after {
+  color: var(--k-hist);
+  background: var(--k-hist-soft);
 }
 /* Raw LaTeX's box on the page is warm, so code stands apart from the paper. */
 .b-raw .codebox {
@@ -2347,4 +2383,171 @@ kbd {
   white-space: pre-wrap;
   line-break: auto;
   hanging-punctuation: allow-end;
+}
+
+/* ---- Histogram (v0.3 step 2; round 1's look A) -------------------------------
+   Out of date: a note over the picture, which fades, until Run again. */
+.fig-picture.faded canvas {
+  opacity: 0.45;
+}
+.stale-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 8px;
+  padding: 6px 8px 6px 12px;
+  font: 13px/1.4 var(--ui);
+  font-style: normal;
+  text-align: left;
+  color: #92400e;
+  background: #fef6e7;
+  border: 1px solid #f5d9a8;
+  border-radius: 8px;
+}
+.stale-note > svg {
+  flex: none;
+}
+.stale-note .text-btn {
+  flex: none;
+  background: var(--bg);
+}
+.inspector .stale-note {
+  width: auto;
+  margin: 0;
+}
+.field-row.three > .field:first-child {
+  flex: 1.4;
+}
+/* Three panes: the counts as a table. */
+.counts-table {
+  align-self: flex-start;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  min-width: 260px;
+  margin-top: 2px;
+}
+.counts-table td {
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.counts-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.counts-table code {
+  font: 12px var(--mono);
+}
+
+/* The circuit editor's Outcomes column (round 1's look B). */
+.ce-settings.outcomes {
+  width: 280px;
+  gap: 10px;
+}
+.ce-settings.outcomes .text-btn {
+  align-self: flex-start;
+}
+.ce-settings.outcomes .text-btn[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+.outcome-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.outcome-bars li {
+  display: grid;
+  grid-template-columns: auto 1fr 46px;
+  align-items: center;
+  gap: 8px;
+}
+.outcome-bars code {
+  font: 12px var(--mono);
+}
+.outcome-bar {
+  height: 10px;
+  border-radius: 3px;
+  background: var(--chrome);
+  overflow: hidden;
+}
+.outcome-bar span {
+  display: block;
+  height: 100%;
+  background: var(--k-hist);
+}
+.outcome-pct {
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.outcome-run-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -8px;
+}
+.num-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px 0 8px;
+  color: var(--muted);
+}
+.num-box input {
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  font: 13px var(--ui);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.num-box input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+/* A narrow window: the selected gate and the Outcomes share one column, with
+   two tabs (his pick of 2026-12-06). */
+.ce-side {
+  width: 280px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+}
+.ce-side > .ce-settings {
+  width: auto;
+  flex: 1;
+  border-left: 0;
+}
+.ce-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ce-tabs button {
+  padding: 5px 10px 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font: 13px var(--ui);
+  color: var(--muted);
+  cursor: pointer;
+}
+.ce-tabs button[aria-selected='true'] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+.ce-tabs button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 4px;
 }

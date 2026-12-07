@@ -11,7 +11,7 @@
 import type { JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { newId } from '../latex/model.ts';
-import type { Block, BlockData, CircuitData, Inline, List, Mark, TexDocument } from '../latex/model.ts';
+import type { Block, BlockData, CircuitData, HistogramData, Inline, List, Mark, TexDocument } from '../latex/model.ts';
 import { normalize } from '../latex/inline.ts';
 import { blockLatex } from '../latex/write.ts';
 
@@ -78,9 +78,9 @@ export function blockJSON(b: Block): JSONContent {
       if (b.handEdited) return { type: 'raw', attrs: { ...attrs, latex: b.source ?? blockLatex(b), circuit: circuitFields(b) } };
       return { type: 'circuit', attrs: { ...attrs, ...circuitAttrs(b) }, content: inlineJSON(b.caption ?? []) };
     case 'histogram':
-      // Until the histogram block is in the editor (v0.3 step 2), a histogram
-      // shows as the raw LaTeX it was read from.
-      return { type: 'raw', attrs: { ...attrs, latex: b.source ?? blockLatex(b) } };
+      // As a circuit: one edited by hand shows as its LaTeX, with the offer.
+      if (b.handEdited) return { type: 'raw', attrs: { ...attrs, latex: b.source ?? blockLatex(b), histogram: histogramFields(b) } };
+      return histogramNodeJSON(histogramFields(b), attrs);
     case 'raw':
       return { type: 'raw', attrs: { ...attrs, latex: b.latex } };
   }
@@ -110,6 +110,42 @@ const circuitFields = (b: CircuitData): CircuitFields => ({
 // The circuit node Rewrite from the circuit puts in a hand-edited figure's place.
 export function circuitNodeJSON(f: CircuitFields, attrs: { id: string; before: string }): JSONContent {
   return { type: 'circuit', attrs: { ...attrs, ...circuitAttrs(f) }, content: inlineJSON(f.caption ?? []) };
+}
+
+// What a histogram node's attributes hold, and a hand-edited one's data kept
+// on its raw LaTeX block for Rewrite from the counts.
+export type HistogramFields = Omit<HistogramData, 'kind' | 'handEdited'>;
+export const histogramAttrs = (b: Omit<HistogramFields, 'caption'>) => ({
+  marker: b.marker,
+  from: b.from,
+  bars: b.bars,
+  shots: b.shots ?? null,
+  seed: b.seed ?? null,
+  bits: b.bits,
+  values: b.values,
+  reversed: b.reversed,
+  decimals: b.decimals ?? null,
+  label: b.label ?? null,
+  placement: b.placement,
+  wide: b.wide,
+});
+const histogramFields = (b: HistogramData): HistogramFields => ({
+  marker: b.marker,
+  from: b.from,
+  bars: b.bars,
+  ...(b.shots !== undefined && { shots: b.shots }),
+  ...(b.seed !== undefined && { seed: b.seed }),
+  bits: b.bits,
+  values: b.values,
+  reversed: b.reversed,
+  ...(b.decimals !== undefined && { decimals: b.decimals }),
+  ...(b.caption && { caption: b.caption }),
+  ...(b.label !== undefined && { label: b.label }),
+  placement: b.placement,
+  wide: b.wide,
+});
+export function histogramNodeJSON(f: HistogramFields, attrs: { id: string; before: string }): JSONContent {
+  return { type: 'histogram', attrs: { ...attrs, ...histogramAttrs(f) }, content: inlineJSON(f.caption ?? []) };
 }
 
 // The editor ends with an empty paragraph (unless the last block is one), so
@@ -201,6 +237,24 @@ export function nodeData(node: PMNode): BlockData | null {
         wide: a.wide,
       };
     }
+    case 'histogram': {
+      const caption = allInline(node);
+      return {
+        kind: 'histogram',
+        marker: a.marker,
+        from: a.from,
+        bars: a.bars,
+        ...(a.bars !== 'exact' && { shots: a.shots, seed: a.seed }),
+        bits: a.bits,
+        values: a.values,
+        reversed: a.reversed,
+        ...(a.decimals !== null && { decimals: a.decimals }),
+        ...(caption.length && { caption }),
+        ...withLabel(a.label),
+        placement: a.placement,
+        wide: a.wide,
+      };
+    }
     default:
       return null;
   }
@@ -265,6 +319,7 @@ function canon(d: BlockData): string {
         d.bits,
         d.values,
         d.reversed,
+        d.decimals ?? null,
         d.caption?.length ? canonInline(d.caption) : null,
         d.label ?? null,
         d.placement,
@@ -290,9 +345,8 @@ export function fromEditor(pm: PMNode, base: TexDocument, preamble = base.preamb
     const id: string = node.attrs.id ?? newId();
     const before = node.attrs.before;
     const original = originals.get(id);
-    // A hand-edited circuit, shown as its LaTeX until he picks, stays as it
-    // was read while its LaTeX is untouched; so does a histogram, shown as
-    // its LaTeX until step 2 of v0.3.
+    // A hand-edited circuit or histogram, shown as its LaTeX until he picks,
+    // stays as it was read while its LaTeX is untouched.
     const untouchedCircuit = (original?.kind === 'circuit' || original?.kind === 'histogram') && data.kind === 'raw' && data.latex === original.source;
     if (original && (sameData(original, data) || untouchedCircuit)) blocks.push({ ...original, before });
     else

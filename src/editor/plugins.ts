@@ -14,6 +14,7 @@ import type { Block } from '../latex/model.ts';
 import { numbering } from '../latex/numbering.ts';
 import type { Numbers } from '../latex/numbering.ts';
 import { enterCaption, pasteQasm } from './circuits.ts';
+import { FIGURES } from './schema.ts';
 import { braketInText, typedInText } from './notation.ts';
 import { hangPlugin } from './hang.ts';
 import { citeShown } from '../looks/v03/cites.ts';
@@ -120,6 +121,8 @@ function computeNumbers(doc: PMNode): { numbers: Numbers; decos: DecorationSet }
     else if (node.type.name === 'raw') blocks.push({ id, before: 'paragraph', kind: 'raw', latex: a.latex });
     else if (node.type.name === 'circuit')
       blocks.push({ id, before: 'paragraph', kind: 'circuit', marker: a.marker, qasm: '', placement: null, wide: false, label });
+    else if (node.type.name === 'histogram')
+      blocks.push({ id, before: 'paragraph', kind: 'histogram', marker: a.marker, from: '', bars: 'counts', bits: [], values: [], reversed: false, placement: null, wide: false, label });
   });
   const numbers = numbering(blocks);
   const decos: Decoration[] = [];
@@ -130,7 +133,7 @@ function computeNumbers(doc: PMNode): { numbers: Numbers; decos: DecorationSet }
       if (n) decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': n }));
     } else if (node.type.name === 'equation') {
       decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { nums: numbers.equation.get(id) ?? [] }));
-    } else if (node.type.name === 'circuit') {
+    } else if (FIGURES.has(node.type.name)) {
       decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { figure: numbers.figure.get(id) ?? '' }));
     }
   });
@@ -225,7 +228,7 @@ const currentPlugin = new Plugin<Current>({
 
 // ---- Typing -----------------------------------------------------------------
 
-const BLOCK_ATOMS = new Set(['title', 'equation', 'raw', 'circuit']);
+const BLOCK_ATOMS = new Set(['title', 'equation', 'raw', 'circuit', 'histogram']);
 const OPENS_QUOTE = /[\s([{\u00a0\u201c\u2018\u2014\u2013/]/; // space, brackets, opening quotes, dashes
 
 // Inline math holding `latex`, for putting in at `from`: it takes the text's
@@ -329,7 +332,7 @@ function keysPlugin(storage: () => QutexStorage) {
           event.preventDefault();
           return enterNode(view, sel.from, 'start', s);
         }
-        if (event.key === 'Enter' && sel instanceof NodeSelection && sel.node.type.name === 'circuit') {
+        if (event.key === 'Enter' && sel instanceof NodeSelection && FIGURES.has(sel.node.type.name)) {
           event.preventDefault();
           return enterCaption(view, sel.from);
         }

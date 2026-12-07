@@ -1,10 +1,8 @@
 /* Round 1 of v0.3 (src/looks/v03/): the new blocks' looks. Loaded only with
    ?v03=a or ?v03=b in development. The colours proposed for the new kinds:
-   histogram green, figure slate, Bloch sphere magenta, references stone.
-   Red stays for errors. */
+   figure slate, Bloch sphere magenta, references stone (histogram green is
+   in styles.css since step 2). Red stays for errors. */
 :root {
-  --k-hist: #15803d;
-  --k-hist-soft: #e8f5ec;
   --k-fig: #475569;
   --k-fig-soft: #eef2f6;
   --k-bloch: #a21caf;
@@ -14,7 +12,6 @@
 }
 
 /* The new blocks are raw LaTeX blocks underneath: none of raw LaTeX's box. */
-.ProseMirror > .block.b-raw[data-kind='Histogram'],
 .ProseMirror > .block.b-raw[data-kind='Figure'],
 .ProseMirror > .block.b-raw[data-kind='Bloch sphere'],
 .ProseMirror > .block.b-raw[data-kind='References'] {
@@ -39,13 +36,6 @@
 }
 
 /* Kind colours: outline dots, the insert list, the selected block, pane titles. */
-.ProseMirror > .block.selected[data-kind='Histogram']:not(.has-error) {
-  outline-color: var(--k-hist);
-}
-.ProseMirror > .block.selected[data-kind='Histogram']::after {
-  color: var(--k-hist);
-  background: var(--k-hist-soft);
-}
 .ProseMirror > .block.selected[data-kind='Figure']:not(.has-error) {
   outline-color: var(--k-fig);
 }
@@ -67,10 +57,6 @@
   color: var(--k-refs);
   background: var(--k-refs-soft);
 }
-.pane-title[data-kind='Histogram'],
-.insert button[data-kind='histogram'] > span {
-  color: var(--k-hist);
-}
 .pane-title[data-kind='Figure'],
 .insert button[data-kind='figure'] > span {
   color: var(--k-fig);
@@ -83,7 +69,6 @@
 .insert button[data-kind='references'] > span {
   color: var(--k-refs);
 }
-.outline button[data-kind='Histogram']::before,
 .outline button[data-kind='Figure']::before,
 .outline button[data-kind='Bloch sphere']::before {
   content: '';
@@ -95,9 +80,6 @@
   margin-right: -2px;
   border-radius: 50%;
 }
-.outline button[data-kind='Histogram']::before {
-  background: var(--k-hist);
-}
 .outline button[data-kind='Figure']::before {
   background: var(--k-fig);
 }
@@ -106,22 +88,6 @@
 }
 
 /* Toolbar pieces */
-.look-num {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 4px 0 8px;
-  color: var(--muted);
-}
-.look-num input {
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 5px;
-  font: 13px var(--ui);
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
 .look-tb-label {
   padding: 0 4px 0 8px;
   color: var(--muted);
@@ -174,27 +140,6 @@
 }
 
 /* Out of date */
-.look-stale {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: fit-content;
-  margin: 0 auto 8px;
-  padding: 6px 8px 6px 12px;
-  font: 13px/1.4 var(--ui);
-  color: #92400e;
-  background: #fef6e7;
-  border: 1px solid #f5d9a8;
-  border-radius: 8px;
-}
-.look-stale.in-pane {
-  width: auto;
-  margin: 0;
-}
-.look-stale .text-btn {
-  background: var(--bg);
-}
-
 /* Look B's resize handles on a selected figure */
 .look-resize {
   position: relative;
@@ -356,55 +301,6 @@
 }
 .with-look-dock .notices {
   bottom: calc(40px + 364px);
-}
-
-/* Look B: the circuit editor's Outcomes column */
-.look-outcomes {
-  width: 280px;
-  gap: 10px;
-}
-.look-outcomes .text-btn {
-  align-self: flex-start;
-}
-.look-run-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: -8px;
-}
-.look-bars {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.look-bars li {
-  display: grid;
-  grid-template-columns: 34px 1fr 46px;
-  align-items: center;
-  gap: 8px;
-}
-.look-bars code {
-  font: 12px var(--mono);
-}
-.look-bar {
-  height: 10px;
-  border-radius: 3px;
-  background: var(--chrome);
-  overflow: hidden;
-}
-.look-bar span {
-  display: block;
-  height: 100%;
-  background: var(--k-hist);
-}
-.look-pct {
-  font-size: 12px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
 }
 
 /* References: the block as LaTeX prints it */
@@ -579,25 +475,6 @@
   padding: 0 4px;
   border: 1px solid var(--line-strong);
   border-radius: 4px;
-}
-
-/* Three panes: the histogram's counts */
-.look-counts {
-  align-self: flex-start;
-  border-collapse: collapse;
-  font-size: 12.5px;
-  min-width: 260px;
-}
-.look-counts td {
-  padding: 3px 8px;
-  border-bottom: 1px solid var(--line);
-}
-.look-counts td.n {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.look-counts code {
-  font: 12px var(--mono);
 }
 
 /* Labels in a block's toolbar stay on one line. */

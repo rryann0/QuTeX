@@ -2,9 +2,10 @@
 // Esc goes back to selecting the whole block; the arrow keys at the first or
 // last line move into the block above or below.
 //
-// A circuit figure edited by hand shows here too (docs/SPEC.md, "Circuit"):
-// its LaTeX, read-only, under the offer to keep it as raw LaTeX or rewrite it
-// from the circuit. Until he picks, the file keeps its text.
+// A circuit or histogram figure edited by hand shows here too (docs/SPEC.md,
+// "Circuit", "Histogram"): its LaTeX, read-only, under the offer to keep it
+// as raw LaTeX or rewrite it from the circuit or the counts. Until he picks,
+// the file keeps its text.
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { NodeViewWrapper } from '@tiptap/react';
@@ -15,7 +16,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { latexLanguage } from '../codemirror.ts';
 import { leaveNode, setFocusBlock, storageOf } from '../plugins.ts';
 import { selectBlock } from './blockView.ts';
-import { keepMyLatex, rewriteFromCircuit } from '../circuits.ts';
+import { keepMyLatex, rewriteFromCircuit, rewriteFromHistogram } from '../circuits.ts';
 import { HandEditOffer } from '../../view/CircuitFields.tsx';
 
 const readOnly = (on: boolean) => [EditorState.readOnly.of(on), EditorView.editable.of(!on)];
@@ -32,7 +33,8 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
   const cm = useRef<EditorView | null>(null);
   const latex = node.attrs.latex as string;
   const id = node.attrs.id as string;
-  const pending = node.attrs.circuit != null;
+  const pending = node.attrs.circuit != null || node.attrs.histogram != null;
+  const kind = node.attrs.histogram != null ? 'histogram' : 'circuit';
   const lock = useRef(new Compartment());
 
   useEffect(() => {
@@ -107,7 +109,11 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
     <NodeViewWrapper ref={wrapper} className="b-raw-view">
       {pending && (
         <div contentEditable={false}>
-          <HandEditOffer onKeep={() => keepMyLatex(editor.view, id)} onRewrite={() => rewriteFromCircuit(editor.view, id)} />
+          <HandEditOffer
+            kind={kind}
+            onKeep={() => keepMyLatex(editor.view, id)}
+            onRewrite={() => (kind === 'histogram' ? rewriteFromHistogram : rewriteFromCircuit)(editor.view, id)}
+          />
         </div>
       )}
       <div className="codebox" ref={host} />

@@ -19,6 +19,7 @@
     "test:circuit-editor": "node scripts/circuit-editor-check.ts",
     "test:notation": "node scripts/notation-check.ts",
     "test:narrow": "node scripts/narrow-check.ts",
+    "test:histogram": "node scripts/histogram-check.ts",
     "test:sim-speed": "node scripts/sim-speed.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

@@ -50,11 +50,15 @@ import { standaloneTex } from '../latex/circuit.ts';
 import type { Picture } from '../circuit/picture.ts';
 import { changeCircuit, circuitAt } from '../editor/circuits.ts';
 import { CircuitContext } from '../editor/views/circuitContext.ts';
-import { OutcomesColumn } from '../looks/v03/index.tsx';
+import { OutcomesColumn } from './OutcomesColumn.tsx';
+import { useNarrow } from './useNarrow.ts';
 
 const REDRAW_AFTER_MS = 350; // as the block's picture: once a changed circuit has been still this long
 const NOTE_MS = 4000; // a note on why a gate couldn't go somewhere
 const KEPT_UNDER_S = 0.15; // a picture back sooner than this came from the cache, not from TeX
+// Below this window width the selected gate and the Outcomes share one column
+// with two tabs (his pick of 2026-12-06): four columns left the wires no room.
+const NARROW_DOCK = 1100;
 
 function Tex({ src, className }: { src: string; className?: string }) {
   const html = useMemo(() => katex.renderToString(src, { throwOnError: false }), [src]);
@@ -344,7 +348,7 @@ function GateSettings(props: { circuit: Circuit; selected: number | null; onChan
   const o = props.circuit.ops.find((x) => x.id === props.selected);
   if (!o)
     return (
-      <div className="ce-settings" aria-label="Selected gate">
+      <div className="ce-settings ce-gate-set" aria-label="Selected gate">
         <div className="ce-set-h">No gate selected</div>
         <p className="ce-hint">
           Drag a gate from the list onto a wire. It slides left as far as its wires are free, as the figure draws it. Click a gate to change it; drag a
@@ -360,7 +364,7 @@ function GateSettings(props: { circuit: Circuit; selected: number | null; onChan
   const names = roles(o);
   const angles = angleNames(o);
   return (
-    <div className="ce-settings" aria-label="Selected gate">
+    <div className="ce-settings ce-gate-set" aria-label="Selected gate">
       <div className="ce-set-h">
         <span className="ce-chip static">{g ? <Face g={g} /> : <span className="ce-chip-txt mono">{o.gate}</span>}</span>
         {gateTitle(o.gate)}
@@ -424,6 +428,15 @@ export function CircuitEditor(props: {
   const [held, setHeld] = useState<Held>(() => hold(id, qasm ?? ''));
   const [written, setWritten] = useState<Held | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  // In a narrow window, which tab the right-hand column shows; selecting a
+  // gate shows Gate.
+  const narrow = useNarrow(NARROW_DOCK);
+  const [side, setSide] = useState<'gate' | 'outcomes'>('gate');
+  const [sideFor, setSideFor] = useState(selected);
+  if (sideFor !== selected) {
+    setSideFor(selected);
+    if (selected !== null) setSide('gate');
+  }
   const [cursor, setCursorState] = useState<Cell>({ q: 0, col: 0 });
   if (qasm !== null && (held.id !== id || held.qasm !== qasm)) {
     const mine = written && written.id === id && written.qasm === qasm ? written : null;
@@ -603,6 +616,19 @@ export function CircuitEditor(props: {
     else onClose();
   };
 
+  // The selected gate's settings: beside the Outcomes, or in a tab with them.
+  const gateColumn = circuit && (
+    <GateSettings
+      circuit={circuit}
+      selected={selected}
+      onChange={(o) => apply(replaceOp(circuit, o), o.id)}
+      onRemove={(opId) => {
+        apply(removeOp(circuit, opId), null);
+        toGrid();
+      }}
+      onDone={toGrid}
+    />
+  );
   return (
     <section className="ce ce-dock" aria-label="Circuit editor" ref={dock} onKeyDown={keys} onFocus={letGoOfPage}>
       <div className="ce-bar">
@@ -694,7 +720,7 @@ export function CircuitEditor(props: {
               }
               if (e.key === 'Enter' && selected !== null) {
                 e.preventDefault();
-                dock.current?.querySelector<HTMLElement>('.ce-settings select, .ce-settings input, .ce-settings button')?.focus();
+                dock.current?.querySelector<HTMLElement>('.ce-gate-set select, .ce-gate-set input, .ce-gate-set button')?.focus();
                 return;
               }
               const g = gateByKey.get(e.key.toLowerCase());
@@ -713,18 +739,24 @@ export function CircuitEditor(props: {
               startDrag({ kind: 'control', op: o, index }, e);
             }}
           />
-          <GateSettings
-            circuit={circuit}
-            selected={selected}
-            onChange={(o) => apply(replaceOp(circuit, o), o.id)}
-            onRemove={(opId) => {
-              apply(removeOp(circuit, opId), null);
-              toGrid();
-            }}
-            onDone={toGrid}
-          />
-          {/* Round 1 of v0.3 (src/looks/v03/): look B's Outcomes column. */}
-          <OutcomesColumn editor={editor} id={id} figure={props.figure} />
+          {narrow ? (
+            <div className="ce-side">
+              <div className="ce-tabs" role="tablist" aria-label="Gate or outcomes">
+                <button type="button" role="tab" tabIndex={0} aria-selected={side === 'gate'} onClick={() => setSide('gate')}>
+                  Gate
+                </button>
+                <button type="button" role="tab" tabIndex={0} aria-selected={side === 'outcomes'} onClick={() => setSide('outcomes')}>
+                  Outcomes
+                </button>
+              </div>
+              {side === 'gate' ? gateColumn : <OutcomesColumn editor={editor} id={id} figure={props.figure} />}
+            </div>
+          ) : (
+            <>
+              {gateColumn}
+              <OutcomesColumn editor={editor} id={id} figure={props.figure} />
+            </>
+          )}
         </div>
       ) : (
         <div className="ce-body ce-unread">The circuit’s OpenQASM doesn’t read: {held.error}</div>

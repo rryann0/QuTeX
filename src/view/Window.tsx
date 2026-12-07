@@ -55,7 +55,10 @@ import { Atom } from 'lucide-react';
 import type { Pictures } from '../circuit/picture.ts';
 import { CircuitContext } from '../editor/views/circuitContext.ts';
 import type { CircuitSetting } from '../editor/views/circuitContext.ts';
-import { OPEN_CIRCUIT, backToFigure, circuitAt, keepMyLatex, rewriteFromCircuit } from '../editor/circuits.ts';
+import { OPEN_CIRCUIT, backToFigure, circuitAt, keepMyLatex, rewriteFromCircuit, rewriteFromHistogram } from '../editor/circuits.ts';
+import { HistogramInspector } from './HistogramInspector.tsx';
+import { useNarrow } from './useNarrow.ts';
+import { RunCircuitButton } from './HistogramFields.tsx';
 import { nodeData } from '../editor/convert.ts';
 import { writeInline } from '../latex/inline.ts';
 import { CaptionField, CopySave, EditCircuitButton, HandEditOffer, LabelField, PlacementField, QasmField, QuantikzBox, WideField } from './CircuitFields.tsx';
@@ -71,17 +74,6 @@ const NOTES_SHOWN = 3; // the newest notes, when several are up at once
 const NOTICE_GAP = 12; // between the line being typed and the notices over the page
 const FOLLOW_MS = 15_000; // how long the cursor is kept in view as pictures draw after an edit
 const NARROW_PANES = 1000; // below this window width, Three panes starts with the sidebar hidden
-
-// Whether the window is narrower than `width`, kept up to date as it is resized.
-function useNarrow(width: number): boolean {
-  const [narrow, setNarrow] = useState(() => innerWidth < width);
-  useEffect(() => {
-    const check = () => setNarrow(innerWidth < width);
-    addEventListener('resize', check);
-    return () => removeEventListener('resize', check);
-  }, [width]);
-  return narrow;
-}
 
 // "A, B and C"
 const listed = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
@@ -133,17 +125,26 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
         return { kind, id, latex: '', circuit: { attrs, figure, caption: d?.kind === 'circuit' && d.caption ? writeInline(d.caption) : '' }, handEdited: false };
       }
       const block = fromEditor(e.state.doc, doc).blocks.find((b) => b.id === id);
-      const handEdited = node.type.name === 'raw' && node.attrs.circuit != null;
-      if (!block) return { kind, id, latex: '', circuit: null, handEdited };
+      const handEdited = node.type.name === 'raw' && (node.attrs.circuit != null || node.attrs.histogram != null);
+      const offer = node.attrs.histogram != null ? ('histogram' as const) : ('circuit' as const);
+      if (!block) return { kind, id, latex: '', circuit: null, handEdited, offer };
       const alone: TexDocument = { ...doc, bom: false, preamble: '', blocks: [{ ...block, sourceBefore: '' }], trailing: '', end: '' };
       // Without the blank lines that part it from the block above.
-      return { kind, id, latex: writeDocument(alone).replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd(), circuit: null, handEdited };
+      const latex = writeDocument(alone).replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
+      if (node.type.name === 'histogram') {
+        const d = nodeData(node);
+        const figure = numbersKey.getState(e.state)?.numbers.figure.get(id) ?? '';
+        return { kind, id, latex, circuit: null, handEdited, offer, histogram: { figure, caption: d?.kind === 'histogram' && d.caption ? writeInline(d.caption) : '' } };
+      }
+      return { kind, id, latex, circuit: null, handEdited, offer };
     },
     equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
   if (!shown) return <div className="inspector muted">Click a block to see it here.</div>;
   // Round 1 of v0.3 (src/looks/v03/): a new kind's fields.
   if (V03 && !shown.circuit && lookKind(shown.latex)) return <LookInspector editor={editor} latex={shown.latex} />;
+  if ('histogram' in shown && shown.histogram)
+    return <HistogramInspector key={shown.id} editor={editor} id={shown.id} figure={shown.histogram.figure} caption={shown.histogram.caption} latex={shown.latex} />;
   if (shown.circuit) {
     const { attrs, figure, caption } = shown.circuit;
     return (
@@ -157,6 +158,7 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
         </div>
         <div className="insp-actions">
           <EditCircuitButton id={attrs.id} className="text-btn primary" />
+          <RunCircuitButton editor={editor} id={attrs.id} className="text-btn" />
           <CopySave editor={editor} id={attrs.id} />
         </div>
         <CaptionField key={`c-${attrs.id}`} editor={editor} id={attrs.id} caption={caption} />
@@ -180,7 +182,11 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
         </span>
       </div>
       {shown.handEdited && (
-        <HandEditOffer onKeep={() => keepMyLatex(editor.view, shown.id)} onRewrite={() => rewriteFromCircuit(editor.view, shown.id)} />
+        <HandEditOffer
+          kind={shown.offer}
+          onKeep={() => keepMyLatex(editor.view, shown.id)}
+          onRewrite={() => (shown.offer === 'histogram' ? rewriteFromHistogram : rewriteFromCircuit)(editor.view, shown.id)}
+        />
       )}
       {shown.latex ? (
         <div className="field">
@@ -469,8 +475,9 @@ export function Window(props: {
       if (!missing.length || preambleNow.current === null) return;
       const next = addPackages(preambleNow.current, missing);
       setPreamble(next);
-      // In the order they were added.
-      const lines = next.split(/\r?\n/).filter((l) => missing.some((p) => l === packageLine(p)));
+      // In the order they were added; pgfplots by its \usepackage line, not
+      // the compat line that follows it.
+      const lines = next.split(/\r?\n/).filter((l) => missing.some((p) => l === packageLine(p).split('\n')[0]));
       showNote(`Added ${listed(lines)} to the preamble`);
     };
     editor.on('transaction', heard);

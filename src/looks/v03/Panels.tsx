@@ -1,79 +1,21 @@
-// Round 1 of v0.3: the looks' parts outside the blocks. The circuit editor's
-// Outcomes column (histogram look B), the References panel (look A), the cite
-// picker opened by typing [@ or the toolbar's Cite button, the histogram's
-// fields in Three panes, and the new insert buttons.
+// Round 1 of v0.3: the looks' parts outside the blocks. The References panel
+// (look A), the cite picker opened by typing [@ or the toolbar's Cite button,
+// the new blocks' fields in Three panes, and the new insert buttons. (The
+// histogram's parts became the real ones in step 2.)
 
 import { useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import type { EditorState } from '@tiptap/pm/state';
-import { BookMarked, ChartColumn, ClipboardPaste, Copy, FileDown, FileUp, Image, Orbit, Play, Quote, RefreshCw, Search, TriangleAlert, X } from 'lucide-react';
+import { BookMarked, ClipboardPaste, FileUp, Image, Orbit, Quote, Search, X } from 'lucide-react';
 import { numbersKey, storageOf } from '../../editor/plugins.ts';
-import { circuitAt } from '../../editor/circuits.ts';
 import { CodeBox } from '../../view/CodeBox.tsx';
 import { V03, hasScene, lookKind } from './flag.ts';
-import { Field, NumberBox, Select, figureParts, placementWords, useRound } from './parts.tsx';
+import { Field, Select, figureParts, placementWords, useRound } from './parts.tsx';
 import type { BibEntry } from './parts.tsx';
-import { circuitQasm, countsOf, entriesOf, sameCircuit, useBibSource } from './Blocks.tsx';
+import { entriesOf, useBibSource } from './Blocks.tsx';
 import { setLook, useLook } from './store.ts';
-
-// ---- The circuit editor's Outcomes column (histogram look B) ---------------------
-
-// The chance of each outcome if the circuit were measured now, worked out
-// exactly from its state (here Qiskit's, for the sample's circuit), beside
-// the grid as gates change; and the button that runs it into the document.
-export function OutcomesColumn({ editor, id, figure }: { editor: Editor; id: string; figure: string }) {
-  const round = useRound();
-  const qasm = useEditorState({ editor, selector: ({ editor: e }) => (circuitAt(e.state, id)?.node.attrs.qasm as string | undefined) ?? '' });
-  if (V03 !== 'b' || !round) return null;
-  const known = sameCircuit(qasm, round.data.qasm);
-  const probs = Object.entries(round.data.probabilities).sort(([a], [b]) => a.localeCompare(b));
-  const top = Math.max(...probs.map(([, p]) => p));
-  const labels = numbersKey.getState(editor.state)?.numbers.labels;
-  const histogram = labels?.get('fig:grover-3q-counts');
-  return (
-    <div className="ce-settings look-outcomes" aria-label="Outcomes">
-      <div className="ce-set-h">Outcomes of Figure {figure}</div>
-      {known ? (
-        <>
-          <p className="ce-hint">Exact chances before the measurements, read q₂q₁q₀.</p>
-          <ul className="look-bars">
-            {probs.map(([o, p]) => (
-              <li key={o}>
-                <code>{o}</code>
-                <span className="look-bar">
-                  <span style={{ width: `${(p / top) * 100}%` }} />
-                </span>
-                <span className="look-pct">{(p * 100).toFixed(1)}%</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : (
-        <p className="ce-hint">Worked out again as the circuit changes.</p>
-      )}
-      <div className="look-run-row">
-        <NumberBox label="Shots" value={String(round.data.shots)} />
-        <NumberBox label="Seed" value={String(round.data.seed)} width={36} />
-      </div>
-      <button type="button" tabIndex={0} className="text-btn primary" title="The same seed gives the same counts every time" onMouseDown={(e) => e.preventDefault()}>
-        <Play size={14} aria-hidden /> {histogram ? `Run into Figure ${histogram}` : 'Run into a histogram'}
-      </button>
-    </div>
-  );
-}
-
-// Run on a circuit's toolbar. Look A puts the histogram under the circuit;
-// look B opens the circuit editor with its Outcomes column.
-export function RunButton({ onRun }: { onRun: () => void }) {
-  if (!V03) return null;
-  return (
-    <button type="button" tabIndex={0} title="Run the circuit and put its counts under it as a histogram" onMouseDown={(e) => e.preventDefault()} onClick={onRun}>
-      <Play size={14} aria-hidden /> Run
-    </button>
-  );
-}
 
 // ---- The References panel (look A) -----------------------------------------------
 
@@ -274,7 +216,6 @@ export function LookInspector({ editor, latex }: { editor: Editor; latex: string
   const parts = figureParts(latex);
   const labels = numbersKey.getState(editor.state)?.numbers.labels ?? new Map<string, string>();
   const icon: Record<string, ReactNode> = {
-    Histogram: <ChartColumn size={16} aria-hidden />,
     Figure: <Image size={16} aria-hidden />,
     'Bloch sphere': <Orbit size={16} aria-hidden />,
     References: <BookMarked size={16} aria-hidden />,
@@ -288,63 +229,6 @@ export function LookInspector({ editor, latex }: { editor: Editor; latex: string
       {parts.label && <span className="muted">Figure {labels.get(parts.label)}</span>}
     </div>
   );
-  if (kind === 'Histogram') {
-    const stale = !sameCircuit(circuitQasm(editor, 'fig:grover-3q'), round.data.qasm);
-    const counts = countsOf(latex);
-    const total = counts.reduce((s, [, n]) => s + n, 0);
-    const marked = `% begin histogram ${parts.label} from fig:grover-3q shots=${round.data.shots} seed=${round.data.seed}\n${latex}\n% end histogram ${parts.label}`;
-    return (
-      <section className="inspector" aria-label="Selected block">
-        {head}
-        <div className="insp-actions">
-          <button type="button" tabIndex={0} className="text-btn primary" onMouseDown={(e) => e.preventDefault()}>
-            {stale ? <RefreshCw size={14} aria-hidden /> : <Play size={14} aria-hidden />} Run again
-          </button>
-          <button type="button" tabIndex={0} className="text-btn" onMouseDown={(e) => e.preventDefault()}>
-            <Copy size={14} aria-hidden /> Copy as pgfplots
-          </button>
-          <button type="button" tabIndex={0} className="text-btn" onMouseDown={(e) => e.preventDefault()}>
-            <FileDown size={14} aria-hidden /> Save as .tex figure
-          </button>
-        </div>
-        {stale && (
-          <div className="look-stale in-pane" role="status">
-            <TriangleAlert size={15} aria-hidden /> Figure {labels.get('fig:grover-3q')} changed after this run, so these counts are out of date.
-          </div>
-        )}
-        <div className="field-row">
-          <Select label="Counts of" value={`Figure ${labels.get('fig:grover-3q')}, circuit`} />
-          <Field label="Shots" value={String(round.data.shots)} />
-          <Field label="Seed" value={String(round.data.seed)} />
-        </div>
-        <div className="field">
-          <span>Counts, simulated (outcomes read q₂q₁q₀)</span>
-          <table className="look-counts">
-            <tbody>
-              {counts.map(([o, n]) => (
-                <tr key={o}>
-                  <td>
-                    <code>{o}</code>
-                  </td>
-                  <td className="n">{n}</td>
-                  <td className="n muted">{((n / total) * 100).toFixed(1)}%</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <Field label="Caption, as LaTeX" value={parts.caption} mono />
-        <div className="field-row">
-          <Field label="Label" value={parts.label} />
-          <Select label="Placement" value={placementWords(parts.placement)} />
-        </div>
-        <div className="field">
-          <span>LaTeX it writes</span>
-          <CodeBox source={marked} label="LaTeX the block writes" />
-        </div>
-      </section>
-    );
-  }
   if (kind === 'References') {
     const { entries } = entriesOf(latex, round.bib);
     return (

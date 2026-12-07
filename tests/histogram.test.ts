@@ -284,9 +284,13 @@ describe('a histogram read back', () => {
     expect(n.labels.get('fig:four-counts')).toBe('9');
   });
 
-  it('shows in the editor as its LaTeX until step 2, and stays a histogram while that is untouched', () => {
+  it('shows in the editor as a histogram block, or as its LaTeX with the offer when edited by hand', () => {
     const doc = readDocument(fixture('histograms.tex'));
-    for (const h of doc.blocks.filter((b) => b.kind === 'histogram')) expect(blockJSON(h)).toMatchObject({ type: 'raw', attrs: { latex: h.source } });
+    const hs = doc.blocks.filter((b) => b.kind === 'histogram');
+    expect(hs.some((h) => h.handEdited)).toBe(true);
+    for (const h of hs)
+      if (h.handEdited) expect(blockJSON(h)).toMatchObject({ type: 'raw', attrs: { latex: h.source, histogram: { marker: h.marker } } });
+      else expect(blockJSON(h)).toMatchObject({ type: 'histogram', attrs: { marker: h.marker, values: h.values } });
   });
 });
 

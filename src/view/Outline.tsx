@@ -10,6 +10,7 @@ import { plainText } from '../latex/inline.ts';
 import { currentTopPos, numbersKey } from '../editor/plugins.ts';
 import { nodeData } from '../editor/convert.ts';
 import { lookKind } from '../looks/v03/flag.ts';
+import { FIGURES } from '../editor/schema.ts';
 
 interface Item {
   kind: string; // the block's type, for styling
@@ -37,13 +38,13 @@ function outlineItems(state: EditorState): Item[] {
     } else if (name === 'equation' && node.attrs.numbered) {
       const nums = (numbers.equation.get(id) ?? []).filter(Boolean);
       if (nums.length) items.push({ kind: name, label: `Equation (${nums.join(', ')})`, num: '', depth: 1, pos, active: false });
-    } else if (name === 'circuit') {
-      items.push({ kind: name, label: `Figure ${numbers.figure.get(id) ?? ''}, circuit`, num: '', depth: 1, pos, active: false });
+    } else if (name === 'circuit' || name === 'histogram') {
+      items.push({ kind: name, label: `Figure ${numbers.figure.get(id) ?? ''}, ${name}`, num: '', depth: 1, pos, active: false });
     } else if (name === 'raw' && lookKind(node.attrs.latex as string)) {
       // Round 1 of v0.3 (src/looks/v03/).
       const kind = lookKind(node.attrs.latex as string)!;
       const label = /\\label\{([^}]*)\}/.exec(node.attrs.latex as string)?.[1];
-      const text = kind === 'References' ? 'References' : `Figure ${(label && numbers.labels.get(label)) ?? ''}, ${{ Histogram: 'histogram', Figure: 'image', 'Bloch sphere': 'Bloch sphere' }[kind]}`;
+      const text = kind === 'References' ? 'References' : `Figure ${(label && numbers.labels.get(label)) ?? ''}, ${{ Figure: 'image', 'Bloch sphere': 'Bloch sphere' }[kind]}`;
       items.push({ kind, label: text, num: '', depth: kind === 'References' ? 0 : 1, pos, active: false });
     } else return;
     if (here !== null && pos <= here) activeAt = items.length - 1;
@@ -61,7 +62,7 @@ export function Outline({ editor }: { editor: Editor }) {
     const node = state.doc.nodeAt(pos);
     if (!node) return;
     // A figure is selected whole; its caption could be empty.
-    const sel = node.isAtom || node.type.name === 'circuit' ? NodeSelection.create(state.doc, pos) : TextSelection.near(state.doc.resolve(pos + 1));
+    const sel = node.isAtom || FIGURES.has(node.type.name) ? NodeSelection.create(state.doc, pos) : TextSelection.near(state.doc.resolve(pos + 1));
     view.dispatch(state.tr.setSelection(sel));
     (view.nodeDOM(pos) as HTMLElement | null)?.scrollIntoView({ block: 'center' });
     view.focus();

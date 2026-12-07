@@ -2,6 +2,7 @@
 
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
+import type { FocusEvent } from 'react';
 
 // Selects the whole block at `pos` and gives the keyboard back to the document.
 export function selectBlock(view: EditorView, pos: number | undefined) {
@@ -31,4 +32,11 @@ export function cursorBeside(view: EditorView, pos: number | undefined, side: 'b
   const at = side === 'before' ? pos : pos + node.nodeSize;
   view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
   view.focus();
+}
+
+// Keeps a control in a figure's toolbar or settings in view when the keyboard
+// reaches it. WebKit scrolls a menu into view on Tab but not a text box inside
+// the document, so Tab onto a figure's Label left it below the window.
+export function keepFocusInView(e: FocusEvent) {
+  (e.target as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }

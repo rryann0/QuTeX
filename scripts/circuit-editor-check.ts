@@ -182,7 +182,7 @@ try {
   const dock = page.getByRole('region', { name: 'Circuit editor' });
   const bar = dock.locator('.ce-bar');
   const note = () => dock.locator('.ce-note').innerText();
-  const settings = dock.locator('.ce-settings');
+  const settings = dock.locator('.ce-gate-set');
   const ops = dock.locator('.ce-grid .ce-op');
   const opened = async () => (await dock.count()) === 1;
   const pictureNote = async (re: RegExp, timeout = 30000) => {
@@ -363,13 +363,19 @@ try {
     await settle(page);
     check('undone, − takes the wire away again', (await dock.locator('.ce-wire').count()) === 2 && (await qasmOf(page, SAMPLE))!.includes('qreg q[2];'));
 
+    // The grid scrolls sideways when the circuit is wider than its part of
+    // the editor (narrower since v0.3 step 2's Outcomes column): its end
+    // brought into view, the drop goes just inside what shows.
+    await dock.locator('.ce-grid-scroll').evaluate((el) => void (el.scrollLeft = el.scrollWidth));
+    await settle(page);
     const xBox = dock.locator('.ce-op[data-op=x] .ce-box').first();
     const xFrom = await center(xBox);
     const gridBox = (await dock.locator('.ce-grid').boundingBox())!;
+    const shown = (await dock.locator('.ce-grid-scroll').boundingBox())!;
     const xCount = (await gateLines(page, SAMPLE)).filter((l) => l === 'x q[0];').length;
     await page.mouse.move(xFrom.x, xFrom.y);
     await page.mouse.down();
-    await page.mouse.move(gridBox.x + gridBox.width - 30, xFrom.y, { steps: 10 });
+    await page.mouse.move(Math.min(gridBox.x + gridBox.width, shown.x + shown.width) - 30, xFrom.y, { steps: 10 });
     await page.mouse.up();
     await settle(page);
     const row0 = (await tex(page)).split('\n').find((l) => l.trim().startsWith('\\lstick') && l.includes('\\meter{}')) ?? '';

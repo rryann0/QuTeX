@@ -18,16 +18,28 @@ import { fieldProblem } from '../latex/preamble.ts';
 import { readQasm } from '../circuit/qasm.ts';
 import { nodeData } from '../editor/convert.ts';
 import { changeCircuit, circuitAt, setCaption } from '../editor/circuits.ts';
-import { CircuitContext } from '../editor/views/circuitContext.ts';
+import { changeHistogram } from '../editor/histograms.ts';
+import type { RunOptions } from '../editor/histograms.ts';
+import { CircuitContext, useRunOptions } from '../editor/views/circuitContext.ts';
 import { CodeBox } from './CodeBox.tsx';
 
-// The node's attributes the fields show.
-export interface CircuitAttrs {
+// The node's attributes the fields show: any figure's, and a circuit's.
+export interface FigureAttrs {
   id: string;
-  qasm: string;
   label: string | null;
   placement: string | null;
   wide: boolean;
+}
+export interface CircuitAttrs extends FigureAttrs {
+  qasm: string;
+}
+
+// A figure's label, placement or width changed: a circuit's or a histogram's.
+type FigureChange = { label?: string | null; placement?: string | null; wide?: boolean };
+function changeFigure(editor: Editor, id: string, change: FigureChange, opts: RunOptions) {
+  const at = circuitAt(editor.state, id);
+  if (at?.node.type.name === 'histogram') void changeHistogram(editor.view, id, change, opts);
+  else changeCircuit(editor.view, id, change);
 }
 
 const data = (editor: Editor, id: string): CircuitData | null => {
@@ -101,12 +113,38 @@ export function EditCircuitButton({ id, className }: { id: string; className?: s
 
 // ---- Fields ---------------------------------------------------------------------
 
-// A text field that holds what can't be used yet, with the reason.
-function TextField(props: { label: string; value: string; problem: (v: string) => string | null; onValue: (v: string) => void; name: string }) {
+// A text field that holds what can't be used yet, with the reason. With
+// `onLeave` the value is given on Return or on leaving the box, not at each
+// key (a histogram's shots and seed, where each new value is a run), and
+// what was typed shows until the block has it, or the run is refused.
+export function TextField(props: {
+  label: string;
+  value: string;
+  problem: (v: string) => string | null;
+  onValue: (v: string) => void | Promise<boolean>;
+  name: string;
+  onLeave?: boolean;
+}) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ from: string } | null>(null);
   const hint = useId();
+  if (sent && props.value !== sent.from) {
+    setSent(null);
+    setDraft(null);
+  }
   const shown = draft ?? props.value;
   const problem = draft === null ? null : props.problem(draft);
+  const give = () => {
+    if (draft === null || props.problem(draft)) return;
+    if (draft.trim() === props.value) return setDraft(null);
+    setSent({ from: props.value });
+    void Promise.resolve(props.onValue(draft.trim())).then((ok) => {
+      if (ok === false) {
+        setSent(null);
+        setDraft(null);
+      }
+    });
+  };
   return (
     <label className="field">
       <span>{props.label}</span>
@@ -120,10 +158,18 @@ function TextField(props: { label: string; value: string; problem: (v: string) =
         onChange={(e) => {
           const v = e.target.value;
           setDraft(v);
-          if (!props.problem(v)) props.onValue(v);
+          setSent(null);
+          if (!props.onLeave && !props.problem(v)) props.onValue(v);
+        }}
+        onKeyDown={(e) => {
+          if (props.onLeave && e.key === 'Enter') {
+            e.preventDefault();
+            give();
+          }
         }}
         onBlur={() => {
-          if (draft !== null && !props.problem(draft)) setDraft(null);
+          if (props.onLeave) give();
+          else if (draft !== null && !props.problem(draft)) setDraft(null);
         }}
       />
       {problem && (
@@ -135,25 +181,27 @@ function TextField(props: { label: string; value: string; problem: (v: string) =
   );
 }
 
-export function LabelField({ editor, attrs }: { editor: Editor; attrs: CircuitAttrs }) {
+export function LabelField({ editor, attrs }: { editor: Editor; attrs: FigureAttrs }) {
+  const opts = useRunOptions();
   return (
     <TextField
       label="Label"
       name="label"
       value={attrs.label ?? ''}
       problem={labelProblem}
-      onValue={(v) => changeCircuit(editor.view, attrs.id, { label: v || null })}
+      onValue={(v) => changeFigure(editor, attrs.id, { label: v || null }, opts)}
     />
   );
 }
 
-export function PlacementField({ editor, attrs }: { editor: Editor; attrs: CircuitAttrs }) {
+export function PlacementField({ editor, attrs }: { editor: Editor; attrs: FigureAttrs }) {
+  const opts = useRunOptions();
   const p = attrs.placement;
   const known = p === null || PLACEMENTS.some((o) => o.value === p);
   return (
     <label className="field">
       <span>Placement</span>
-      <select name="placement" value={p ?? ''} onChange={(e) => changeCircuit(editor.view, attrs.id, { placement: e.target.value || null })}>
+      <select name="placement" value={p ?? ''} onChange={(e) => changeFigure(editor, attrs.id, { placement: e.target.value || null }, opts)}>
         {p === null && <option value="">LaTeX decides</option>}
         {!known && <option value={p}>[{p}], as in the file</option>}
         {PLACEMENTS.map((o) => (
@@ -169,10 +217,17 @@ export function PlacementField({ editor, attrs }: { editor: Editor; attrs: Circu
 // In a two-column document (or for a figure already across both columns).
 // A click on it leaves the page's text selection alone: in Page it sits in the
 // document, where WebKit would otherwise move the selection to the click.
-export function WideField({ editor, attrs }: { editor: Editor; attrs: CircuitAttrs }) {
+export function WideField({ editor, attrs }: { editor: Editor; attrs: FigureAttrs }) {
+  const opts = useRunOptions();
   return (
     <label className="tickbox" onMouseDown={(e) => e.preventDefault()}>
-      <input type="checkbox" tabIndex={0} name="wide" checked={attrs.wide} onChange={(e) => changeCircuit(editor.view, attrs.id, { wide: e.target.checked })} />
+      <input
+        type="checkbox"
+        tabIndex={0}
+        name="wide"
+        checked={attrs.wide}
+        onChange={(e) => changeFigure(editor, attrs.id, { wide: e.target.checked }, opts)}
+      />
       <span>
         Full width
         <span className="muted"> Across both columns, at the top of a page</span>
@@ -182,7 +237,7 @@ export function WideField({ editor, attrs }: { editor: Editor; attrs: CircuitAtt
 }
 
 // Label, Placement and Full width: Page's settings panel.
-export function FigureFields({ editor, attrs }: { editor: Editor; attrs: CircuitAttrs }) {
+export function FigureFields({ editor, attrs }: { editor: Editor; attrs: FigureAttrs }) {
   const ctx = useContext(CircuitContext);
   return (
     <>
@@ -276,21 +331,34 @@ export function QuantikzBox({ qasm }: { qasm: string }) {
 
 // ---- A figure edited by hand ------------------------------------------------------
 
-export function HandEditOffer({ onKeep, onRewrite }: { onKeep: () => void; onRewrite: () => void }) {
+const OFFER = {
+  circuit: {
+    matches: 'its circuit',
+    rewrite: 'Rewrite from the circuit',
+    from: 'its OpenQASM, caption and label',
+  },
+  histogram: {
+    matches: 'its counts',
+    rewrite: 'Rewrite from the counts',
+    from: 'its counts, settings, caption and label',
+  },
+};
+
+export function HandEditOffer({ kind, onKeep, onRewrite }: { kind: 'circuit' | 'histogram'; onKeep: () => void; onRewrite: () => void }) {
+  const w = OFFER[kind];
   return (
     <div className="hand-edit" role="group" aria-label="Figure edited by hand">
-      <p className="hand-edit-h">This figure’s LaTeX was changed by hand, so it no longer matches its circuit.</p>
+      <p className="hand-edit-h">This figure’s LaTeX was changed by hand, so it no longer matches {w.matches}.</p>
       <div className="hand-edit-actions">
         <button type="button" tabIndex={0} className="text-btn bordered" onMouseDown={(e) => e.preventDefault()} onClick={onKeep}>
           Keep my LaTeX
         </button>
         <button type="button" tabIndex={0} className="text-btn bordered" onMouseDown={(e) => e.preventDefault()} onClick={onRewrite}>
-          Rewrite from the circuit
+          {w.rewrite}
         </button>
       </div>
       <p className="muted">
-        Keep my LaTeX makes it raw LaTeX. Rewrite from the circuit writes the figure again from its OpenQASM, caption and label, and the
-        changes made by hand are lost.
+        Keep my LaTeX makes it raw LaTeX. {w.rewrite} writes the figure again from {w.from}, and the changes made by hand are lost.
       </p>
     </div>
   );

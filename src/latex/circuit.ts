@@ -181,9 +181,9 @@ export function labelProblem(label: string): string | null {
 }
 
 // The file name Save as .tex figure suggests: the label without "fig:".
-export function figureFileName(label: string | undefined): string {
+export function figureFileName(label: string | undefined, kind = 'circuit'): string {
   const stem = (label ?? '').replace(/^fig:/, '').replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '');
-  return `${stem || 'circuit'}.tex`;
+  return `${stem || kind}.tex`;
 }
 
 // The figure's placement, as the Placement menu names it (the approved

@@ -222,6 +222,34 @@ try {
   await cursorAfter(page, 'queries.');
   check('and the block’s name is back in the margin', (await tagTop()) === '0px', await tagTop());
 
+  // ---- A figure's toolbar stays inside the figure (v0.3 step 2 added Run) -------------------
+  {
+    await openSample(page);
+    await page.locator('.b-circuit canvas[data-rendered="yes"]').waitFor({ timeout: 30000 });
+    const fits = async () => {
+      await page.locator('.b-circuit .fig-picture').click();
+      await settle(page, 200);
+      return page.evaluate(() => {
+        const fig = document.querySelector('.b-circuit')!.getBoundingClientRect();
+        const bar = document.querySelector('.circuit-tools .block-toolbar')!.getBoundingClientRect();
+        const words = [...document.querySelectorAll('.circuit-tools .block-toolbar button')].every((b) => b.getBoundingClientRect().height <= 30);
+        return { inside: bar.right <= fig.right && bar.left >= fig.left, words, rows: Math.round(bar.height / 30) };
+      });
+    };
+    for (const w of [1470, 1000, 735]) {
+      await width(page, w);
+      const f = await fits();
+      check(`at ${w} the circuit’s toolbar is inside the figure, each button’s words on one line`, f.inside && f.words, JSON.stringify(f));
+    }
+    await width(page, 1470);
+    await page.getByRole('toolbar', { name: 'Circuit block' }).getByRole('button', { name: 'Edit circuit' }).click();
+    await settle(page, 400);
+    const rows = await page.evaluate(() => Math.round(document.querySelector('.circuit-tools .block-toolbar')!.getBoundingClientRect().height / 30));
+    check('at 1470, with the circuit editor open (Editing below), the toolbar keeps one row', rows === 1, String(rows));
+    await page.getByRole('region', { name: 'Circuit editor' }).getByRole('button', { name: 'Done' }).click();
+    await settle(page);
+  }
+
   // ---- Three panes ------------------------------------------------------------------------
   const sidebar = () => page.locator('.sidebar').count().then((n) => n === 1);
   const panes = () => page.getByRole('radio', { name: 'Panes', exact: true }).click().then(() => settle(page));

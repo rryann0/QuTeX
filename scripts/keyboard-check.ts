@@ -169,9 +169,16 @@ try {
     await page.locator('.ce-grid').focus();
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Enter');
-    const toSetting = await page.evaluate(() => document.activeElement?.closest('.ce-settings') !== null && document.activeElement?.tagName === 'SELECT');
+    const toSetting = await page.evaluate(() => document.activeElement?.closest('.ce-gate-set') !== null && document.activeElement?.tagName === 'SELECT');
     await blur();
     await pass('the circuit editor, a gate selected');
+    // v0.3 step 2: under 1100 wide, the gate and the outcomes are two tabs.
+    await page.setViewportSize({ width: 1000, height: 956 });
+    await page.waitForSelector('.ce-tabs');
+    await blur();
+    await pass('the circuit editor at 1000 wide, its Gate and Outcomes tabs');
+    await page.setViewportSize({ width: 1470, height: 956 });
+    await page.waitForTimeout(200);
     await page.locator('.ce-grid').focus();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
@@ -213,6 +220,32 @@ try {
   await page.waitForSelector('.circuit-settings input[name=wide]');
   await blur();
   await pass('two columns: a figure’s settings, and a figure changed by hand');
+
+  // v0.3 step 2: a histogram selected with its Settings open, in a file
+  // where one is out of date (its note has Run again) and two were edited by
+  // hand; then a histogram in Three panes' Selected block.
+  const histograms = readFileSync(new URL('../tests/fixtures/histograms.tex', import.meta.url), 'utf8').replace('(00,0) (01,0) (10,0) (11,1000)}', '(00,0) (01,12) (10,0) (11,988)}');
+  await page.evaluate((t) => (window as unknown as Required<DevHooks>).showTex('histograms.tex', t), histograms);
+  await page.waitForSelector('.stale-note', { timeout: 15000 });
+  await page.locator('.b-histogram canvas[data-rendered="yes"]').nth(1).waitFor({ timeout: 30000 });
+  await page.locator('.b-histogram .fig-picture').nth(1).click();
+  await page.getByRole('toolbar', { name: 'Histogram block' }).getByRole('button', { name: 'Settings' }).click();
+  await page.waitForSelector('.circuit-settings select[name=bars]');
+  await blur();
+  await pass('a histogram selected, its settings open; one out of date; two changed by hand');
+  // Without the raw blocks at the file's end: Tab into one selects it, and
+  // the Selected block pane shows that block instead.
+  const head = histograms.slice(0, histograms.indexOf('% begin histogram fig:grover-3q-tall')) + '\\end{document}\n';
+  await page.evaluate((t) => (window as unknown as Required<DevHooks>).showTex('histograms.tex', t), head);
+  await page.locator('.b-histogram canvas[data-rendered="yes"]').nth(1).waitFor({ timeout: 30000 });
+  await page.getByRole('radio', { name: 'Panes' }).click();
+  await page.getByRole('tab', { name: 'Selected block' }).click();
+  await page.locator('.b-histogram .fig-picture').nth(1).click();
+  await page.waitForSelector('.inspector .counts-table');
+  await blur();
+  await pass('three panes, a histogram in the Selected block');
+  await page.getByRole('tab', { name: 'PDF' }).click();
+  await page.getByRole('radio', { name: 'Page' }).click();
 
   // A file with errors: the toolbar's count is a button; its list takes the
   // keyboard, and Esc gives the focus back.

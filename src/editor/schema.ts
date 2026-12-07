@@ -10,7 +10,10 @@ import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
 import { NEW_CIRCUIT_QASM } from '../latex/circuit.ts';
 import { lookKind } from '../looks/v03/flag.ts';
 
-export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'abstract', 'equation', 'list', 'raw', 'circuit'] as const;
+export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram'] as const;
+
+// The blocks that are figures with a caption typed under their picture.
+export const FIGURES = new Set(['circuit', 'histogram']);
 
 // What the left margin says next to the selected block.
 export function kindLabel(type: string, attrs: Record<string, unknown>): string {
@@ -19,7 +22,9 @@ export function kindLabel(type: string, attrs: Record<string, unknown>): string 
       return `Heading ${attrs.level as number}`;
     case 'raw':
       // Round 1 of v0.3 (src/looks/v03/): a raw block standing for a new kind.
-      return attrs.circuit ? 'Circuit, edited by hand' : (lookKind(attrs.latex as string) ?? 'Raw LaTeX');
+      if (attrs.circuit) return 'Circuit, edited by hand';
+      if (attrs.histogram) return 'Histogram, edited by hand';
+      return lookKind(attrs.latex as string) ?? 'Raw LaTeX';
     default:
       return type[0].toUpperCase() + type.slice(1);
   }
@@ -184,7 +189,8 @@ const ListItem = Node.create({
 
 // Raw LaTeX. `circuit`: a circuit figure edited by hand (docs/SPEC.md,
 // "Circuit"), shown as its LaTeX until he picks Keep my LaTeX or Rewrite from
-// the circuit; it holds the circuit's data for the rewrite.
+// the circuit; it holds the circuit's data for the rewrite. `histogram`: the
+// same for a histogram figure edited by hand.
 const Raw = Node.create({
   name: 'raw',
   group: 'block',
@@ -194,6 +200,7 @@ const Raw = Node.create({
   addAttributes: () => ({
     latex: { default: '', parseHTML: (el) => el.getAttribute('data-latex') ?? '', renderHTML: (a) => ({ 'data-latex': a.latex }) },
     circuit: { default: null, parseHTML: () => null, renderHTML: () => ({}) },
+    histogram: { default: null, parseHTML: () => null, renderHTML: () => ({}) },
   }),
   parseHTML: () => [{ tag: 'div[data-type="raw"]' }],
   renderHTML: ({ HTMLAttributes }) => [
@@ -231,6 +238,49 @@ const Circuit = Node.create({
   renderHTML: ({ HTMLAttributes }) => [
     'figure',
     mergeAttributes({ class: 'block b-circuit', 'data-type': 'circuit', 'data-kind': 'Circuit' }, HTMLAttributes),
+    ['figcaption', 0],
+  ],
+});
+
+// A histogram figure (docs/SPEC.md, "Histogram"): a circuit's outcomes, its
+// run's settings and the numbers on its bars as attributes, its caption as the
+// text it holds. `from` is the marker of the circuit it was run from.
+const json = (name: string, fallback: unknown) => ({
+  default: fallback,
+  parseHTML: (el: HTMLElement) => {
+    try {
+      return JSON.parse(el.getAttribute(`data-${name}`) ?? '');
+    } catch {
+      return fallback;
+    }
+  },
+  renderHTML: (a: Record<string, unknown>) => ({ [`data-${name}`]: JSON.stringify(a[name]) }),
+});
+const Histogram = Node.create({
+  name: 'histogram',
+  group: 'block',
+  content: 'inline*',
+  isolating: true,
+  defining: true,
+  selectable: true,
+  addAttributes: () => ({
+    marker: json('marker', 'histogram'),
+    from: json('from', ''),
+    bars: json('bars', 'counts'),
+    shots: json('shots', null),
+    seed: json('seed', null),
+    bits: json('bits', []),
+    values: json('values', []),
+    reversed: json('reversed', false),
+    decimals: json('decimals', null),
+    label: json('label', null),
+    placement: json('placement', 'ht'),
+    wide: json('wide', false),
+  }),
+  parseHTML: () => [{ tag: 'figure[data-type="histogram"]', contentElement: 'figcaption' }],
+  renderHTML: ({ HTMLAttributes }) => [
+    'figure',
+    mergeAttributes({ class: 'block b-histogram', 'data-type': 'histogram', 'data-kind': 'Histogram' }, HTMLAttributes),
     ['figcaption', 0],
   ],
 });
@@ -307,6 +357,7 @@ export const schemaExtensions = [
   ListItem,
   Raw,
   Circuit,
+  Histogram,
   MathInline,
   Ref,
   RunIn, // first, so a run-in title made of several styles is one bold span

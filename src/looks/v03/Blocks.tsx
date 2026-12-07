@@ -3,29 +3,24 @@
 // picture, "Figure n:" and the caption under it, and in Page a toolbar on the
 // selected block with a settings panel under it.
 //
-// Histogram: TeX's pgfplots drawing, compiled on its own as a circuit's
-// picture is. Figure: the image in figures/, drawn by pdf.js. Bloch sphere:
+// The histogram's look became the real block in step 2 (src/editor/views/
+// HistogramView.tsx). Figure: the image in figures/, drawn by pdf.js. Bloch sphere:
 // the PDF Qiskit drew. References: BibTeX's printed entries, or the file's own
 // thebibliography.
 
 import { useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { NodeViewWrapper, useEditorState } from '@tiptap/react';
+import { NodeViewWrapper } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import type { Editor } from '@tiptap/core';
 import {
   ChevronDown,
   ClipboardPaste,
-  Copy,
-  FileDown,
   FileUp,
   Pencil,
-  Play,
   Plus,
-  RefreshCw,
   Replace,
   SlidersHorizontal,
-  TriangleAlert,
 } from 'lucide-react';
 import { CircuitContext } from '../../editor/views/circuitContext.ts';
 import { selectBlock } from '../../editor/views/blockView.ts';
@@ -43,16 +38,6 @@ const SCALE = 1.5; // CSS pixels per TeX point, as the circuit's picture
 const LINEWIDTH = 360; // \linewidth of an 11pt article, in points
 
 const labelsOf = (editor: Editor) => numbersKey.getState(editor.state)?.numbers.labels ?? new Map<string, string>();
-
-// The circuit a histogram was run from, as the document has it now.
-export function circuitQasm(editor: Editor, label: string): string | null {
-  let qasm: string | null = null;
-  editor.state.doc.forEach((n) => {
-    if (n.type.name === 'circuit' && n.attrs.label === label) qasm = n.attrs.qasm as string;
-  });
-  return qasm;
-}
-export const sameCircuit = (a: string | null, b: string) => a !== null && a.trim() === b.trim();
 
 function ToolButton({ icon, children, onClick, on, title }: { icon: ReactNode; children?: ReactNode; onClick?: () => void; on?: boolean; title?: string }) {
   return (
@@ -81,7 +66,6 @@ export function LookBlock(props: ReactNodeViewProps) {
     selectBlock(props.editor.view, props.getPos());
   };
   const body: Record<LookKind, ReactNode> = {
-    Histogram: <Histogram editor={props.editor} latex={latex} tools={tools} />,
     Figure: <ImageFigure editor={props.editor} latex={latex} tools={tools} />,
     'Bloch sphere': <BlochFigure editor={props.editor} latex={latex} tools={tools} />,
     References: <References latex={latex} tools={tools} current={current} />,
@@ -103,110 +87,6 @@ function Caption({ editor, latex, label }: { editor: Editor; latex: string; labe
       </span>
     </div>
   );
-}
-
-// ---- Histogram ----------------------------------------------------------------------
-
-// pgfplots on a page of its own, at the width it has in the paper.
-const standalone = (tikz: string) =>
-  `\\documentclass[border=2pt]{standalone}\n\\usepackage{pgfplots}\n\\pgfplotsset{compat=1.18}\n\\begin{document}\n\\setlength{\\linewidth}{${LINEWIDTH}pt}%\n${tikz}\n\\end{document}\n`;
-
-export function useTexPicture(text: string | null): Uint8Array | null {
-  const ctx = useContext(CircuitContext);
-  const [got, setGot] = useState<{ text: string; pdf: Uint8Array } | null>(null);
-  useEffect(() => {
-    if (!ctx || !text) return;
-    let live = true;
-    void ctx.pictures.get(text).then((p) => live && 'pdf' in p && setGot({ text, pdf: p.pdf }));
-    return () => {
-      live = false;
-    };
-  }, [ctx, text]);
-  return got && got.text === text ? got.pdf : null;
-}
-
-export function countsOf(latex: string): [string, number][] {
-  const m = /\\addplot coordinates \{([^}]*)\}/.exec(latex);
-  return m ? [...m[1].matchAll(/\(([^,()]+),(\d+)\)/g)].map((c) => [c[1], Number(c[2])]) : [];
-}
-
-function Histogram({ editor, latex, tools }: { editor: Editor; latex: string; tools: boolean }) {
-  const round = useRound();
-  const parts = figureParts(latex);
-  const pdf = useTexPicture(parts.tikz ? standalone(parts.tikz) : null);
-  const [settings, setSettings] = useState(hasScene('settings'));
-  const from = 'fig:grover-3q';
-  // A node view draws again only when its own node changes: read the
-  // circuit's QASM through the editor so a change there shows here.
-  const qasm = useEditorState({ editor, selector: ({ editor: e }) => circuitQasm(e, from) });
-  const stale = round && !sameCircuit(qasm, round.data.qasm);
-  const labels = labelsOf(editor);
-  const ctx = useContext(CircuitContext);
-  return (
-    <>
-      {tools && (
-        <div className="circuit-tools" contentEditable={false}>
-          <div className="block-toolbar" role="toolbar" aria-label="Histogram block">
-            {V03 === 'a' ? (
-              <>
-                <ToolButton icon={<Play size={14} aria-hidden />} title={`${round?.data.shots ?? 1000} shots, seed ${round?.data.seed ?? 1}`}>
-                  Run again
-                </ToolButton>
-              </>
-            ) : (
-              <ToolButton icon={<Pencil size={14} aria-hidden />} onClick={() => ctx?.edit(circuitId(editor, from) ?? '')}>
-                Open Figure {labels.get(from)} in the circuit editor
-              </ToolButton>
-            )}
-            <span className="sep" />
-            <ToolButton icon={<Copy size={14} aria-hidden />}>Copy as pgfplots</ToolButton>
-            <ToolButton icon={<FileDown size={14} aria-hidden />}>Save as .tex figure</ToolButton>
-            <span className="sep" />
-            <SettingsButton open={settings} onClick={() => setSettings(!settings)} />
-          </div>
-          {settings && (
-            <div className="circuit-settings look-settings" role="group" aria-label="Figure settings">
-              <div className="field-row">
-                <Field label="Label" value={parts.label} />
-                <Select label="Placement" value={placementWords(parts.placement)} />
-              </div>
-              <div className="field-row">
-                <Field label="Shots" value={String(round?.data.shots ?? 1000)} />
-                <Field label="Seed" value={String(round?.data.seed ?? 1)} />
-              </div>
-              <div className="field-row">
-                <Select label="Bars show" value="Counts" />
-                <Select label="Outcomes written" value="q₂q₁q₀, as Qiskit prints them" />
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      {stale && (
-        <div className="look-stale" contentEditable={false} role="status">
-          <TriangleAlert size={15} aria-hidden />
-          <span>
-            Figure {labels.get(from)} changed after this run, so these counts are out of date.
-          </span>
-          <button type="button" tabIndex={0} className="text-btn bordered" onMouseDown={(e) => e.preventDefault()}>
-            <RefreshCw size={13} aria-hidden /> Run again
-          </button>
-        </div>
-      )}
-      <div className={stale ? 'fig-picture look-picture faded' : 'fig-picture look-picture'}>
-        {pdf ? <PdfPicture pdf={pdf} scale={SCALE} label="Histogram of the simulated counts, drawn by TeX with pgfplots" /> : <div className="fig-note">Drawing the histogram…</div>}
-      </div>
-      <Caption editor={editor} latex={parts.caption} label={parts.label} />
-    </>
-  );
-}
-
-export function circuitId(editor: Editor, label: string): string | null {
-  let id: string | null = null;
-  editor.state.doc.forEach((n) => {
-    if (n.type.name === 'circuit' && n.attrs.label === label) id = n.attrs.id as string;
-  });
-  return id;
 }
 
 // ---- Image figure ---------------------------------------------------------------------

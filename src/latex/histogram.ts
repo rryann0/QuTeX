@@ -367,6 +367,11 @@ export function defaultCaption(bars: HistogramData['bars'], circuitLabel: string
 export const pgfplotsCopy = (b: HistogramData): string =>
   `% Needs \\usepackage{pgfplots} and \\pgfplotsset{compat=1.18} in the preamble.\n${pgfplotsLines(b).join('\n')}\n`;
 
+// Save as .tex figure: the whole marked figure, after a line naming what it
+// needs, for \input{} in a paper written elsewhere.
+export const histogramFile = (b: HistogramData): string =>
+  `% Needs \\usepackage{pgfplots} and \\pgfplotsset{compat=1.18} in the preamble.\n${histogramLatex(b, '\n')}\n`;
+
 // The histogram on a page of its own, for its picture in the block, at the
 // width it has in an 11pt article's text (345pt).
 export function standaloneHistogram(b: HistogramData): string {

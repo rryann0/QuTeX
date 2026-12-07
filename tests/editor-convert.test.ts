@@ -77,12 +77,41 @@ describe('edits', () => {
     expect(writeDocument(back)).toBe('\\begin{document}\n\nText.\n\\begin{equation}\n  x^2\n\\end{equation}\n\n\\end{document}\n');
   });
 
-  it('makes a histogram raw LaTeX once its LaTeX is edited (until v0.3 step 2)', () => {
+  it('opens histograms as histogram blocks, and writes one fresh once a setting changes', () => {
     const text = load('histograms.tex');
     const { doc, pm } = toEditor(text);
-    const i = doc.blocks.findIndex((b) => b.kind === 'histogram');
+    const i = doc.blocks.findIndex((b) => b.kind === 'histogram' && !b.handEdited);
     const node = pm.child(i);
-    const latex = (node.attrs.latex as string).replace('height=5cm', 'height=6cm');
+    expect(node.type.name).toBe('histogram');
+    let pos = 0;
+    for (let k = 0; k < i; k++) pos += pm.child(k).nodeSize;
+    const edited = new Transform(pm).setNodeMarkup(pos, undefined, { ...node.attrs, placement: 't' }).doc;
+    const back = fromEditor(edited, doc);
+    const fresh = { ...back.blocks[i], source: undefined } as (typeof back.blocks)[number];
+    expect(back.blocks[i]).toMatchObject({ kind: 'histogram', placement: 't' });
+    expect(writeDocument(back)).toBe(text.replace(doc.blocks[i].source!, blockLatex(fresh)));
+  });
+
+  it('keeps a changed decimals setting (it was left out of the comparison)', () => {
+    const text = load('histograms.tex');
+    const { doc, pm } = toEditor(text);
+    const i = doc.blocks.findIndex((b) => b.kind === 'histogram' && b.bars === 'chances' && !b.handEdited);
+    const node = pm.child(i);
+    let pos = 0;
+    for (let k = 0; k < i; k++) pos += pm.child(k).nodeSize;
+    const edited = new Transform(pm).setNodeMarkup(pos, undefined, { ...node.attrs, decimals: 4 }).doc;
+    const back = fromEditor(edited, doc);
+    expect(writeDocument(back)).toContain('precision=4');
+  });
+
+  it('makes a hand-edited histogram raw LaTeX once its LaTeX is edited', () => {
+    const text = load('histograms.tex');
+    const { doc, pm } = toEditor(text);
+    const i = doc.blocks.findIndex((b) => b.kind === 'histogram' && b.handEdited);
+    const node = pm.child(i);
+    expect(node.type.name).toBe('raw');
+    expect(node.attrs.histogram).not.toBeNull();
+    const latex = (node.attrs.latex as string).replace('\\centering', '\\centering %');
     let pos = 0;
     for (let k = 0; k < i; k++) pos += pm.child(k).nodeSize;
     const edited = new Transform(pm).setNodeMarkup(pos, undefined, { ...node.attrs, latex }).doc;

@@ -3,8 +3,9 @@
 // has two columns (for Full width), the buttons' actions, and the circuit
 // editor docked at the window's foot.
 
-import { createContext } from 'react';
+import { createContext, useContext } from 'react';
 import type { Pictures } from '../../circuit/picture.ts';
+import type { RunOptions } from '../histograms.ts';
 
 export interface CircuitActions {
   copy(text: string): Promise<void>; // onto the pasteboard
@@ -24,3 +25,10 @@ export interface CircuitSetting {
 }
 
 export const CircuitContext = createContext<CircuitSetting | null>(null);
+
+// What a run needs from the window: whether the document has two columns
+// (Full width for a wide histogram) and where to say why it can't run.
+export function useRunOptions(): RunOptions {
+  const ctx = useContext(CircuitContext);
+  return { twoColumn: ctx?.twoColumn ?? false, note: (text, problem) => ctx?.actions.note(text, problem) };
+}

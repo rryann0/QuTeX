@@ -13,6 +13,7 @@
 //   node scripts/shoot.ts v0.2-step-4 notation         v0.2 step 4's: kets typed, the |ψ⟩ menu, its Settings switch
 //   node scripts/shoot.ts narrow narrow                narrow windows: the second row, the page fitted, Three panes
 //   node scripts/shoot.ts v0.3-round-1 v03             v0.3 round 1: the looks for histograms, figures, Bloch spheres, citations
+//   node scripts/shoot.ts v0.3-step-2 histogram        v0.3 step 2: Run, the histogram block, out of date, the Outcomes column
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -31,7 +32,7 @@ import type { DevHooks } from '../src/App.tsx';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation', 'narrow' or 'v03': one set of pictures alone
+const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation', 'narrow', 'v03' or 'histogram': one set of pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -1454,9 +1455,155 @@ const v03: CompileShot[] = [
   },
 ];
 
+// v0.3 step 2: Run and the histogram block (look A of screens/v0.3-round-1/),
+// the circuit editor's Outcomes column (look B). Pictures drawn by TeX.
+const histogramsDrawn = (page: Page, n = 1) =>
+  page.waitForFunction((count) => document.querySelectorAll('.b-histogram canvas[data-rendered="yes"]').length >= count, n, { timeout: 60000 });
+async function runFigure(page: Page, nth = 0) {
+  await figuresDrawn(page, nth + 1);
+  await selectFigure(page, nth);
+  await page.getByRole('toolbar', { name: 'Circuit block' }).getByRole('button', { name: 'Run', exact: true }).click();
+  await histogramsDrawn(page);
+  await page.waitForTimeout(800);
+}
+async function selectHistogram(page: Page, nth = 0) {
+  await histogramsDrawn(page, nth + 1);
+  await bringUp(page, '.b-histogram', nth);
+  await page.locator('.b-histogram .fig-picture').nth(nth).click();
+  await page.waitForTimeout(200);
+}
+const closeNotices = async (page: Page) => {
+  for (const b of await page.locator('.notice button[aria-label="Close notice"]').all()) await b.click().catch(() => {});
+};
+const histogram: CompileShot[] = [
+  {
+    png: 'run.png',
+    about:
+      'Run on the selected circuit’s toolbar (beside Edit circuit): the counts go right under the circuit as a histogram, drawn by TeX with pgfplots, labelled fig:grover-2q-counts, with its caption; the cursor waits at the caption’s end. pgfplots went into the preamble, and a notice says so.',
+    run: async (page) => {
+      await openSample(page);
+      await runFigure(page);
+    },
+  },
+  {
+    png: 'settings.png',
+    about:
+      'The histogram selected, its toolbar (Run again, Copy as pgfplots, Save as .tex figure, Settings) and Settings open, with Bars show set to Chances: Decimals on the bars shows, and the caption, still the app’s, now says probabilities. Shots and Seed take effect on Return or on leaving the box, since each is a run.',
+    run: async (page) => {
+      await openSample(page);
+      await runFigure(page);
+      await closeNotices(page);
+      await selectHistogram(page);
+      await page.getByRole('toolbar', { name: 'Histogram block' }).getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('group', { name: 'Figure settings' }).locator('select[name=bars]').selectOption('chances');
+      await page.waitForTimeout(1500);
+      await bringUp(page, '.b-histogram');
+    },
+  },
+  {
+    png: 'stale.png',
+    about:
+      'The first H taken out in the circuit editor: the Outcomes column at the right works out the new chances (half 01, half 11), and the histogram above fades with a note: Figure 1 changed after this run, so these counts are out of date, with Run again. The file keeps the old counts until then.',
+    run: async (page) => {
+      await openSample(page);
+      await runFigure(page);
+      await closeNotices(page);
+      await editFigure(page);
+      await ceDock(page).locator('.ce-grid .ce-op').first().locator('.ce-box').click();
+      await page.keyboard.press('Delete');
+      await page.waitForSelector('.stale-note', { timeout: 10000 });
+      await page.waitForTimeout(400);
+      await bringUp(page, '.stale-note');
+      await page.evaluate(() => {
+        const el = document.querySelector('.editor-scroll')!;
+        el.scrollTop += 120;
+      });
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'no-measure.png',
+    about:
+      'The circuit editor on a circuit whose two measurements were taken out (⌫ on each M): the Outcomes column says to add a measurement (M), and its Run into a histogram is greyed.',
+    run: async (page) => {
+      await openSample(page);
+      await editFigure(page);
+      for (let i = 0; i < 2; i++) {
+        await ceDock(page).locator('.ce-grid .ce-op[data-op="measure"]').first().locator('.ce-box').click();
+        await page.keyboard.press('Backspace');
+        await page.waitForTimeout(200);
+      }
+      await page.waitForTimeout(400);
+    },
+  },
+  {
+    png: 'narrow-tabs.png',
+    width: 1000,
+    about:
+      'At 1000 wide (under 1100), the selected gate and the outcomes share one column with two tabs, Gate and Outcomes; here Outcomes, after a run, so its button runs into Figure 2. Selecting a gate shows Gate.',
+    run: async (page) => {
+      await openSample(page);
+      await runFigure(page);
+      await closeNotices(page);
+      await editFigure(page);
+      await ceDock(page).getByRole('tab', { name: 'Outcomes' }).click();
+      await page.waitForTimeout(400);
+    },
+  },
+  {
+    png: 'panes.png',
+    about:
+      'Three panes on the histograms test file, Figure 4 selected: Selected block shows Run again, Copy as pgfplots and Save as .tex figure; Counts of, Shots and Seed; the counts as a table with each one’s share; then Caption, Label, Placement, Bars show, Outcomes written, Full width (a two-column document) and the LaTeX it writes.',
+    run: async (page) => {
+      await showFile(page, 'histograms.tex');
+      await toPanes(page);
+      await page.waitForTimeout(300);
+      await selectHistogram(page, 1);
+      await page.getByRole('tab', { name: 'Selected block' }).click();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'opened-changed.png',
+    about:
+      'The histograms test file with one count changed by hand in the app’s own form (01 given 12 of the 1000): on opening, the app runs it again with its shots and seed off the typing thread, and says These counts aren’t what Figure 1 gives with 1000 shots and seed 1, with Run again.',
+    run: async (page) => {
+      await showFile(page, 'histograms.tex', fixture('histograms.tex').replace('(00,0) (01,0) (10,0) (11,1000)}', '(00,0) (01,12) (10,0) (11,988)}'));
+      await page.waitForSelector('.stale-note', { timeout: 10000 });
+      await histogramsDrawn(page);
+      await bringUp(page, '.stale-note');
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'hand-edited.png',
+    about:
+      'A histogram whose LaTeX was changed by hand (its height made 7cm) opens as raw LaTeX marked Histogram, edited by hand, with Keep my LaTeX and Rewrite from the counts. Run on its circuit would say to pick one first.',
+    run: async (page) => {
+      await showFile(page, 'histograms.tex');
+      await bringUp(page, '.hand-edit');
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'wide.png',
+    about:
+      'Run in a two-column document on a circuit that measures 5 bits (the circuits test file’s every-gate figure): 32 bars, so the app ticks Full width (figure*), as he picked. Its Settings show the Full width box.',
+    run: async (page) => {
+      await showFile(page, 'circuits.tex');
+      await runFigure(page, 3);
+      await closeNotices(page);
+      await selectHistogram(page);
+      await page.getByRole('toolbar', { name: 'Histogram block' }).getByRole('button', { name: 'Settings' }).click();
+      await page.waitForTimeout(300);
+      await bringUp(page, '.b-histogram');
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'v03' ? v03 : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'v03' ? v03 : only === 'histogram' ? histogram : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();

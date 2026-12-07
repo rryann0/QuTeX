@@ -11,9 +11,11 @@ import { newId } from '../latex/model.ts';
 import type { Inline } from '../latex/model.ts';
 import { NEW_CIRCUIT_QASM } from '../latex/circuit.ts';
 import { labelFor, leftOutNote, readPasted } from '../circuit/paste.ts';
-import { circuitNodeJSON, inlineJSON } from './convert.ts';
-import type { CircuitFields } from './convert.ts';
+import { circuitNodeJSON, histogramNodeJSON, inlineJSON } from './convert.ts';
+import type { CircuitFields, HistogramFields } from './convert.ts';
 import { numbersKey } from './plugins.ts';
+import { FIGURES } from './schema.ts';
+import { followCircuit } from './histograms.ts';
 
 // The labels the document uses, so a new circuit's is its own.
 export function takenLabels(state: EditorState): Set<string> {
@@ -111,7 +113,7 @@ export function pasteQasm(view: EditorView, text: string, note: ((text: string, 
 export function leaveCaption(view: EditorView): boolean {
   const { state } = view;
   const { $from } = state.selection;
-  if ($from.depth !== 1 || $from.parent.type.name !== 'circuit') return false;
+  if ($from.depth !== 1 || !FIGURES.has($from.parent.type.name)) return false;
   const after = $from.after(1);
   const next = state.doc.resolve(after).nodeAfter;
   const tr = state.tr;
@@ -127,7 +129,7 @@ export function leaveCaption(view: EditorView): boolean {
 // Esc in a caption selects the whole figure, as it does in an equation.
 export function selectFigure(view: EditorView): boolean {
   const { $from } = view.state.selection;
-  if ($from.depth !== 1 || $from.parent.type.name !== 'circuit') return false;
+  if ($from.depth !== 1 || !FIGURES.has($from.parent.type.name)) return false;
   view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, $from.before(1))));
   return true;
 }
@@ -135,7 +137,7 @@ export function selectFigure(view: EditorView): boolean {
 // Enter on a selected figure puts the cursor at the end of its caption.
 export function enterCaption(view: EditorView, pos: number): boolean {
   const node = view.state.doc.nodeAt(pos);
-  if (node?.type.name !== 'circuit') return false;
+  if (!node || !FIGURES.has(node.type.name)) return false;
   view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos + node.nodeSize - 1)).scrollIntoView());
   view.focus();
   return true;
@@ -160,9 +162,10 @@ export interface CircuitChange {
 }
 
 // Changes a circuit's settings. Its marker lines name the figure by its label,
-// so the marker follows the label while they were the same. `ownStep`: the
-// change is an undo step of its own, as each change in the circuit editor is,
-// however quickly the next follows.
+// so the marker follows the label while they were the same, and the
+// histograms run from it follow both (histograms.ts). `ownStep`: the change is
+// an undo step of its own, as each change in the circuit editor is, however
+// quickly the next follows.
 export function changeCircuit(view: EditorView, id: string, change: CircuitChange, ownStep = false) {
   const at = circuitAt(view.state, id);
   if (!at || at.node.type.name !== 'circuit') return;
@@ -171,13 +174,14 @@ export function changeCircuit(view: EditorView, id: string, change: CircuitChang
   if ('label' in change && change.label && a.marker === a.label) attrs.marker = change.label;
   if (JSON.stringify(attrs) === JSON.stringify(a)) return;
   const tr = view.state.tr.setNodeMarkup(at.pos, undefined, attrs);
+  followCircuit(tr, { marker: a.marker, label: a.label }, { marker: attrs.marker as string, label: attrs.label as string | null });
   view.dispatch(ownStep ? closeHistory(tr) : tr);
 }
 
 // Puts a caption typed as LaTeX in the Selected block's field into the figure.
 export function setCaption(view: EditorView, id: string, caption: Inline[]) {
   const at = circuitAt(view.state, id);
-  if (!at || at.node.type.name !== 'circuit') return;
+  if (!at || !FIGURES.has(at.node.type.name)) return;
   const content = Fragment.from(inlineJSON(caption).map((j) => view.state.schema.nodeFromJSON(j)));
   if (content.eq(at.node.content)) return;
   view.dispatch(view.state.tr.replaceWith(at.pos + 1, at.pos + at.node.nodeSize - 1, content));
@@ -186,15 +190,15 @@ export function setCaption(view: EditorView, id: string, caption: Inline[]) {
 // ---- A figure edited by hand ----------------------------------------------------
 
 // Keep my LaTeX: the block becomes raw LaTeX. Its marker lines go, so the file
-// opens as raw LaTeX next time too; its OpenQASM comment lines stay.
+// opens as raw LaTeX next time too; a circuit's OpenQASM comment lines stay.
 export function keepMyLatex(view: EditorView, id: string) {
   const at = circuitAt(view.state, id);
-  if (!at || !at.node.attrs.circuit) return;
+  if (!at || !(at.node.attrs.circuit || at.node.attrs.histogram)) return;
   const latex = String(at.node.attrs.latex);
   const first = latex.indexOf('\n');
   const last = latex.lastIndexOf('\n');
   const kept = first < 0 || last <= first ? latex : latex.slice(first + 1, latex[last - 1] === '\r' ? last - 1 : last);
-  const tr: Transaction = view.state.tr.setNodeMarkup(at.pos, undefined, { ...at.node.attrs, circuit: null, latex: kept });
+  const tr: Transaction = view.state.tr.setNodeMarkup(at.pos, undefined, { ...at.node.attrs, circuit: null, histogram: null, latex: kept });
   view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, at.pos)));
 }
 
@@ -205,6 +209,17 @@ export function rewriteFromCircuit(view: EditorView, id: string) {
   const fields = at?.node.attrs.circuit as CircuitFields | null | undefined;
   if (!at || !fields) return;
   const node = view.state.schema.nodeFromJSON(circuitNodeJSON(fields, { id, before: at.node.attrs.before }));
+  const tr = view.state.tr.replaceWith(at.pos, at.pos + at.node.nodeSize, node);
+  view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, at.pos)));
+}
+
+// Rewrite from the counts: a histogram edited by hand is written again from
+// its counts, settings, caption and label.
+export function rewriteFromHistogram(view: EditorView, id: string) {
+  const at = circuitAt(view.state, id);
+  const fields = at?.node.attrs.histogram as HistogramFields | null | undefined;
+  if (!at || !fields) return;
+  const node = view.state.schema.nodeFromJSON(histogramNodeJSON(fields, { id, before: at.node.attrs.before }));
   const tr = view.state.tr.replaceWith(at.pos, at.pos + at.node.nodeSize, node);
   view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, at.pos)));
 }

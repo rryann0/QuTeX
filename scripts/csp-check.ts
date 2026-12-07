@@ -9,7 +9,8 @@
 // which pdf.js (and its worker) must draw in Three panes under the same
 // policy, and its circuit block's picture, a PDF of its own, must draw too.
 // The circuit editor opens on it, its gate list drawn by KaTeX, and takes a
-// gate typed in its grid.
+// gate typed in its grid; its Outcomes column has the chances from the
+// simulator's Web Worker, and runs the circuit into a histogram.
 //
 //   npx vite build && node scripts/csp-check.ts
 
@@ -151,7 +152,7 @@ try {
   else {
     const app = await browser.newPage({ viewport: { width: 1470, height: 956 } });
     app.on('console', (m) => {
-      if (m.type() === 'error') problems.push(m.text());
+      if (m.type() === 'error' || (m.type() === 'warning' && m.text().includes('simulator'))) problems.push(m.text());
     });
     app.on('pageerror', (e) => problems.push(e.message));
     await app.addInitScript(() =>
@@ -194,6 +195,22 @@ try {
     const after = opened ? await dock.locator('.ce-grid .ce-op').count() : 0;
     console.log(`circuit editor: ${JSON.stringify({ opened, gatesDrawnByKatex: chips, gateTyped: after === before + 1 })}`);
     if (!opened || chips < 10 || after !== before + 1) problems.push('the circuit editor did not open, draw its gate list or take a gate');
+    // v0.3 step 2: the simulator in its Web Worker, under the same policy:
+    // the Outcomes column's exact chances, then a run into a histogram.
+    const outcomes = dock.locator('.ce-settings.outcomes');
+    const bars = await outcomes
+      .locator('.outcome-bars li')
+      .first()
+      .waitFor({ timeout: 10000 })
+      .then(() => outcomes.locator('.outcome-bars li').count())
+      .catch(() => 0);
+    if (opened && bars) await outcomes.getByRole('button', { name: 'Run into a histogram' }).click();
+    const histogram = await app
+      .waitForSelector('.b-histogram', { timeout: 10000 })
+      .then(() => true)
+      .catch(() => false);
+    console.log(`simulator: ${JSON.stringify({ outcomeBars: bars, histogramMade: histogram })}`);
+    if (bars !== 4 || !histogram) problems.push('the simulator’s worker did not give the outcomes or the histogram');
     await app.close();
   }
   console.log(problems.length ? `problems:\n  ${problems.join('\n  ')}` : 'problems: none');
