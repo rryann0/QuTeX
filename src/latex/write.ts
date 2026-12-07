@@ -6,6 +6,7 @@
 import type { Block, Inline, List, TexDocument } from './model.ts';
 import { writeInline } from './inline.ts';
 import { circuitLatex } from './circuit.ts';
+import { histogramLatex } from './histogram.ts';
 import { gapKind } from './read.ts';
 
 const HEADING_COMMANDS = ['section', 'subsection', 'subsubsection'] as const;
@@ -60,6 +61,8 @@ export function blockLatex(b: Block, nl = '\n'): string {
       return listLatex(b.list, nl);
     case 'circuit':
       return circuitLatex(b, nl);
+    case 'histogram':
+      return histogramLatex(b, nl);
     case 'raw':
       return b.latex;
   }

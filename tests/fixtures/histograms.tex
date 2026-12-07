@@ -1,0 +1,310 @@
+% Sample file for the histogram tests (docs/SPEC.md, "Histogram"): histograms
+% as the app writes them (written by its writer on 2026-12-06 from the
+% simulator's runs), two edited by hand afterwards (a height changed, an
+% outcome taken out), and one whose begin line was given a word by hand that
+% the app doesn't know, which stays raw LaTeX. Sample content:
+% Grover's search and a made-up 4-qubit circuit. The counts are simulated.
+\documentclass[11pt,twocolumn]{article}
+\usepackage{amsmath}
+\usepackage{braket}
+\usepackage{tikz}
+\usetikzlibrary{quantikz2}
+\usepackage{adjustbox}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\begin{document}
+
+\section{Histograms}
+
+Grover's search on two qubits finds $\ket{11}$ every time (Figures~\ref{fig:grover-2q} and~\ref{fig:grover-2q-counts}).
+
+
+% begin circuit fig:grover-2q
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% qreg q[2];
+% creg c[2];
+% h q;
+% cz q[0],q[1];
+% h q;
+% x q;
+% cz q[0],q[1];
+% x q;
+% h q;
+% measure q -> c;
+\begin{figure}[ht]
+  \centering
+  \begin{adjustbox}{max width=\linewidth}
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{H} & \ctrl{1} & \gate{H} & \gate{X} & \ctrl{1} & \gate{X} & \gate{H} & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{H} & \control{} & \gate{H} & \gate{X} & \control{} & \gate{X} & \gate{H} & \meter{}
+  \end{quantikz}
+  \end{adjustbox}
+  \caption{Grover's search for $\ket{11}$ on two qubits.}
+  \label{fig:grover-2q}
+\end{figure}
+% end circuit fig:grover-2q
+
+% begin histogram fig:grover-2q-counts from fig:grover-2q shots=1000 seed=1
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, symbolic x coords={00,01,10,11}, xtick=data,
+        xlabel={Outcome ($q_1q_0$)}, ylabel={Counts}, ymin=0,
+        width={min(\linewidth,210pt)}, height=5cm, bar width=13pt,
+        axis lines*=left, ymajorgrids, grid style={black!12},
+        nodes near coords, nodes near coords style={font=\footnotesize},
+        enlarge x limits=0.25,
+        enlarge y limits={upper, value=0.12}]
+      \addplot[fill=black!25, draw=black] coordinates {(00,0) (01,0) (10,0) (11,1000)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Simulated measurement counts for Figure~\ref{fig:grover-2q}, 1000 shots.}
+  \label{fig:grover-2q-counts}
+\end{figure}
+% end histogram fig:grover-2q-counts
+
+On three qubits one iteration finds the marked item with probability $25/32$.
+
+% begin circuit fig:grover-3q
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% qreg q[3];
+% creg c[3];
+% h q;
+% barrier q;
+% x q[2];
+% h q[2];
+% ccx q[0],q[1],q[2];
+% h q[2];
+% x q[2];
+% barrier q;
+% h q;
+% x q;
+% h q[2];
+% ccx q[0],q[1],q[2];
+% h q[2];
+% x q;
+% h q;
+% measure q -> c;
+\begin{figure}[ht]
+  \centering
+  \begin{adjustbox}{max width=\linewidth}
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{H} &  &  & \ctrl{2} &  &  & \gate{H} & \gate{X} &  & \ctrl{2} & \gate{X} & \gate{H} & \meter{} & \\
+    \lstick{$\ket{0}$} & \gate{H} &  &  & \ctrl{1} &  &  & \gate{H} & \gate{X} &  & \ctrl{1} & \gate{X} & \gate{H} & \meter{} & \\
+    \lstick{$\ket{0}$} & \gate{H} & \gate{X} & \gate{H} & \targ{} & \gate{H} & \gate{X} & \gate{H} & \gate{X} & \gate{H} & \targ{} & \gate{H} & \gate{X} & \gate{H} & \meter{}
+  \end{quantikz}
+  \end{adjustbox}
+  \caption{Grover's search on three qubits, one iteration.}
+  \label{fig:grover-3q}
+\end{figure}
+% end circuit fig:grover-3q
+
+% begin histogram fig:grover-3q-counts from fig:grover-3q shots=1000 seed=1
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, symbolic x coords={000,001,010,011,100,101,110,111}, xtick=data,
+        xlabel={Outcome ($q_2q_1q_0$)}, ylabel={Counts}, ymin=0,
+        width={min(\linewidth,210pt)}, height=5cm, bar width=13pt,
+        axis lines*=left, ymajorgrids, grid style={black!12},
+        nodes near coords, nodes near coords style={font=\footnotesize},
+        enlarge x limits=0.107,
+        enlarge y limits={upper, value=0.12}]
+      \addplot[fill=black!25, draw=black] coordinates {(000,37) (001,18) (010,30) (011,804) (100,17) (101,37) (110,33) (111,24)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Simulated measurement counts for Figure~\ref{fig:grover-3q}, 1000 shots.}
+  \label{fig:grover-3q-counts}
+\end{figure}
+% end histogram fig:grover-3q-counts
+
+% begin histogram fig:grover-3q-chances from fig:grover-3q shots=2000 seed=7 chances
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, symbolic x coords={000,001,010,011,100,101,110,111}, xtick=data,
+        xlabel={Outcome ($q_2q_1q_0$)}, ylabel={Probability}, ymin=0,
+        width={min(\linewidth,210pt)}, height=5cm, bar width=13pt,
+        axis lines*=left, ymajorgrids, grid style={black!12},
+        nodes near coords, nodes near coords style={font=\footnotesize, /pgf/number format/.cd, fixed, fixed zerofill, precision=2},
+        y filter/.expression={y/2000},
+        enlarge x limits=0.107,
+        enlarge y limits={upper, value=0.12}]
+      \addplot[fill=black!25, draw=black] coordinates {(000,49) (001,66) (010,61) (011,1555) (100,74) (101,84) (110,61) (111,50)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Simulated measurement probabilities for Figure~\ref{fig:grover-3q}, from 2000 shots.}
+  \label{fig:grover-3q-chances}
+\end{figure}
+% end histogram fig:grover-3q-chances
+
+% begin histogram fig:grover-3q-exact from fig:grover-3q exact
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, symbolic x coords={000,001,010,011,100,101,110,111}, xtick=data,
+        xlabel={Outcome ($q_2q_1q_0$)}, ylabel={Probability}, ymin=0,
+        width={min(\linewidth,210pt)}, height=5cm, bar width=13pt,
+        axis lines*=left, ymajorgrids, grid style={black!12},
+        nodes near coords, nodes near coords style={font=\footnotesize, /pgf/number format/.cd, fixed, fixed zerofill, precision=2},
+        enlarge x limits=0.107,
+        enlarge y limits={upper, value=0.12}]
+      \addplot[fill=black!25, draw=black] coordinates {(000,0.03125) (001,0.03125) (010,0.03125) (011,0.78125) (100,0.03125) (101,0.03125) (110,0.03125) (111,0.03125)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Exact measurement probabilities for Figure~\ref{fig:grover-3q}.}
+  \label{fig:grover-3q-exact}
+\end{figure}
+% end histogram fig:grover-3q-exact
+
+% begin histogram fig:grover-3q-reversed from fig:grover-3q shots=1000 seed=1 reversed
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, symbolic x coords={000,001,010,011,100,101,110,111}, xtick=data,
+        xlabel={Outcome ($q_0q_1q_2$)}, ylabel={Counts}, ymin=0,
+        width={min(\linewidth,210pt)}, height=5cm, bar width=13pt,
+        axis lines*=left, ymajorgrids, grid style={black!12},
+        nodes near coords, nodes near coords style={font=\footnotesize},
+        enlarge x limits=0.107,
+        enlarge y limits={upper, value=0.12}]
+      \addplot[fill=black!25, draw=black] coordinates {(000,37) (001,17) (010,30) (011,33) (100,18) (101,37) (110,804) (111,24)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Simulated measurement counts for Figure~\ref{fig:grover-3q}, 1000 shots.}
+  \label{fig:grover-3q-reversed}
+\end{figure}
+% end histogram fig:grover-3q-reversed
+
+Four qubits give sixteen outcomes, set across both columns.
+
+% begin circuit fig:four
+% OPENQASM 2.0;
+% include "qelib1.inc";
+% qreg q[4];
+% creg c[4];
+% ry(0.6) q[0];
+% ry(1.05) q[1];
+% ry(1.5) q[2];
+% ry(1.95) q[3];
+% cx q[0],q[1];
+% cx q[1],q[2];
+% cx q[2],q[3];
+% measure q -> c;
+\begin{figure}[ht]
+  \centering
+  \begin{adjustbox}{max width=\linewidth}
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{R_y(0.6)} & \ctrl{1} & \meter{} &  & \\
+    \lstick{$\ket{0}$} & \gate{R_y(1.05)} & \targ{} & \ctrl{1} & \meter{} & \\
+    \lstick{$\ket{0}$} & \gate{R_y(1.5)} &  & \targ{} & \ctrl{1} & \meter{} \\
+    \lstick{$\ket{0}$} & \gate{R_y(1.95)} &  &  & \targ{} & \meter{}
+  \end{quantikz}
+  \end{adjustbox}
+  \caption{A made-up circuit on four qubits.}
+  \label{fig:four}
+\end{figure}
+% end circuit fig:four
+
+% begin histogram fig:four-counts from fig:four shots=100000 seed=3
+\begin{figure*}[t]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, symbolic x coords={0000,0001,0010,0011,0100,0101,0110,0111,
+        1000,1001,1010,1011,1100,1101,1110,1111},
+        xtick=data,
+        xlabel={Outcome ($q_3q_2q_1q_0$)}, ylabel={Counts}, ymin=0,
+        scale only axis, width=\linewidth-6em, height=4cm, bar width=9pt,
+        x tick label style={rotate=90, font=\footnotesize},
+        axis lines*=left, ymajorgrids, grid style={black!12},
+        scaled y ticks=false,
+        nodes near coords, nodes near coords style={font=\scriptsize},
+        enlarge x limits=0.05,
+        enlarge y limits={upper, value=0.12}]
+      \addplot[fill=black!25, draw=black] coordinates {(0000,11634) (0001,345) (0010,3328) (0011,939) (0100,21582) (0101,742) (0110,8419) (0111,2352)
+          (1000,25359) (1001,782) (1010,7304) (1011,2053) (1100,9918) (1101,345) (1110,3831) (1111,1067)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Simulated measurement counts for Figure~\ref{fig:four}, 100,000 shots.}
+  \label{fig:four-counts}
+\end{figure*}
+% end histogram fig:four-counts
+
+% begin histogram grover-plain from fig:grover-2q shots=50 seed=2
+\begin{figure}
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, symbolic x coords={00,01,10,11}, xtick=data,
+        xlabel={Outcome ($q_1q_0$)}, ylabel={Counts}, ymin=0,
+        width={min(\linewidth,210pt)}, height=5cm, bar width=13pt,
+        axis lines*=left, ymajorgrids, grid style={black!12},
+        nodes near coords, nodes near coords style={font=\footnotesize},
+        enlarge x limits=0.25,
+        enlarge y limits={upper, value=0.12}]
+      \addplot[fill=black!25, draw=black] coordinates {(00,0) (01,0) (10,0) (11,50)};
+    \end{axis}
+  \end{tikzpicture}
+\end{figure}
+% end histogram grover-plain
+
+% begin histogram fig:grover-3q-tall from fig:grover-3q shots=500 seed=4
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, symbolic x coords={000,001,010,011,100,101,110,111}, xtick=data,
+        xlabel={Outcome ($q_2q_1q_0$)}, ylabel={Counts}, ymin=0,
+        width={min(\linewidth,210pt)}, height=7cm, bar width=13pt,
+        axis lines*=left, ymajorgrids, grid style={black!12},
+        nodes near coords, nodes near coords style={font=\footnotesize},
+        enlarge x limits=0.107,
+        enlarge y limits={upper, value=0.12}]
+      \addplot[fill=black!25, draw=black] coordinates {(000,13) (001,13) (010,13) (011,404) (100,18) (101,16) (110,11) (111,12)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Simulated measurement counts for Figure~\ref{fig:grover-3q}, 500 shots.}
+  \label{fig:grover-3q-tall}
+\end{figure}
+% end histogram fig:grover-3q-tall
+
+% begin histogram fig:grover-2q-cut from fig:grover-2q shots=10 seed=5
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, symbolic x coords={00,01,10,11}, xtick=data,
+        xlabel={Outcome ($q_1q_0$)}, ylabel={Counts}, ymin=0,
+        width={min(\linewidth,210pt)}, height=5cm, bar width=13pt,
+        axis lines*=left, ymajorgrids, grid style={black!12},
+        nodes near coords, nodes near coords style={font=\footnotesize},
+        enlarge x limits=0.25,
+        enlarge y limits={upper, value=0.12}]
+      \addplot[fill=black!25, draw=black] coordinates {(00,0) (01,0) (10,0)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Simulated measurement counts for Figure~\ref{fig:grover-2q}, 10 shots.}
+  \label{fig:grover-2q-cut}
+\end{figure}
+% end histogram fig:grover-2q-cut
+
+% begin histogram fig:grover-2q-note from fig:grover-2q shots=10 seed=6 checked
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, symbolic x coords={00,01,10,11}, xtick=data,
+        xlabel={Outcome ($q_1q_0$)}, ylabel={Counts}, ymin=0,
+        width={min(\linewidth,210pt)}, height=5cm, bar width=13pt,
+        axis lines*=left, ymajorgrids, grid style={black!12},
+        nodes near coords, nodes near coords style={font=\footnotesize},
+        enlarge x limits=0.25,
+        enlarge y limits={upper, value=0.12}]
+      \addplot[fill=black!25, draw=black] coordinates {(00,0) (01,0) (10,0) (11,10)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Simulated measurement counts for Figure~\ref{fig:grover-2q}, 10 shots.}
+  \label{fig:grover-2q-note}
+\end{figure}
+% end histogram fig:grover-2q-note
+
+\end{document}

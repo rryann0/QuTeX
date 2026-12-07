@@ -179,3 +179,17 @@ export function bracesBalanced(s: string): boolean {
 }
 
 export const isBlank = (s: string) => /^[ \t\r\n\f]*$/.test(s);
+
+// The argument of the first \name{…} in `s`, or undefined when there is none.
+// null when it is there but not in that form (\caption[short]{long}).
+export function commandArgument(s: string, name: string): string | null | undefined {
+  const token = '\\' + name;
+  for (let at = findToken(s, token); at !== null; at = findToken(s, token, at + 1)) {
+    const open = at + token.length;
+    if (/[A-Za-z@]/.test(s[open] ?? '')) continue; // a longer command, such as \captionsetup
+    if (s[open] !== '{') return null;
+    const close = matchBrace(s, open);
+    return close === null ? null : s.slice(open + 1, close);
+  }
+  return undefined;
+}

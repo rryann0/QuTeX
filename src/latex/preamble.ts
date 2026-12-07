@@ -146,15 +146,18 @@ export function loadedPackages(preamble: string): { names: Set<string>; lastEnd:
 
 // What a block may need from the preamble (docs/SPEC.md, "The preamble").
 // 'quantikz2' is TikZ's library, loaded with \usetikzlibrary, not a package.
-export type Package = 'amsmath' | 'braket' | 'enumitem' | 'tikz' | 'quantikz2' | 'adjustbox';
+// 'pgfplots' (a histogram) comes with its compat line, without which pgfplots
+// warns that it runs in an old mode.
+export type Package = 'amsmath' | 'braket' | 'enumitem' | 'tikz' | 'quantikz2' | 'adjustbox' | 'pgfplots';
 
 // The order lines are added in when several are added at once: braket before
 // TikZ (quantikz2 defines a \braket of its own only when nothing has yet), and
 // TikZ before its library.
-const ORDER: Package[] = ['amsmath', 'braket', 'enumitem', 'tikz', 'quantikz2', 'adjustbox'];
+const ORDER: Package[] = ['amsmath', 'braket', 'enumitem', 'tikz', 'quantikz2', 'adjustbox', 'pgfplots'];
 
-// The line that loads it.
-export const packageLine = (p: Package): string => (p === 'quantikz2' ? '\\usetikzlibrary{quantikz2}' : `\\usepackage{${p}}`);
+// The line that loads it (two for pgfplots, joined by \n).
+export const packageLine = (p: Package): string =>
+  p === 'quantikz2' ? '\\usetikzlibrary{quantikz2}' : p === 'pgfplots' ? '\\usepackage{pgfplots}\n\\pgfplotsset{compat=1.18}' : `\\usepackage{${p}}`;
 
 // The TikZ libraries the preamble loads with \usetikzlibrary, and where the
 // last of those lines ends.
@@ -200,7 +203,7 @@ export function provides(preamble: string, pkg: Package): boolean {
 export function addPackages(preamble: string, pkgs: Package[]): string {
   if (!pkgs.length) return preamble;
   const newline = preamble.includes('\r\n') ? '\r\n' : '\n';
-  const lines = [...pkgs].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).map(packageLine);
+  const lines = [...pkgs].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).map((p) => packageLine(p).replace(/\n/g, newline));
   // After the last line loading a package or a TikZ library, so a library
   // stays next to TikZ.
   const ends = [loadedPackages(preamble).lastEnd, tikzLibraries(preamble).lastEnd].filter((e) => e !== null);

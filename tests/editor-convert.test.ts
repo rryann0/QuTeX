@@ -77,6 +77,20 @@ describe('edits', () => {
     expect(writeDocument(back)).toBe('\\begin{document}\n\nText.\n\\begin{equation}\n  x^2\n\\end{equation}\n\n\\end{document}\n');
   });
 
+  it('makes a histogram raw LaTeX once its LaTeX is edited (until v0.3 step 2)', () => {
+    const text = load('histograms.tex');
+    const { doc, pm } = toEditor(text);
+    const i = doc.blocks.findIndex((b) => b.kind === 'histogram');
+    const node = pm.child(i);
+    const latex = (node.attrs.latex as string).replace('height=5cm', 'height=6cm');
+    let pos = 0;
+    for (let k = 0; k < i; k++) pos += pm.child(k).nodeSize;
+    const edited = new Transform(pm).setNodeMarkup(pos, undefined, { ...node.attrs, latex }).doc;
+    const back = fromEditor(edited, doc);
+    expect(back.blocks[i]).toMatchObject({ kind: 'raw', latex });
+    expect(writeDocument(back)).toBe(text.replace(doc.blocks[i].source!, latex));
+  });
+
   it('writes a run-in title back', () => {
     const text = load('run-in.tex');
     const { doc, pm } = toEditor(text);

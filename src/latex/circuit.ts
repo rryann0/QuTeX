@@ -24,7 +24,7 @@
 import type { CircuitData, Inline } from './model.ts';
 import type { Package } from './preamble.ts';
 import { parseInline, writeInline } from './inline.ts';
-import { findEnvEnd, findToken, matchBrace } from './scan.ts';
+import { commandArgument as argument, findEnvEnd } from './scan.ts';
 import { readQasm } from '../circuit/qasm.ts';
 import { toQuantikz } from '../circuit/quantikz.ts';
 
@@ -83,21 +83,7 @@ export function circuitLatex(b: CircuitData, nl: string): string {
   );
 }
 
-// The argument of the first \name{…} in `s`, or undefined when there is none.
-// null when it is there but not in that form (\caption[short]{long}).
-function argument(s: string, name: string): string | null | undefined {
-  const token = '\\' + name;
-  for (let at = findToken(s, token); at !== null; at = findToken(s, token, at + 1)) {
-    const open = at + token.length;
-    if (/[A-Za-z@]/.test(s[open] ?? '')) continue; // a longer command, such as \captionsetup
-    if (s[open] !== '{') return null;
-    const close = matchBrace(s, open);
-    return close === null ? null : s.slice(open + 1, close);
-  }
-  return undefined;
-}
-
-const LABEL = /^[^{}\\%]*$/;
+export const LABEL = /^[^{}\\%]*$/;
 const squeeze = (s: string) => s.replace(/\s+/g, '');
 
 // A circuit block from the text between (and including) its marker lines, or

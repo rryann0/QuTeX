@@ -50,6 +50,7 @@ export type BlockData =
   | { kind: 'equation'; env: 'equation' | 'align'; numbered: boolean; latex: string; label?: string }
   | { kind: 'list'; list: List }
   | CircuitData
+  | HistogramData
   | { kind: 'raw'; latex: string };
 
 // A circuit figure (docs/SPEC.md, "Circuit"), marked by "% begin circuit
@@ -66,6 +67,36 @@ export interface CircuitData {
   // The file's quantikz (or the figure around it) isn't what the app writes
   // for this OpenQASM: it was edited by hand. The block keeps the file's text
   // until he picks "Keep my LaTeX" or "Rewrite from the circuit".
+  handEdited?: true;
+}
+
+// A histogram figure (docs/SPEC.md, "Histogram"): a circuit's outcomes,
+// counted in a simulated run or worked out exactly, drawn by TeX with
+// pgfplots. Marked by "% begin histogram <marker> from <circuit> …" and
+// "% end histogram <marker>" lines (histogram.ts reads and writes it).
+export interface HistogramData {
+  kind: 'histogram';
+  marker: string; // the name on its marker lines
+  from: string; // the marker of the circuit it was run from
+  // What the bars show: a run's counts, a run's counts over its shots, or
+  // the exact chances worked out from the circuit's state.
+  bars: 'counts' | 'chances' | 'exact';
+  shots?: number; // a run's (counts and chances)
+  seed?: number;
+  // What each place of an outcome is, as LaTeX, highest classical bit first
+  // as Qiskit writes outcomes: ['q_1', 'q_0'].
+  bits: string[];
+  // Every outcome's count (counts, chances) or chance (exact), the outcome
+  // read as a binary number in Qiskit's order giving its place: 011 is
+  // values[3]. Never an object's keys, which JavaScript puts out of order.
+  values: number[];
+  reversed: boolean; // outcomes written lowest bit first (q_0q_1)
+  caption?: Inline[];
+  label?: string;
+  placement: string | null; // the figure's [ht], without brackets; null when it has none
+  wide: boolean; // figure*
+  // The file's figure isn't what the app writes for these values: it was
+  // edited by hand, as for a circuit.
   handEdited?: true;
 }
 

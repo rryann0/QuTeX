@@ -67,7 +67,13 @@ v0.2, circuits, began with round 1 of the circuit editor's mockups (`screens/v0.
 
 After v0.2, narrow windows (his ask after step 4): round 1 of pictures (`screens/narrow-1/`), then his picks of 2026-12-06 built on the branch `narrow-windows` (made from `v0.2-step-4`): the toolbar's second row, the page narrowed to fit, Three panes starting with the sidebar hidden under 1000 wide, and punctuation kept with inline math. `scripts/narrow-check.ts` (`npm run test:narrow`) checks it in WebKit.
 
-The simulator comes in v0.3, with histograms.
+v0.3, the rest of a paper, began with round 1 of pictures of all of it (`screens/v0.3-round-1/`, his picks in `docs/DECISIONS.md`). Its steps, in the order Ryan approved on 2026-12-06:
+
+1. The simulator and histograms in the `.tex`, checked against Qiskit Aer. Built 2026-12-06 on the branch `v0.3-step-1` (made from `main` at 98da3ee), not committed: the TypeScript simulator (`src/sim/`), checked against Qiskit 2.2.1 and Aer 0.17.2 (`scripts/sim/make_reference.py` writes `tests/fixtures/sim/reference.json`; `tests/sim.test.ts`), and the histogram figure's writer, reader and hand-edit check (`src/latex/histogram.ts`). Until step 2 the editor shows a histogram as the raw LaTeX it was read from. Step 2 starts when Ryan says so.
+2. Run and the histogram block: Run on the circuit's toolbar, the block with its settings, the circuit editor's Outcomes column, "out of date" when the circuit changes.
+3. Image figures.
+4. Bloch spheres and pasting Qiskit code (the user's Python).
+5. Citations.
 
 ## Ryan's notes on running the sessions
 

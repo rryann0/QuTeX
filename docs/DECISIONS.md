@@ -143,3 +143,9 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-06: The new kinds' colours: histogram green (#15803d), image slate (#475569), Bloch sphere magenta (#a21caf), references stone (#78716c) (his pick).
 - 2026-12-06: The toolbar gets one Figure button with a short menu (Image, Bloch sphere) and a Cite button beside Inline math (his pick). Whether the insert buttons then keep their labels at 1470 is checked when it is built.
 - 2026-12-06: Round 1 of v0.3's pictures is committed on `v0.3-step-1` (his word).
+- 2026-12-06: Run on a circuit with no measurements makes no histogram and says the circuit needs a measurement first (his pick, against mine of measuring every qubit; Qiskit Aer gives no counts for one).
+- 2026-12-06: A histogram's bars show counts, or chances. A chance is the count over the shots by default; the histogram's Settings can make it the exact chance, worked out from the circuit's state (his pick, the choice his own addition).
+- 2026-12-06: Every possible outcome gets a bar, zeros included, at every size, up to a limit on how many qubits are measured (his pick, against mine of every outcome up to 16 and only those seen above). The limit is set with pictures in step 1.
+- 2026-12-06: The simulator takes circuits of up to 24 qubits (his pick, against mine of 20).
+- 2026-12-06: A histogram keeps its counts in the file even when its bars show chances (pgfplots divides them by the shots), its begin line says which bars it shows (`chances`, `exact`) and whether the outcomes are written the other way round (`reversed`), and exact chances are written to six decimals (my call in step 1).
+- 2026-12-06: A histogram's size goes by the bits measured: up to 8 bars 210pt wide or the line's width when less; 16 to 64 bars the line's width less 6em, with smaller and fewer labels as the bars grow; up to 6 bits until he picks the limit (my call in step 1, the limit provisional).

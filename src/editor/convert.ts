@@ -77,6 +77,10 @@ export function blockJSON(b: Block): JSONContent {
       // or rewrite it from the circuit (RawView).
       if (b.handEdited) return { type: 'raw', attrs: { ...attrs, latex: b.source ?? blockLatex(b), circuit: circuitFields(b) } };
       return { type: 'circuit', attrs: { ...attrs, ...circuitAttrs(b) }, content: inlineJSON(b.caption ?? []) };
+    case 'histogram':
+      // Until the histogram block is in the editor (v0.3 step 2), a histogram
+      // shows as the raw LaTeX it was read from.
+      return { type: 'raw', attrs: { ...attrs, latex: b.source ?? blockLatex(b) } };
     case 'raw':
       return { type: 'raw', attrs: { ...attrs, latex: b.latex } };
   }
@@ -250,6 +254,23 @@ function canon(d: BlockData): string {
         d.wide,
         d.handEdited ?? false,
       ]);
+    case 'histogram':
+      return JSON.stringify([
+        'histogram',
+        d.marker,
+        d.from,
+        d.bars,
+        d.shots ?? null,
+        d.seed ?? null,
+        d.bits,
+        d.values,
+        d.reversed,
+        d.caption?.length ? canonInline(d.caption) : null,
+        d.label ?? null,
+        d.placement,
+        d.wide,
+        d.handEdited ?? false,
+      ]);
     case 'raw':
       return JSON.stringify(['raw', d.latex]);
   }
@@ -270,8 +291,9 @@ export function fromEditor(pm: PMNode, base: TexDocument, preamble = base.preamb
     const before = node.attrs.before;
     const original = originals.get(id);
     // A hand-edited circuit, shown as its LaTeX until he picks, stays as it
-    // was read while its LaTeX is untouched.
-    const untouchedCircuit = original?.kind === 'circuit' && data.kind === 'raw' && data.latex === original.source;
+    // was read while its LaTeX is untouched; so does a histogram, shown as
+    // its LaTeX until step 2 of v0.3.
+    const untouchedCircuit = (original?.kind === 'circuit' || original?.kind === 'histogram') && data.kind === 'raw' && data.latex === original.source;
     if (original && (sameData(original, data) || untouchedCircuit)) blocks.push({ ...original, before });
     else
       blocks.push({

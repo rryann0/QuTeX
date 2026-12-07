@@ -10,7 +10,7 @@ export interface Numbers {
   // per numbered row (an align can have several, or none).
   heading: Map<string, string>;
   equation: Map<string, (string | null)[]>;
-  figure: Map<string, string>; // a circuit's figure number
+  figure: Map<string, string>; // a circuit's or histogram's figure number
   labels: Map<string, string>; // label -> number, for \ref and \eqref
 }
 
@@ -81,7 +81,7 @@ export function numbering(blocks: Block[]): Numbers {
       });
       if (b.label) labels.set(b.label, current);
       equation.set(b.id, nums);
-    } else if (b.kind === 'circuit') {
+    } else if (b.kind === 'circuit' || b.kind === 'histogram') {
       current = String(++fig);
       figure.set(b.id, current);
       if (b.label) labels.set(b.label, current);

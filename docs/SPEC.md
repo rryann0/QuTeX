@@ -146,7 +146,7 @@ The cost: those comment lines are visible in VS Code, and a circuit's quantikz e
 
 This is risk 1 in `docs/RESEARCH.md`. The file is split into the preamble (up to and including `\begin{document}`), the body, and the end (`\end{document}` onward). The body becomes blocks, tried in this order:
 
-1. `% begin circuit <id>` through `% end circuit <id>`: a circuit block when its OpenQASM reads, a `figure` or `figure*` follows it, and its caption holds only the inline markup below; otherwise one raw LaTeX block (see "Circuit"). Histograms and Bloch spheres use the same kind of markers in v0.3. Other comment lines become a raw LaTeX block of their own, even between two lines of a paragraph, so the text around them stays editable.
+1. `% begin circuit <id>` through `% end circuit <id>`: a circuit block when its OpenQASM reads, a `figure` or `figure*` follows it, and its caption holds only the inline markup below; otherwise one raw LaTeX block (see "Circuit"). `% begin histogram <id>` through `% end histogram <id>` is read the same way (see "Histogram"); Bloch spheres use the same kind of markers in v0.3. Other comment lines become a raw LaTeX block of their own, even between two lines of a paragraph, so the text around them stays editable.
 2. `\begin{name}` through its matching `\end{name}`, nested environments counted:
    - `equation`, `equation*`, `align`, `align*`: an equation block;
    - `abstract`: an abstract block;
@@ -402,7 +402,7 @@ An image in `figures/`, with `width` (part of the line width), caption, label, p
 
 ### Histogram (v0.3)
 
-Run, on a circuit block's toolbar, runs our TypeScript simulator (`shots`, `seed`) and adds a histogram block linked to the circuit, under it (his pick of 2026-12-06, look A of `screens/v0.3-round-1/`). The counts are written into the `.tex` as text and drawn by TeX with pgfplots, and the caption starts by saying they are simulated. With the sample circuit, 1000 shots give 1000 counts of `11` (Qiskit Aer gave the same on this Mac):
+Run, on a circuit block's toolbar, runs our TypeScript simulator (`shots`, `seed`) and adds a histogram block linked to the circuit, under it (his pick of 2026-12-06, look A of `screens/v0.3-round-1/`). The counts are written into the `.tex` as text and drawn by TeX with pgfplots, and the caption starts by saying they are simulated. With the sample circuit, 1000 shots give 1000 counts of `11` (Qiskit Aer gave the same on this Mac). As the app writes it (v0.3 step 1):
 
 ```latex
 % begin histogram fig:grover-2q-counts from fig:grover-2q shots=1000 seed=1
@@ -411,9 +411,10 @@ Run, on a circuit block's toolbar, runs our TypeScript simulator (`shots`, `seed
   \begin{tikzpicture}
     \begin{axis}[ybar, symbolic x coords={00,01,10,11}, xtick=data,
         xlabel={Outcome ($q_1q_0$)}, ylabel={Counts}, ymin=0,
-        width=0.6\linewidth, height=5cm, bar width=13pt,
+        width={min(\linewidth,210pt)}, height=5cm, bar width=13pt,
         axis lines*=left, ymajorgrids, grid style={black!12},
         nodes near coords, nodes near coords style={font=\footnotesize},
+        enlarge x limits=0.25,
         enlarge y limits={upper, value=0.12}]
       \addplot[fill=black!25, draw=black] coordinates {(00,0) (01,0) (10,0) (11,1000)};
     \end{axis}
@@ -432,9 +433,40 @@ Why pgfplots and not matplotlib (decided 2026-12-05):
 - pgfplots 1.18.2 is in TeX Live 2026 here, and a page with this histogram compiled in 0.44 s per pass on this Mac.
 - Cost: pgfplots' look is set by its options rather than matplotlib's styles, and a histogram for many qubits (dozens of outcomes) needs care with the axis labels.
 
-The drawing is style B of round 1 (his pick of 2026-12-06): the count on each bar, a light grid, no box, plain grey bars, and outcomes in Qiskit's order, the last qubit first ($q_1q_0$, $q_2q_1q_0$), with that order written on the axis. Outcomes are kept as a sorted list, never as an object's keys (JavaScript lists `100` before `000` there). Checked: this example compiles in TeX Live 2026 with no warnings.
+The drawing is style B of round 1 (his pick of 2026-12-06): the count on each bar, a light grid, no box, plain grey bars, and outcomes in Qiskit's order, the last qubit first ($q_1q_0$, $q_2q_1q_0$), with that order written on the axis. Outcomes are kept as lists in that order, never as an object's keys (JavaScript lists `100` before `000` there).
 
-Selected, the histogram has Run again, Copy as pgfplots, Save as .tex figure and Settings: label, placement, shots, seed, bars as counts or chances, and which way round the outcomes are written. In Three panes, the Selected block pane shows the same, with the counts as a table.
+What the file holds (built in v0.3 step 1; pictures in `screens/v0.3-step-1/`):
+
+- The begin line: `% begin histogram <label> from <circuit's label> shots=N seed=S`, then `chances` or `exact` when the bars show chances, and `reversed` when the outcomes are written the other way round ($q_0q_1q_2$). An exact histogram has no shots or seed. The end line: `% end histogram <label>`. The marker names the histogram as a circuit's does, and follows its label the same way (step 2).
+- Bars as counts (the default), chances or exact chances (his pick of 2026-12-06, the choice his own addition). Chances are each count over the shots: the coordinates stay the counts and `y filter/.expression={y/N}` divides them, so the file's numbers are still counts. Exact chances are worked out from the circuit's state, written to six decimals. Both put two decimals on each bar and Probability on the axis.
+- Every outcome has a bar, a count of 0 included (his pick of 2026-12-06).
+- The outcomes are the classical bits some measurement writes, the highest first. Each is named on the axis by the qubit measured into it ($q_1$, $q_{10}$), or by its own name when measurements of different qubits write it (`c_0`, `\mathrm{meas}_1`).
+- The caption it starts with: "Simulated measurement counts for Figure~\ref{fig:grover-2q}, 1000 shots."; "Simulated measurement probabilities for Figure~\ref{…}, from 1000 shots."; "Exact measurement probabilities for Figure~\ref{…}." A circuit with no label leaves out "for Figure …". Shots from 10,000 have their digits grouped (100,000 shots), as the axis groups them; 1000 stays as it is.
+- Its size follows the number of bits measured, m (checked with every size compiled, in one column and in a two-column page's column):
+
+| m | Bars | Size | On the bars and axis |
+| --- | --- | --- | --- |
+| 1 to 3 | 2 to 8 | 210 pt wide, or the line's width when it is less; 5 cm high; bars 13 pt | the count on each bar |
+| 4 | 16 | the axis the line's width less 6em (room for the numbers at its left); 4 cm high; bars 9 pt | outcomes turned upright, counts in `\scriptsize` |
+| 5 | 32 | as for 16; bars 5 pt | outcomes and counts upright, counts in `\tiny` |
+| 6 | 64 | as for 16; bars 3 pt | no counts, every fourth outcome named |
+
+- At every size the axis ends three quarters of a bar's space from the first and last bar (`enlarge x limits`, a share of the axis: pgfplots takes no length there when outcomes are names, and left to itself it put the last of 4 bars on the axis's end). From a count of 10,000 the axis gives whole numbers (`scaled y ticks=false`), not "·10^4". Bar widths are in points, as pgfplots reads a bare number as an outcome's name here.
+- In a two-column page's column, up to 16 bars fit; 32 and 64 run together, so those need Full width (`figure*`).
+- A histogram shows up to 6 measured bits, 64 bars [provisional: his pick, with the pictures, at the end of v0.3 step 1]. A circuit that measures more is refused: "The circuit measures 7 bits, so it has 128 outcomes; a histogram shows up to 6 bits (64 bars)."
+
+The simulator (`src/sim/`, built in v0.3 step 1):
+
+- A state vector of up to 24 qubits (his pick of 2026-12-06), every gate of `qelib1.inc` with Qiskit's matrices, the file's own gates run by their bodies (as Qiskit runs QSound's `mcx`), `reset`, measurements mid-circuit and a bit written twice. Angles take numbers, `pi`, `+ - * / ^`, brackets and `sin cos tan exp ln sqrt`, as OpenQASM 2 does.
+- Exact chances: the run splits at each measurement or reset that something later depends on, and measurements at the end are read from the final state.
+- Shots are drawn from the exact chances with a seeded generator (sfc32, seeded through splitmix32). The same seed gives the same counts in the app and in the tests on any machine, but not Qiskit Aer's counts for that seed. Shots: 1 to 1,000,000. Seed: 0 to 4294967295.
+- Refused, with the reason in place of a histogram: a circuit with no measurement ("The circuit has no measurement, so there is nothing to count. Add one first.", his pick of 2026-12-06); more than 24 qubits; one that would need more than 2^24 amplitudes at once (24 qubits with a measurement in the middle); a gate definition that can't run.
+- Checked on 2026-12-06 against Qiskit 2.2.1 and Qiskit Aer 0.17.2 (`scripts/sim/make_reference.py` writes `tests/fixtures/sim/reference.json`): 56 states (each gate of `qelib1.inc`, angle forms, defined gates) the same to 1e-12 up to a global phase; 16 runs' exact chances the same to 1e-12; our counts for every run within what chance allows of the exact chances (a chi-squared test that fails by chance 1 time in 1000), and Aer's for all but one. Aer's counts for the run with a reset in the middle sit 3.9 standard deviations off the exact chances at its seeds 1, 7, 8 and 9 (81.56% against 81.08%), and fit with 1,000,000 shots or no seed, so the test allows more for that one.
+- Time in WebKit on this Mac (10 layers of gates, 1000 shots, `scripts/sim-speed.ts`): 20 qubits 0.28 s, 22 qubits 1.15 s, 24 qubits 7.1 s. It runs off the page's thread in step 2, so typing doesn't wait.
+
+Reading back (built in v0.3 step 1): the app reads the begin line, the outcomes and their names from the axis, the values, the caption, label and placement, writes the histogram again, and compares it with the file's, leaving out spaces and line breaks. Any other difference (a height changed, an outcome taken out) means it was edited by hand, and the block offers the same choice as a circuit. A begin line with a word the app doesn't know, coordinates it can't read, a count that isn't a whole number (in counts or chances), or more than 6 bits make it raw LaTeX. So does the form this spec showed before v0.3 (no qubits named on the axis). Until step 2 builds the block, every histogram shows as raw LaTeX in the editor and saves as it was read.
+
+Selected, the histogram has Run again, Copy as pgfplots, Save as .tex figure and Settings: label, placement, shots, seed, bars as counts, chances (count over shots) or exact chances, and which way round the outcomes are written. In Three panes, the Selected block pane shows the same, with the counts as a table. Copy as pgfplots starts with `% Needs \usepackage{pgfplots} and \pgfplotsset{compat=1.18} in the preamble.` The block's own picture is the figure alone, compiled as a `standalone` file with the line 345 pt wide (an 11pt article's).
 
 The circuit editor gets an Outcomes column beside its settings (his pick, from look B): the exact chance of each outcome from the state before the measurements, worked out again as gates change, with Shots, Seed and "Run into Figure n".
 

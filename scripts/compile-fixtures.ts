@@ -1,8 +1,8 @@
 // Compiles, with the installed TeX (latexmk -pdf, pdfLaTeX), every .tex the
 // round-trip tests write: each sample file saved unchanged, and saved with
 // every block written fresh from its data (and, as the app does for a changed
-// circuit, \usepackage{adjustbox} added when a circuit needs it). Build files
-// go to a temporary folder.
+// circuit or histogram, \usepackage{adjustbox} or pgfplots added when one
+// needs it). Build files go to a temporary folder.
 //
 //   node scripts/compile-fixtures.ts
 
@@ -14,6 +14,7 @@ import type { TexDocument } from '../src/latex/model.ts';
 import { readDocument } from '../src/latex/read.ts';
 import { writeDocument } from '../src/latex/write.ts';
 import { CIRCUIT_PACKAGES } from '../src/latex/circuit.ts';
+import { HISTOGRAM_PACKAGES } from '../src/latex/histogram.ts';
 import { addPackages, provides } from '../src/latex/preamble.ts';
 
 // Files that are meant not to compile on their own, and why.
@@ -31,7 +32,10 @@ const work = mkdtempSync(join(tmpdir(), 'qutex-compile-'));
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const allEdited = (doc: TexDocument): TexDocument => {
   const { preamble } = doc;
-  const needs = doc.blocks.some((b) => b.kind === 'circuit') ? CIRCUIT_PACKAGES : [];
+  const needs = [
+    ...(doc.blocks.some((b) => b.kind === 'circuit') ? CIRCUIT_PACKAGES : []),
+    ...(doc.blocks.some((b) => b.kind === 'histogram') ? HISTOGRAM_PACKAGES : []),
+  ];
   return {
     ...doc,
     preamble: preamble === null ? null : addPackages(preamble, needs.filter((p) => !provides(preamble, p))),
