@@ -14,8 +14,14 @@
 // PDF's text, read with macOS's PDFKit, with the text around it, and so must
 // each entry of the references list as the app shows it (src/latex/bibtext.ts).
 //
-//   node scripts/compile-fixtures.ts          (all of them)
+// Since v0.4 step 2, each is compiled again with the Tectonic the app ships
+// (XeLaTeX; `npm run tectonic` fetches it), its build files in a folder of
+// their own, and the same numbers, chips and entries checked against its
+// .aux and PDF (decision of 2026-12-05: exported .tex is tested under both).
+//
+//   node scripts/compile-fixtures.ts          (all of them, both TeXs)
 //   node scripts/compile-fixtures.ts natbib   (those whose names hold "natbib")
+//   node scripts/compile-fixtures.ts --tex=pdflatex natbib   (one TeX only)
 
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -34,7 +40,8 @@ import { printing, styleIn } from '../src/latex/references.ts';
 import type { Printing } from '../src/latex/references.ts';
 import { citeStyle, citeText, isCite, natbibSetup } from '../src/latex/cites.ts';
 import { bibPlain } from '../src/latex/bibtext.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
+import { binaryPath as tectonic, devCache, prepareCache } from './tectonic.ts';
 
 // Files that are meant not to compile on their own, and why.
 const SKIP: Record<string, string> = {
@@ -138,8 +145,8 @@ function chipsInText(doc: TexDocument, printed: Printing | null): { cite: string
 // Where the app's numbers differ from pdfLaTeX's for a file just compiled
 // from `text`. Labels the class makes itself (REVTeX's LastBibItem and
 // LastPage) are left out: only those the text has a \label for count.
-function numberProblems(doc: TexDocument, main: string, text: string): string[] {
-  const aux = join(work, `${main}.aux`);
+function numberProblems(doc: TexDocument, main: string, text: string, dir = work): string[] {
+  const aux = join(dir, `${main}.aux`);
   if (!existsSync(aux)) return [];
   const tex = auxNumbers(readFileSync(aux, 'utf8'));
   const ours = numbering(doc.blocks, counting(doc.preamble)).labels;
@@ -150,7 +157,7 @@ function numberProblems(doc: TexDocument, main: string, text: string): string[] 
   compared.cites += tex.cites.size;
   for (const [key, n] of labels) if (ours.get(key) !== n) problems.push(`\\ref{${key}}: pdfLaTeX ${n}, QuTeX ${ours.get(key) ?? '??'}`);
   const refs = doc.blocks.find((b) => b.kind === 'references') ?? null;
-  const bbl = join(work, `${main}.bbl`);
+  const bbl = join(dir, `${main}.bbl`);
   const natbib = natbibSetup(doc.preamble);
   const printed = refs && printing(refs, existsSync(bbl) ? readFileSync(bbl, 'utf8') : null, natbib, refs.style ?? styleIn(doc.preamble));
   for (const [key, got] of tex.cites) {
@@ -164,7 +171,7 @@ function numberProblems(doc: TexDocument, main: string, text: string): string[] 
   if (!chips.length && !entries.length) return problems;
   // A page's number is a line of its own, which may fall inside an entry
   // that runs on to the next page.
-  const pdf = squash(pdfText(join(work, `${main}.pdf`)).replace(/^\d{1,3}$/gm, ''));
+  const pdf = squash(pdfText(join(dir, `${main}.pdf`)).replace(/^\d{1,3}$/gm, ''));
   const unhyphenated = unhyphenate(pdf);
   compared.chips += chips.length;
   for (const c of chips) {
@@ -182,7 +189,19 @@ function numberProblems(doc: TexDocument, main: string, text: string): string[] 
 let passed = 0;
 const compared = { labels: 0, cites: 0, chips: 0, entries: 0 };
 const failed: string[] = [];
-const only = process.argv[2] ?? '';
+const args = process.argv.slice(2);
+const texArg = args.find((a) => a.startsWith('--tex='))?.slice(6) ?? 'both';
+const only = args.find((a) => !a.startsWith('--')) ?? '';
+const withPdflatex = texArg !== 'tectonic';
+const withTectonic = texArg !== 'pdflatex';
+if (withTectonic && !existsSync(tectonic)) {
+  console.log('No Tectonic in src-tauri/binaries: run npm run tectonic first.');
+  process.exit(1);
+}
+const tectonicOut = join(work, 'tectonic');
+mkdirSync(tectonicOut);
+const extra = withTectonic ? prepareCache(devCache) : '';
+const tectonicPassed = { n: 0 };
 for (const file of readdirSync(fixtures).filter((f) => f.endsWith('.tex') && f.includes(only)).sort()) {
   if (file in SKIP) {
     console.log(`skip  ${file}: ${SKIP[file]}`);
@@ -201,23 +220,45 @@ for (const file of readdirSync(fixtures).filter((f) => f.endsWith('.tex') && f.i
       main = `${name}-wrapped`;
       writeFileSync(join(work, `${main}.tex`), WRAPPER.replace('%s', name));
     }
-    const started = performance.now();
+    let started = performance.now();
+    if (withPdflatex)
+      try {
+        execFileSync(latexmk, ['-pdf', '-interaction=nonstopmode', '-halt-on-error', `${main}.tex`], {
+          cwd: work,
+          stdio: 'pipe',
+          env: { ...process.env, PATH: `/Library/TeX/texbin:${process.env.PATH}` },
+        });
+        passed++;
+        console.log(`ok    ${name}.tex (${((performance.now() - started) / 1000).toFixed(1)} s)`);
+        const problems = numberProblems(doc, main, text);
+        if (problems.length) {
+          failed.push(`${name} (numbers)`);
+          for (const p of problems) console.log(`FAIL  ${name}.tex: ${p}`);
+        }
+      } catch {
+        failed.push(name);
+        console.log(`FAIL  ${name}.tex: see ${join(work, `${main}.log`)}`);
+      }
+    if (!withTectonic) continue;
+    // Tectonic as the app runs it, stopping at the first error.
+    started = performance.now();
     try {
-      execFileSync(latexmk, ['-pdf', '-interaction=nonstopmode', '-halt-on-error', `${main}.tex`], {
+      execFileSync(tectonic, ['-X', 'compile', '--keep-logs', '--keep-intermediates', '-Z', `search-path=${extra}`, '--outdir', tectonicOut, `${main}.tex`], {
         cwd: work,
         stdio: 'pipe',
-        env: { ...process.env, PATH: `/Library/TeX/texbin:${process.env.PATH}` },
+        env: { ...process.env, TECTONIC_CACHE_DIR: devCache },
       });
-      passed++;
-      console.log(`ok    ${name}.tex (${((performance.now() - started) / 1000).toFixed(1)} s)`);
-      const problems = numberProblems(doc, main, text);
+      tectonicPassed.n++;
+      console.log(`ok    ${name}.tex with Tectonic (${((performance.now() - started) / 1000).toFixed(1)} s)`);
+      const problems = numberProblems(doc, main, text, tectonicOut);
       if (problems.length) {
-        failed.push(`${name} (numbers)`);
-        for (const p of problems) console.log(`FAIL  ${name}.tex: ${p}`);
+        failed.push(`${name} (Tectonic, numbers)`);
+        for (const p of problems) console.log(`FAIL  ${name}.tex with Tectonic: ${p}`);
       }
-    } catch {
-      failed.push(name);
-      console.log(`FAIL  ${name}.tex: see ${join(work, `${main}.log`)}`);
+    } catch (e) {
+      failed.push(`${name} (Tectonic)`);
+      const said = String((e as { stderr?: Buffer }).stderr ?? e).split('\n').filter((l) => l.startsWith('error:')).slice(0, 3).join(' | ');
+      console.log(`FAIL  ${name}.tex with Tectonic: ${said} (see ${join(tectonicOut, `${main}.log`)})`);
     }
   }
 }
@@ -225,9 +266,9 @@ for (const file of readdirSync(fixtures).filter((f) => f.endsWith('.tex') && f.i
 // when something failed.
 if (!failed.length) rmSync(work, { recursive: true, force: true });
 console.log(
-  `\ncompiled: ${passed}, failed: ${failed.length}, skipped: ${Object.keys(SKIP).length} files${failed.length ? ` (logs in ${work})` : ''}`,
+  `\ncompiled: ${passed} with pdfLaTeX, ${tectonicPassed.n} with Tectonic; failed: ${failed.length}, skipped: ${Object.keys(SKIP).length} files${failed.length ? ` (logs in ${work})` : ''}`,
 );
-console.log(`numbers compared with pdfLaTeX's .aux: ${compared.labels} labels and ${compared.cites} cites`);
+console.log(`numbers compared with the .aux of each: ${compared.labels} labels and ${compared.cites} cites`);
 console.log(`cite chips found in the PDF's text: ${compared.chips}`);
 console.log(`references list entries found in the PDF's text: ${compared.entries}`);
 process.exitCode = failed.length ? 1 : 0;

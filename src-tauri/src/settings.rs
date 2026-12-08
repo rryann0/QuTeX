@@ -5,7 +5,8 @@
 //! window"), Settings' "Layout for documents", the documents opened last, for
 //! the home screen's Recent (step 5), and whether the |ψ⟩ menu puts in a
 //! state's or gate's symbol alone (v0.2 step 4), and the Python picked for
-//! Bloch spheres and Qiskit code (v0.3 step 4). Never in the `.tex`.
+//! Bloch spheres and Qiskit code (v0.3 step 4), and which TeX compiles
+//! (v0.4 step 2). Never in the `.tex`.
 
 use crate::files;
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,10 @@ pub struct Settings {
     /// means QuTeX looks for one (python.rs).
     #[serde(default)]
     pub python: Option<String>,
+    /// Settings' "TeX": "auto" (the installed TeX, else Tectonic),
+    /// "installed" or "tectonic" (compile.rs, `TEX_CHOICES`).
+    #[serde(default = "auto")]
+    pub tex: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
@@ -59,9 +64,13 @@ fn by_document() -> String {
     LAYOUT_MODES[0].into()
 }
 
+fn auto() -> String {
+    "auto".into()
+}
+
 impl Default for Settings {
     fn default() -> Self {
-        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false, python: None }
+        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false, python: None, tex: auto() }
     }
 }
 

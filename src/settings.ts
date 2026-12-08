@@ -5,6 +5,8 @@
 // remembers it. Autosave (docs/SPEC.md, "Files"), also in the File menu. And
 // since v0.2 step 4, "Put in the symbol alone" for the |ψ⟩ menu's states and
 // gates (docs/SPEC.md, "Notation helpers"), which the menu reads as it opens.
+// Since v0.4 step 2, which TeX compiles (docs/SPEC.md, "Compiling"): the
+// installed one when there is one, else QuTeX's own, or either always.
 //
 // The app keeps both in its settings file (src-tauri/src/settings.rs); in a
 // plain browser, for the checks in scripts/, the page keeps them in
@@ -13,6 +15,8 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { LayoutName } from './view/TitleBar.tsx';
+import { NO_TEX_INFO, TEX_CHOICE_KEY } from './compile/backend.ts';
+import type { TexChoice, TexInfo } from './compile/backend.ts';
 
 export type LayoutMode = 'document' | 'page' | 'panes';
 
@@ -81,4 +85,43 @@ export async function setKetSymbolsSetting(on: boolean): Promise<void> {
 export function openSettings(): void {
   if (isTauri()) void invoke('open_settings').catch(() => {});
   else window.open('/?window=settings', 'qutex-settings', 'width=460,height=460');
+}
+
+// Settings' "TeX" (v0.4 step 2). What each choice says depends on what is
+// installed: `installed` is the installed TeX's name ("TeX Live 2026").
+export const TEX_CHOICES: { choice: TexChoice; label: string; about: (installed: string | null) => string }[] = [
+  {
+    choice: 'auto',
+    label: 'Automatic',
+    about: (installed) =>
+      installed ? `The TeX installed on this Mac, ${installed}. Without it, QuTeX’s own.` : 'No TeX is installed on this Mac, so QuTeX’s own.',
+  },
+  {
+    choice: 'installed',
+    label: 'The installed TeX',
+    about: (installed) =>
+      installed ? `pdfLaTeX, from ${installed}.` : 'None is installed on this Mac, so documents don’t compile until one is. MacTeX is the usual way to install it.',
+  },
+  {
+    choice: 'tectonic',
+    label: 'QuTeX’s own TeX',
+    about: () => 'Tectonic, with XeLaTeX, inside QuTeX. It gets each TeX file from the internet the first time a document needs it: about 23 MB for the first.',
+  },
+];
+
+// Which TeX compiles and what is installed, for Settings.
+export async function texSettings(): Promise<TexInfo> {
+  if (isTauri()) return invoke<TexInfo>('tex_info').catch(() => NO_TEX_INFO);
+  const choice = localStorage.getItem(TEX_CHOICE_KEY) ?? 'auto';
+  return fetch(`/__qutex/info?choice=${choice}`)
+    .then((r) => r.json() as Promise<TexInfo>)
+    .catch(() => NO_TEX_INFO);
+}
+
+// Saved, and every document window told (src/compile/compiler.ts,
+// texChanged): in the app by the back end's event, in a plain browser by
+// localStorage's storage event.
+export async function setTexChoice(choice: TexChoice): Promise<void> {
+  if (isTauri()) await invoke('set_tex_setting', { choice });
+  else localStorage.setItem(TEX_CHOICE_KEY, choice);
 }

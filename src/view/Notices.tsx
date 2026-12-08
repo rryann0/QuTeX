@@ -5,7 +5,9 @@
 // file moved, a paste that didn't read) is red and stays until it is fixed or
 // closed. Each can be closed with its ×. Notes are read out politely by a
 // screen reader; a problem is read out at once. A question (Qiskit code
-// pasted) has buttons, and stays until one is picked or it is closed.
+// pasted) has buttons, and stays until one is picked or it is closed. A note
+// that lasts (QuTeX's own TeX getting its files the first time) stays while
+// what it tells of goes on.
 
 import { useEffect, useState } from 'react';
 import type { Ref } from 'react';
@@ -20,6 +22,7 @@ export interface Notice {
   // A question (Qiskit code pasted: Run, or Paste as text): its buttons, and
   // it stays until one is picked or it is closed.
   actions?: { label: string; run: () => void }[];
+  stay?: boolean; // a note that stays until the window takes it away, or it is closed
 }
 
 export const NOTE_MS = 6000;
@@ -27,10 +30,10 @@ export const NOTE_MS = 6000;
 function NoticeView({ notice, onClose }: { notice: Notice; onClose: (key: string) => void }) {
   const [held, setHeld] = useState(false);
   useEffect(() => {
-    if (notice.problem || notice.actions || held) return;
+    if (notice.problem || notice.actions || notice.stay || held) return;
     const t = setTimeout(() => onClose(notice.key), NOTE_MS);
     return () => clearTimeout(t);
-  }, [notice.id, notice.key, notice.problem, notice.actions, held, onClose]);
+  }, [notice.id, notice.key, notice.problem, notice.actions, notice.stay, held, onClose]);
   const Icon = notice.problem ? CircleAlert : Info;
   return (
     <div

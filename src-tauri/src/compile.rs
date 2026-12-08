@@ -1,4 +1,7 @@
-//! Compiling with the TeX installed on the Mac (docs/SPEC.md, "Compiling").
+//! Compiling (docs/SPEC.md, "Compiling"), with the TeX installed on the Mac
+//! or, since v0.4 step 2, with the Tectonic inside the app (tectonic.rs):
+//! the installed TeX when there is one, else Tectonic, unless Settings picks
+//! one (his pick of 2026-12-07).
 //!
 //! The document's text, as the window shows it, is written into a build
 //! folder in the app's cache, and latexmk runs pdfLaTeX on it there. TeX
@@ -10,7 +13,7 @@
 //! What the log says is read by the front end, which puts each error on its
 //! block (src/compile/).
 
-use crate::files;
+use crate::{files, tectonic};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -50,21 +53,72 @@ pub(crate) fn find(program: &str) -> Option<PathBuf> {
     search_path().into_iter().map(|d| d.join(program)).find(|p| p.is_file())
 }
 
-#[derive(Serialize, Debug)]
-pub struct TexInfo {
-    /// latexmk and pdflatex were both found.
-    pub found: bool,
-    /// The TeX distribution, as pdflatex names it: "TeX Live 2026".
-    pub distribution: Option<String>,
+/// Settings' "TeX" choice: the installed TeX when there is one, else
+/// Tectonic ("auto"); always the installed one; or always Tectonic.
+pub const TEX_CHOICES: [&str; 3] = ["auto", "installed", "tectonic"];
+
+/// What compiles: latexmk with pdfLaTeX, or Tectonic with its cache.
+pub enum Engine {
+    Installed,
+    Tectonic { program: PathBuf, root: PathBuf },
 }
 
-pub fn info() -> TexInfo {
+impl Engine {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Engine::Installed => "pdflatex",
+            Engine::Tectonic { .. } => "tectonic",
+        }
+    }
+}
+
+fn installed() -> bool {
+    find("pdflatex").is_some() && find("latexmk").is_some()
+}
+
+/// The engine for Settings' `choice`, or None when it isn't there.
+pub fn engine(choice: &str, cache: &Path) -> Option<Engine> {
+    let own = || tectonic::program().map(|program| Engine::Tectonic { program, root: tectonic::root(cache) });
+    match choice {
+        "installed" => installed().then_some(Engine::Installed),
+        "tectonic" => own(),
+        _ => if installed() { Some(Engine::Installed) } else { own() },
+    }
+}
+
+#[derive(Serialize, Debug)]
+pub struct TexInfo {
+    /// There is a TeX to compile with: latexmk and pdflatex, or Tectonic.
+    pub found: bool,
+    /// The TeX that compiles: "TeX Live 2026", as pdflatex names it, or
+    /// "Tectonic 0.17.0".
+    pub distribution: Option<String>,
+    /// "pdflatex" or "tectonic", when found.
+    pub engine: Option<&'static str>,
+    /// Tectonic has its TeX files (always true for the installed TeX).
+    pub ready: bool,
+    /// The installed TeX, for Settings, whichever compiles: "TeX Live 2026",
+    /// or "TeX" when pdflatex doesn't say. None when there is none.
+    pub installed: Option<String>,
+    /// Settings' choice.
+    pub choice: String,
+}
+
+pub fn info(choice: &str, cache: &Path) -> TexInfo {
     let pdflatex = find("pdflatex");
-    let distribution = pdflatex.as_ref().and_then(|p| {
+    let named = pdflatex.as_ref().and_then(|p| {
         let out = Command::new(p).arg("--version").stdin(Stdio::null()).output().ok()?;
         distribution(&String::from_utf8_lossy(&out.stdout))
     });
-    TexInfo { found: pdflatex.is_some() && find("latexmk").is_some(), distribution }
+    let installed = installed().then(|| named.clone().unwrap_or_else(|| "TeX".into()));
+    let choice = if TEX_CHOICES.contains(&choice) { choice } else { TEX_CHOICES[0] };
+    let engine = engine(choice, cache);
+    let (distribution, ready) = match &engine {
+        Some(Engine::Installed) => (named, true),
+        Some(Engine::Tectonic { root, .. }) => (Some(format!("Tectonic {}", tectonic::VERSION)), tectonic::ready(root)),
+        None => (None, false),
+    };
+    TexInfo { found: engine.is_some(), distribution, engine: engine.as_ref().map(Engine::name), ready, installed, choice: choice.into() }
 }
 
 /// "pdfTeX 3.141592653-2.6-1.40.29 (TeX Live 2026)" gives "TeX Live 2026".
@@ -109,6 +163,16 @@ pub struct Compiled {
     /// What BibTeX wrote for a document with a .bib (its .bbl), for the
     /// numbers the cites print. None when there is none.
     pub bbl: Option<String>,
+    /// "pdflatex" or "tectonic": how to read the log.
+    pub engine: &'static str,
+    /// Tectonic's `error:` and `warning:` lines, which name the file and
+    /// line its log doesn't ('' for pdfLaTeX).
+    pub diagnostics: String,
+    /// Tectonic couldn't fetch TeX files: the ones it named, or none named
+    /// when it got none at all (no internet on its first run).
+    pub not_fetched: Option<Vec<String>>,
+    /// How many TeX files Tectonic fetched.
+    pub fetched: usize,
 }
 
 /// Process groups of the compiles running now, stopped if the app quits.
@@ -143,7 +207,7 @@ impl Drop for Claim {
     }
 }
 
-fn stop_group(group: i32) {
+pub(crate) fn stop_group(group: i32) {
     #[cfg(unix)]
     // SAFETY: killpg only sends a signal; the group is one this app started.
     unsafe {
@@ -151,6 +215,18 @@ fn stop_group(group: i32) {
     }
     #[cfg(not(unix))]
     let _ = group;
+}
+
+pub(crate) fn track(group: i32) {
+    if let Ok(mut running) = RUNNING.lock() {
+        running.push(group);
+    }
+}
+
+pub(crate) fn untrack(group: i32) {
+    if let Ok(mut running) = RUNNING.lock() {
+        running.retain(|&g| g != group);
+    }
 }
 
 /// Stops every compile still running (the app is quitting).
@@ -162,7 +238,15 @@ pub fn stop_all() {
 
 /// Compiles `text` as the file `name` in `build`, in the folder `folder`
 /// (the document's; the build folder itself for a document not saved yet).
-pub fn compile(build: &Path, name: &str, folder: Option<&Path>, text: &str, limit: Duration) -> Result<Compiled, String> {
+/// `fetching` hears how many files Tectonic has fetched, as it fetches.
+pub fn compile(engine: &Engine, build: &Path, name: &str, folder: Option<&Path>, text: &str, limit: Duration, fetching: &(dyn Fn(usize) + Sync)) -> Result<Compiled, String> {
+    match engine {
+        Engine::Installed => compile_latexmk(build, name, folder, text, limit),
+        Engine::Tectonic { program, root } => compile_tectonic(program, root, build, name, folder, text, limit, fetching),
+    }
+}
+
+fn compile_latexmk(build: &Path, name: &str, folder: Option<&Path>, text: &str, limit: Duration) -> Result<Compiled, String> {
     let latexmk = find("latexmk").ok_or("TeX isn't installed.")?;
     let _claim = Claim::take(build);
     fs::create_dir_all(build).map_err(|e| format!("Couldn't make the build folder: {e}."))?;
@@ -194,9 +278,7 @@ pub fn compile(build: &Path, name: &str, folder: Option<&Path>, text: &str, limi
     let start = Instant::now();
     let mut child = command.spawn().map_err(|e| format!("Couldn't start latexmk: {e}."))?;
     let group = i32::try_from(child.id()).unwrap_or(0);
-    if let Ok(mut running) = RUNNING.lock() {
-        running.push(group);
-    }
+    track(group);
     let mut timed_out = false;
     let status = loop {
         match child.try_wait() {
@@ -211,9 +293,7 @@ pub fn compile(build: &Path, name: &str, folder: Option<&Path>, text: &str, limi
         }
     };
     let seconds = start.elapsed().as_secs_f64();
-    if let Ok(mut running) = RUNNING.lock() {
-        running.retain(|&g| g != group);
-    }
+    untrack(group);
 
     let exit = if timed_out { None } else { status.and_then(|s| s.code()) };
     let log = fs::read(build.join(format!("{stem}.log"))).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
@@ -229,7 +309,73 @@ pub fn compile(build: &Path, name: &str, folder: Option<&Path>, text: &str, limi
     }
     let source = tex.to_string_lossy().into_owned();
     let bbl = fs::read(build.join(format!("{stem}.bbl"))).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
-    Ok(Compiled { exit, timed_out, log, output, pdf, source, seconds, bbl })
+    Ok(Compiled { exit, timed_out, log, output, pdf, source, seconds, bbl, engine: "pdflatex", diagnostics: String::new(), not_fetched: None, fetched: 0 })
+}
+
+/// Tectonic's diagnostics kept for the page: its `error:` and `warning:`
+/// lines, up to this many bytes (a missing package can bring hundreds).
+const DIAGNOSTICS_KEPT: usize = 60_000;
+
+#[allow(clippy::too_many_arguments)]
+fn compile_tectonic(
+    program: &Path,
+    root: &Path,
+    build: &Path,
+    name: &str,
+    folder: Option<&Path>,
+    text: &str,
+    limit: Duration,
+    fetching: &(dyn Fn(usize) + Sync),
+) -> Result<Compiled, String> {
+    let _claim = Claim::take(build);
+    fs::create_dir_all(build).map_err(|e| format!("Couldn't make the build folder: {e}."))?;
+    let tex = build.join(name);
+    fs::write(&tex, text).map_err(|e| format!("Couldn't write the build copy: {e}."))?;
+    let stem = name.strip_suffix(".tex").unwrap_or(name);
+    // What the last run left mustn't pass for this one's.
+    for ext in ["log", "pdf", "bbl"] {
+        let _ = fs::remove_file(build.join(format!("{stem}.{ext}")));
+    }
+    let extra = tectonic::prepare(root)?;
+    let folder = folder.filter(|f| f.is_dir());
+    // The document's folder first, as TeX looks beside the document before
+    // its own files.
+    let search: Vec<PathBuf> = folder.map(Path::to_path_buf).into_iter().chain([extra]).collect();
+    let start = Instant::now();
+    let run = tectonic::run(program, root, &tex, build, folder.unwrap_or(build), &search, limit, fetching)?;
+    let seconds = start.elapsed().as_secs_f64();
+
+    let not_fetched = tectonic::not_fetched(&run.diagnostics);
+    let exit = if run.timed_out {
+        None
+    } else if not_fetched.is_some() {
+        Some(1)
+    } else if tectonic::tex_errors(&run.diagnostics) {
+        Some(12)
+    } else {
+        run.exit
+    };
+    let log = fs::read(build.join(format!("{stem}.log"))).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let mut pdf = None;
+    if exit == Some(0)
+        && let Ok(bytes) = fs::read(build.join(format!("{stem}.pdf")))
+    {
+        let shown = build.join(SHOWN);
+        files::write_bytes(&shown, &bytes)?;
+        pdf = Some(shown.to_string_lossy().into_owned());
+    }
+    let mut diagnostics = String::new();
+    for line in run.diagnostics.lines().filter(|l| l.starts_with("error: ") || l.starts_with("warning: ")) {
+        if diagnostics.len() + line.len() > DIAGNOSTICS_KEPT {
+            break;
+        }
+        diagnostics.push_str(line);
+        diagnostics.push('\n');
+    }
+    let output = tail(&format!("{}{}", run.notes, run.diagnostics), 4000);
+    let bbl = fs::read(build.join(format!("{stem}.bbl"))).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
+    let source = tex.to_string_lossy().into_owned();
+    Ok(Compiled { exit, timed_out: run.timed_out, log, output, pdf, source, seconds, bbl, engine: "tectonic", diagnostics, not_fetched, fetched: run.fetched })
 }
 
 fn tail(text: &str, max: usize) -> String {
@@ -247,9 +393,15 @@ const PICTURES_KEPT: usize = 200;
 /// circuit on a page of its own, compiled in a folder of its own under
 /// `circuits/` and kept there, so a circuit already drawn isn't compiled
 /// again, even after the app restarts. Err says why TeX couldn't draw it.
-pub fn circuit_picture(cache: &Path, text: &str, limit: Duration) -> Result<Vec<u8>, String> {
+pub fn circuit_picture(engine: &Engine, cache: &Path, text: &str, limit: Duration) -> Result<Vec<u8>, String> {
     let folder = cache.join("circuits");
-    let build = folder.join(format!("{:016x}", fnv(text)));
+    // Tectonic's pictures are its own, so switching TeX in Settings draws
+    // them again (pdfLaTeX's keep the names they had before v0.4 step 2).
+    let key = match engine {
+        Engine::Installed => fnv(text),
+        Engine::Tectonic { .. } => fnv(&format!("tectonic\n{text}")),
+    };
+    let build = folder.join(format!("{key:016x}"));
     let name = "circuit.tex";
     // The text is compared too: two circuits whose names happened to match
     // mustn't share a picture.
@@ -258,20 +410,37 @@ pub fn circuit_picture(cache: &Path, text: &str, limit: Duration) -> Result<Vec<
     {
         return Ok(bytes);
     }
-    let done = compile(&build, name, None, text, limit)?;
+    let done = compile(engine, &build, name, None, text, limit, &|_| {})?;
     let Some(pdf) = done.pdf else {
-        return Err(if done.timed_out { "TeX took too long to draw the circuit.".into() } else { first_error(&done.log, &done.output) });
+        return Err(if done.timed_out {
+            "TeX took too long to draw the circuit.".into()
+        } else if let Some(files) = &done.not_fetched {
+            couldnt_fetch(files)
+        } else {
+            first_error(&done.log, &done.output)
+        });
     };
     let bytes = fs::read(pdf).map_err(|e| format!("Couldn't read the picture: {e}."))?;
     prune(&folder, &build, PICTURES_KEPT);
     Ok(bytes)
 }
 
+/// Why a picture couldn't be drawn when Tectonic couldn't fetch files.
+fn couldnt_fetch(files: &[String]) -> String {
+    match files {
+        [] => "QuTeX couldn’t get TeX’s files: it needs the internet the first time.".into(),
+        [one] => format!("QuTeX couldn’t get the TeX file {one}: it needs the internet to fetch it."),
+        _ => format!("QuTeX couldn’t get the TeX files {}: it needs the internet to fetch them.", files.join(", ")),
+    }
+}
+
 /// TeX's first error, from its log: "Undefined control sequence."
 fn first_error(log: &str, output: &str) -> String {
     let from_log = log.lines().find_map(|l| {
         if let Some(rest) = l.strip_prefix("! ") {
-            return Some(rest.trim().to_string());
+            // Tectonic writes LaTeX's errors as "! ! LaTeX Error: … not found.."
+            let rest = rest.trim().trim_start_matches("! ");
+            return Some(rest.strip_suffix("..").map(|r| format!("{r}.")).unwrap_or_else(|| rest.to_string()));
         }
         // -file-line-error: "/path/circuit.tex:5: Undefined control sequence."
         let (_, rest) = l.split_once(".tex:")?;
@@ -326,7 +495,7 @@ mod tests {
 
     // The tests that run TeX say so and pass when there is none.
     fn has_tex() -> bool {
-        let found = info().found;
+        let found = installed();
         if !found {
             eprintln!("no TeX on this computer: skipped");
         }
@@ -372,7 +541,7 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("part.tex"), "from the folder\n").unwrap();
         let build = build_dir(&dir, "k", "my paper.tex");
-        let done = compile(&build, "my paper.tex", Some(&folder), GOOD, TIME_LIMIT).unwrap();
+        let done = compile(&Engine::Installed, &build, "my paper.tex", Some(&folder), GOOD, TIME_LIMIT, &|_| {}).unwrap();
         assert_eq!(done.exit, Some(0), "{}", done.output);
         assert!(done.log.contains("part.tex"), "{}", done.log);
         let pdf = PathBuf::from(done.pdf.unwrap());
@@ -391,17 +560,17 @@ mod tests {
         }
         let dir = scratch();
         let build = build_dir(&dir, "k", "paper.tex");
-        let good = compile(&build, "paper.tex", None, "\\documentclass{article}\n\\begin{document}\nGood.\n\\end{document}\n", TIME_LIMIT).unwrap();
+        let good = compile(&Engine::Installed, &build, "paper.tex", None, "\\documentclass{article}\n\\begin{document}\nGood.\n\\end{document}\n", TIME_LIMIT, &|_| {}).unwrap();
         let shown = fs::read(good.pdf.as_ref().unwrap()).unwrap();
         let bad = "\\documentclass{article}\n\\begin{document}\n\nAn error: \\foo{} here.\n\n\\end{document}\n";
-        let done = compile(&build, "paper.tex", None, bad, TIME_LIMIT).unwrap();
+        let done = compile(&Engine::Installed, &build, "paper.tex", None, bad, TIME_LIMIT, &|_| {}).unwrap();
         assert_eq!(done.exit, Some(12));
         assert!(done.pdf.is_none());
         assert!(done.log.contains(&format!("{}:4: Undefined control sequence.", done.source)), "{}", done.log);
         assert_eq!(fs::read(build.join(SHOWN)).unwrap(), shown);
         // Asked again with the same text, latexmk doesn't run TeX but still
         // says there are errors, and the log still has them.
-        let again = compile(&build, "paper.tex", None, bad, TIME_LIMIT).unwrap();
+        let again = compile(&Engine::Installed, &build, "paper.tex", None, bad, TIME_LIMIT, &|_| {}).unwrap();
         assert_eq!(again.exit, Some(12));
         assert!(again.log.contains("paper.tex:4: Undefined control sequence."));
     }
@@ -416,8 +585,8 @@ mod tests {
         let text = |n: usize| format!("\\documentclass{{article}}\n\\begin{{document}}\n{}\n\\end{{document}}\n", "Words. ".repeat(200 * n));
         let (a, b) = (text(1), text(3));
         let build2 = build.clone();
-        let other = std::thread::spawn(move || compile(&build2, "paper.tex", None, &b, TIME_LIMIT).unwrap());
-        let first = compile(&build, "paper.tex", None, &a, TIME_LIMIT).unwrap();
+        let other = std::thread::spawn(move || compile(&Engine::Installed, &build2, "paper.tex", None, &b, TIME_LIMIT, &|_| {}).unwrap());
+        let first = compile(&Engine::Installed, &build, "paper.tex", None, &a, TIME_LIMIT, &|_| {}).unwrap();
         let second = other.join().unwrap();
         // Each made a whole PDF: one cross-reference table, at the end.
         for done in [first, second] {
@@ -441,7 +610,7 @@ mod tests {
         fs::write(folder.join("latexmkrc"), format!("system('touch {}');\n", marker.display())).unwrap();
         fs::write(folder.join(".latexmkrc"), format!("system('touch {}');\n", marker.display())).unwrap();
         fs::write(folder.join("part.tex"), "x\n").unwrap();
-        let done = compile(&build_dir(&dir, "k", "a.tex"), "a.tex", Some(&folder), GOOD, TIME_LIMIT).unwrap();
+        let done = compile(&Engine::Installed, &build_dir(&dir, "k", "a.tex"), "a.tex", Some(&folder), GOOD, TIME_LIMIT, &|_| {}).unwrap();
         assert_eq!(done.exit, Some(0), "{}", done.output);
         assert!(!marker.exists());
     }
@@ -454,17 +623,17 @@ mod tests {
             return;
         }
         let dir = scratch();
-        let first = circuit_picture(&dir, CIRCUIT, TIME_LIMIT).unwrap();
+        let first = circuit_picture(&Engine::Installed, &dir, CIRCUIT, TIME_LIMIT).unwrap();
         assert!(first.starts_with(b"%PDF"));
         let folders: Vec<_> = fs::read_dir(dir.join("circuits")).unwrap().flatten().collect();
         assert_eq!(folders.len(), 1);
         // Asked again, the picture kept is given at once, without TeX.
         let start = Instant::now();
-        assert_eq!(circuit_picture(&dir, CIRCUIT, TIME_LIMIT).unwrap(), first);
+        assert_eq!(circuit_picture(&Engine::Installed, &dir, CIRCUIT, TIME_LIMIT).unwrap(), first);
         assert!(start.elapsed() < Duration::from_millis(100));
         // A circuit TeX can't draw says why.
         let bad = CIRCUIT.replace("\\gate{H}", "\\nosuchgate{H}");
-        let why = circuit_picture(&dir, &bad, TIME_LIMIT).unwrap_err();
+        let why = circuit_picture(&Engine::Installed, &dir, &bad, TIME_LIMIT).unwrap_err();
         assert_eq!(why, "Undefined control sequence.");
     }
 
@@ -500,9 +669,102 @@ mod tests {
         let dir = scratch();
         let looping = "\\documentclass{article}\n\\begin{document}\n\\def\\a{\\a}\\a\n\\end{document}\n";
         let start = Instant::now();
-        let done = compile(&build_dir(&dir, "k", "loop.tex"), "loop.tex", None, looping, Duration::from_secs(2)).unwrap();
+        let done = compile(&Engine::Installed, &build_dir(&dir, "k", "loop.tex"), "loop.tex", None, looping, Duration::from_secs(2), &|_| {}).unwrap();
         assert!(done.timed_out);
         assert_eq!(done.exit, None);
         assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    // ---- Tectonic (v0.4 step 2) ----
+    //
+    // They share one cache that lasts, under target/, so its TeX files are
+    // fetched once (about 23 MB), not on every run. Without the program
+    // (`npm run tectonic`) they say so and pass.
+
+    fn tectonic_engine() -> Option<Engine> {
+        let Some(program) = tectonic::program() else {
+            eprintln!("no Tectonic in src-tauri/binaries (npm run tectonic): skipped");
+            return None;
+        };
+        Some(Engine::Tectonic { program, root: Path::new(env!("CARGO_MANIFEST_DIR")).join("target/tectonic-test-cache") })
+    }
+
+    #[test]
+    fn tectonic_compiles_in_the_documents_folder() {
+        let Some(engine) = tectonic_engine() else { return };
+        let dir = scratch();
+        let folder = dir.join("My Paper");
+        fs::create_dir_all(folder.join("figures")).unwrap();
+        fs::write(folder.join("part.tex"), "from the folder\n").unwrap();
+        fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/figures/grover-success.png"), folder.join("figures/g.png")).unwrap();
+        fs::write(folder.join("refs.bib"), "@book{nc, author = {Nielsen, Michael A. and Chuang, Isaac L.}, title = {Quantum Computation}, year = {2000}, publisher = {CUP}}\n").unwrap();
+        let text = "\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\nHello \\input{part} world~\\cite{nc}.\n\\includegraphics[width=2cm]{figures/g.png}\n\\bibliographystyle{plain}\n\\bibliography{refs}\n\\end{document}\n";
+        let build = build_dir(&dir, "k", "my paper.tex");
+        let done = compile(&engine, &build, "my paper.tex", Some(&folder), text, TIME_LIMIT, &|_| {}).unwrap();
+        assert_eq!(done.exit, Some(0), "{}", done.output);
+        assert_eq!(done.engine, "tectonic");
+        assert!(done.bbl.as_deref().is_some_and(|b| b.contains("\\bibitem{nc}")), "{:?}", done.bbl);
+        let pdf = PathBuf::from(done.pdf.unwrap());
+        assert!(fs::read(&pdf).unwrap().starts_with(b"%PDF"));
+        place(&pdf, &folder.join("my paper.tex")).unwrap();
+        let mut names: Vec<String> = fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["figures", "my paper.pdf", "part.tex", "refs.bib"]);
+    }
+
+    #[test]
+    fn tectonic_lists_every_error_and_keeps_the_last_good_pdf() {
+        let Some(engine) = tectonic_engine() else { return };
+        let dir = scratch();
+        let build = build_dir(&dir, "k", "paper.tex");
+        let good = compile(&engine, &build, "paper.tex", None, "\\documentclass{article}\n\\begin{document}\nGood.\n\\end{document}\n", TIME_LIMIT, &|_| {}).unwrap();
+        let shown = fs::read(good.pdf.as_ref().unwrap()).unwrap();
+        let bad = "\\documentclass{article}\n\\begin{document}\n\nAn error: \\foo{} here.\n\nAnd \\bar{} there.\n\n\\end{document}\n";
+        let done = compile(&engine, &build, "paper.tex", None, bad, TIME_LIMIT, &|_| {}).unwrap();
+        assert_eq!(done.exit, Some(12));
+        assert!(done.pdf.is_none());
+        assert!(done.diagnostics.contains("error: paper.tex:4: Undefined control sequence"), "{}", done.diagnostics);
+        assert!(done.diagnostics.contains("error: paper.tex:6: "), "{}", done.diagnostics);
+        assert!(done.log.contains("! Undefined control sequence."), "{}", done.log);
+        assert_eq!(fs::read(build.join(SHOWN)).unwrap(), shown);
+        assert_eq!(done.not_fetched, None);
+    }
+
+    #[test]
+    fn tectonic_draws_a_circuit_with_quantikz2() {
+        let Some(engine) = tectonic_engine() else { return };
+        let dir = scratch();
+        let first = circuit_picture(&engine, &dir, CIRCUIT, TIME_LIMIT).unwrap();
+        assert!(first.starts_with(b"%PDF"));
+        let bad = CIRCUIT.replace("\\gate{H}", "\\nosuchgate{H}");
+        assert_eq!(circuit_picture(&engine, &dir, &bad, TIME_LIMIT).unwrap_err(), "Undefined control sequence.");
+        // pdfLaTeX's picture of the same circuit is a folder of its own.
+        if has_tex() {
+            circuit_picture(&Engine::Installed, &dir, CIRCUIT, TIME_LIMIT).unwrap();
+            assert_eq!(fs::read_dir(dir.join("circuits")).unwrap().count(), 3);
+        }
+    }
+
+    #[test]
+    fn tectonic_that_loops_is_stopped() {
+        let Some(engine) = tectonic_engine() else { return };
+        let dir = scratch();
+        let looping = "\\documentclass{article}\n\\begin{document}\n\\def\\a{\\a}\\a\n\\end{document}\n";
+        let start = Instant::now();
+        let done = compile(&engine, &build_dir(&dir, "k", "loop.tex"), "loop.tex", None, looping, Duration::from_secs(2), &|_| {}).unwrap();
+        assert!(done.timed_out);
+        assert_eq!(done.exit, None);
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn the_choice_picks_the_engine() {
+        let cache = Path::new("/c");
+        let on_mac = installed();
+        assert_eq!(engine("installed", cache).map(|e| e.name()), on_mac.then_some("pdflatex"));
+        assert_eq!(engine("tectonic", cache).map(|e| e.name()), tectonic::program().map(|_| "tectonic"));
+        let auto = engine("auto", cache).map(|e| e.name());
+        assert_eq!(auto, if on_mac { Some("pdflatex") } else { tectonic::program().map(|_| "tectonic") });
+        assert_eq!(info("nonsense", cache).choice, "auto");
     }
 }

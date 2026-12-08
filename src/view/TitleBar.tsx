@@ -166,19 +166,31 @@ export function CompileBar(props: {
 const ROWS = 3;
 const NAME_KEPT = 120;
 // The widest words the compile state shows while a document is edited
-// (src/compile/status.ts); "Couldn’t compile" and "No TeX found" are wider,
-// but rare, and counting them cost the sample its one row at 1470.
+// (src/compile/status.ts); "Couldn’t compile", "No TeX found" and "Getting
+// TeX files…" are wider, but rare, and counting them cost the sample its
+// one row at 1470. A step they take comes back when they go.
 const WIDEST_STATES = ['PDF out of date'];
 let measurer: CanvasRenderingContext2D | null = null;
 function useTight(header: RefObject<HTMLElement | null>): number {
   const [level, setLevel] = useState(0);
   const short = useRef<number[]>([]); // the room at each level when it ran short (negative)
   const gave = useRef<number[]>([]); // the room each level made, measured once in it
+  const rare = useRef<boolean[]>([]); // each level ran short only by the rare words
   useLayoutEffect(() => {
     const el = header.current;
     if (!el) return;
     const spacer = el.querySelector<HTMLElement>(':scope > .spacer');
     const name = el.querySelector<HTMLElement>('.docname-text');
+    const widestIn = (ctx: CanvasRenderingContext2D) => Math.max(...WIDEST_STATES.map((t) => ctx.measureText(t).width));
+    // How much wider than those the words are now, shown or kept for
+    // VoiceOver.
+    const statusOver = () => {
+      const lbl = el.querySelector<HTMLElement>('.compile-state .lbl');
+      const ctx = (measurer ??= document.createElement('canvas').getContext('2d'));
+      if (!lbl || !ctx) return 0;
+      ctx.font = getComputedStyle(lbl).font;
+      return Math.max(0, Math.ceil(ctx.measureText(lbl.textContent ?? '').width - widestIn(ctx)));
+    };
     // The compile state's words change as it compiles ("PDF up to date",
     // "PDF out of date", "Compiling…"), so the room is measured as if they
     // were its widest. Else a wider state took the toolbar a step down while
@@ -191,8 +203,7 @@ function useTight(header: RefObject<HTMLElement | null>): number {
       const ctx = (measurer ??= document.createElement('canvas').getContext('2d'));
       if (!ctx) return 0;
       ctx.font = style.font;
-      const widest = Math.max(...WIDEST_STATES.map((t) => ctx.measureText(t).width));
-      return Math.max(0, Math.ceil(widest - lbl.getBoundingClientRect().width));
+      return Math.max(0, Math.ceil(widestIn(ctx) - lbl.getBoundingClientRect().width));
     };
     // The room left at the right end: the spacer's width, or less than
     // nothing when the last button runs past the toolbar's padding.
@@ -217,10 +228,18 @@ function useTight(header: RefObject<HTMLElement | null>): number {
       const free = room() - (name ? name.scrollWidth - name.clientWidth : 0);
       if (room() < -1 && level < ROWS) {
         short.current[level] = free;
+        rare.current[level] = room() + statusOver() >= -1;
         setLevel(level + 1);
         return;
       }
       if (level === 0) return;
+      // Taken for words like "Getting TeX files…", which have gone: back.
+      if (rare.current[level - 1] && statusOver() === 0) {
+        rare.current[level - 1] = false;
+        gave.current[level] = 0;
+        setLevel(level - 1);
+        return;
+      }
       if (!gave.current[level]) gave.current[level] = Math.max(1, free - short.current[level - 1]);
       // A step comes back with 4px to spare: the compile state's words are
       // counted at their widest, so they no longer move the room.

@@ -16,6 +16,7 @@
 //   node scripts/shoot.ts v0.3-step-3 image            v0.3 step 3: image figures: Figure, widths, drop and paste, the test file, Three panes
 //   node scripts/shoot.ts v0.3-step-5 cite             v0.3 step 5: citations: chips, the References block and panel, the picker, Style, a written list
 //   node scripts/shoot.ts v0.4-step-1 popup            v0.4 step 1: the cite chip's popup, Use natbib, natbib's other commands, REVTeX
+//   node scripts/shoot.ts v0.4-step-2 tectonic         v0.4 step 2: QuTeX's own TeX: its first download, a later one, no internet, Settings
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -37,7 +38,7 @@ import { blochFrom } from '../src/sim/bloch.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation', 'narrow', 'histogram', 'image', 'bloch' or 'cite': one set of pictures alone
+const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation', 'narrow', 'histogram', 'image', 'bloch', 'cite', 'popup' or 'tectonic': one set of pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -167,6 +168,10 @@ type CompileShot = {
   height?: number;
   // Returns the page to take, when that isn't the main window.
   run: (page: Page) => Promise<Page | void>;
+  // Which TeX the page picks (Settings), and the dev server's Tectonic cache
+  // and internet (v0.4 step 2).
+  tex?: { choice?: string; fresh?: boolean; keep?: boolean; offline?: boolean };
+  info?: object; // what /__qutex/info answers instead
 };
 
 const compiledNow = (page: Page) =>
@@ -2230,11 +2235,126 @@ const popup: CompileShot[] = [
   },
 ];
 
+// v0.4 step 2: QuTeX's own TeX, Tectonic. The dev server runs it on a fresh
+// cache, as a new user's first compile, kept between the shots that say
+// keep; the internet is taken away with offline (scripts/dev-compile.ts).
+type Status = ReturnType<ReturnType<Q['compiler']>['getStatus']>;
+const statusIs = (page: Page, test: (s: Status) => boolean, timeout = 60000) =>
+  page.waitForFunction(
+    (source) => (0, eval)(`(${source})`)((window as unknown as Required<DevHooks>).qutex.compiler().getStatus()),
+    test.toString(),
+    { timeout, polling: 50 },
+  );
+const withPackages = (text: string, ...packages: string[]) => text.replace(/^(\\documentclass[^\n]*\n)/, `$1${packages.map((p) => `\\usepackage{${p}}\n`).join('')}`);
+async function showText(page: Page, name: string, text: string) {
+  await page.evaluate(([n, t]) => (window as unknown as Required<DevHooks>).showTex(n, t), [name, text]);
+  await page.waitForFunction((t) => (window as unknown as { currentTex?: () => string }).currentTex?.() === t, text);
+}
+// What the dev server says when QuTeX's own TeX is the only one.
+const OWN_ONLY = { found: true, distribution: 'Tectonic 0.17.0', engine: 'tectonic', ready: true, installed: null, choice: 'auto' };
+const settingsShown = async (page: Page) => {
+  await page.waitForSelector('.settings-window input[name="tex"]:checked');
+  await page.waitForFunction(() => document.querySelector('.python-line')?.textContent?.startsWith('Qiskit'), null, { timeout: 30000 });
+};
+
+const tectonic: CompileShot[] = [
+  {
+    png: 'first-fetch.png',
+    tex: { choice: 'tectonic', fresh: true },
+    about:
+      'The first compile with QuTeX’s own TeX (Page), as on a Mac without TeX: the toolbar says “Getting TeX files…” while Tectonic fetches what it needs, about 23 MB, and the note at the bottom right says why, once. It stays until the PDF is there.',
+    run: async (page) => {
+      await inPage(page, (q) => q.showSample(), null);
+      await statusIs(page, (s) => s.running && (s.fetching ?? 0) > 0);
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'first-fetch-panes.png',
+    tex: { choice: 'tectonic', keep: true },
+    about: 'The same first compile in Three panes: the PDF pane says the first PDF takes longer, and that after it QuTeX compiles without the internet.',
+    run: async (page) => {
+      await inPage(page, (q) => q.showSample(), null);
+      await toPanes(page);
+      await statusIs(page, (s) => s.running && s.firstFetch);
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'first-done.png',
+    tex: { choice: 'tectonic', keep: true },
+    about:
+      'Its files fetched: PDF up to date, and the note gone. The status bar names the TeX, XeLaTeX from Tectonic 0.17.0, inside QuTeX. The circuit is drawn with quantikz2, which ships with QuTeX, as Tectonic’s TeX files are from 2022 and have only the first quantikz.',
+    run: async (page) => {
+      await inPage(page, (q) => q.showSample(), null);
+      await statusIs(page, (s) => s.upToDate && !s.running && s.pdf !== null, 180000);
+      await page.waitForFunction(() => /Tectonic/.test(document.querySelector('.statusbar')?.textContent ?? ''));
+    },
+  },
+  {
+    png: 'later-fetch.png',
+    tex: { choice: 'tectonic', keep: true },
+    about:
+      'Later, a document that uses packages no document has used before (here tcolorbox and listings): “Getting TeX files…” again while Tectonic fetches them, without the note, which comes only the first time.',
+    run: async (page) => {
+      await showText(page, 'boxes.tex', withPackages(SMALL, 'tcolorbox', 'listings'));
+      await statusIs(page, (s) => s.running && (s.fetching ?? 0) > 0 && !s.firstFetch);
+      await page.waitForTimeout(150);
+    },
+  },
+  {
+    png: 'later-offline.png',
+    tex: { choice: 'tectonic', keep: true, offline: true },
+    about:
+      'A new package with no internet (here siunitx; Three panes): “Couldn’t get TeX files”, and the note names the file and says what to do. No TeX errors are listed, as they are only what the missing package left undefined.',
+    run: async (page) => {
+      await showText(page, 'units.tex', withPackages(SMALL, 'siunitx'));
+      await toPanes(page);
+      await statusIs(page, (s) => !s.running && s.notFetched !== null, 120000);
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'offline-first.png',
+    tex: { choice: 'tectonic', fresh: true, offline: true },
+    about: 'The first compile with no internet (Three panes): it can’t start without its TeX files, and says so.',
+    run: async (page) => {
+      await inPage(page, (q) => q.showSample(), null);
+      await toPanes(page);
+      await statusIs(page, (s) => !s.running && s.notFetched !== null, 120000);
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'settings-tex.png',
+    width: 460,
+    height: 800,
+    url: '?window=settings',
+    tex: {},
+    about: 'The Settings window, now 800 tall, on a Mac with TeX installed: a new group before Python, the TeX for the PDF. Automatic uses the installed one, and QuTeX’s own when there is none.',
+    run: settingsShown,
+  },
+  {
+    png: 'settings-no-tex.png',
+    width: 460,
+    height: 800,
+    url: '?window=settings',
+    tex: {},
+    info: OWN_ONLY,
+    about: 'The same on a Mac with no TeX: Automatic says it uses QuTeX’s own, and The installed TeX says none is there.',
+    run: settingsShown,
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
+const texTest = (r: object) =>
+  fetch('http://localhost:1421/__qutex/tex-test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(r) }).then((res) => {
+    if (!res.ok) throw new Error(`tex-test: HTTP ${res.status}`);
+  });
 await server.listen();
 const browser = await webkit.launch();
 try {
@@ -2268,7 +2388,13 @@ try {
     const context = await browser.newContext({ viewport: { width: s.width ?? 1470, height: s.height ?? 956 }, deviceScaleFactor: 2 });
     const p = await context.newPage();
     p.on('pageerror', (e) => console.error('page error:', e.message));
-    if (s.png === 'no-tex.png') await p.route('**/__qutex/info', (r) => r.fulfill({ json: { found: false, distribution: null } }));
+    if (s.png === 'no-tex.png') await p.route(/\/__qutex\/info/, (r) => r.fulfill({ json: { found: false, distribution: null, engine: null, ready: false, installed: null, choice: 'installed' } }));
+    if (s.info) await p.route(/\/__qutex\/info/, (r) => r.fulfill({ json: s.info }));
+    if (s.tex) {
+      const { choice, ...test } = s.tex;
+      if (choice) await context.addInitScript((c) => localStorage.setItem('qutex-tex', c), choice);
+      await texTest(test);
+    }
     await p.goto(`http://localhost:1421/${s.url ?? ''}`);
     await p.waitForFunction(() => 'qutex' in window || document.querySelector('.settings-window'));
     await p.evaluate(() => document.fonts.ready);
@@ -2278,6 +2404,7 @@ try {
     console.log('wrote', out + s.png);
     await context.close();
   }
+  if (compileShots.some((s) => s.tex)) await texTest({});
 } finally {
   await browser.close();
   await server.close();
@@ -2333,6 +2460,8 @@ const real = [
   { png: 'real-natbib-panel.png', about: 'The same, with the panel opened by the block’s double click: the rows have no numbers in author-year style, and the Style menu keeps plainnat beside plain and unsrt. (The blue circle in the text is macOS’s Writing Tools button again.)' },
   { png: 'real-writing-tools-before.png', about: 'The Writing Tools button, before (v0.4 step 1): the real app (release build, scratch home) built without the new code, on a copy of citations.tex. A double click on the third reference selected the References block and opened the panel; macOS put its Writing Tools button (the blue circle, a 53×48 window of the app’s own) at the left of the second paragraph.' },
   { png: 'real-writing-tools-after.png', about: 'After: the same build with the new code (a selected block leaves a caret inside itself, not text selected), the same double click. The block is selected and the panel open, and no Writing Tools window appears: the app has one window, in three tries (the third, the second and the fifth reference, 3 s each).' },
+  { png: 'real-first-fetch.png', about: 'The real app (Tauri, macOS; release build, 65.9 MiB, scratch home with QuTeX’s own TeX picked in its settings file) on a copy of the sample, seconds after it opened: Tectonic, inside the app, getting its TeX files. At the window’s 1280 width the buttons on the right show icons only (the spinner says “Getting TeX files…” in its tooltip); the note at the bottom right says why.' },
+  { png: 'real-first-done.png', about: 'The same window 17 s after it opened: the first PDF made, put beside the .tex, the note gone. The status bar: XeLaTeX, Tectonic 0.17.0, last compile 17 s, 2 pages. The circuit block’s picture was made by Tectonic too. Its cache: 47 MB.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

@@ -26,7 +26,7 @@ import type { TexDocument } from '../latex/model.ts';
 import { emptyLayout, writeDocument } from '../latex/write.ts';
 import type { Session } from '../file/session.ts';
 import type { Compiler } from '../compile/compiler.ts';
-import { compileState, placeLine } from '../compile/status.ts';
+import { FIRST_FETCH, compileState, placeLine } from '../compile/status.ts';
 import { appExtensions } from '../editor/extensions.ts';
 import { fromEditor, toEditorContent } from '../editor/convert.ts';
 import { showErrors } from '../editor/errors.ts';
@@ -449,6 +449,9 @@ export function Window(props: {
     const text = placeLine(status.name);
     problems.push({ id: 0, key: text, text, problem: true, detail: compile.placeProblem });
   }
+  // QuTeX's own TeX getting its files the first time (v0.4 step 2): a note
+  // while that compile runs.
+  if (compile.firstFetch) problems.push({ id: 0, key: FIRST_FETCH, text: FIRST_FETCH, problem: false, stay: true });
   const notices = [...problems.filter((p) => !closed.has(p.key)), ...notes];
   // A problem closed and fixed shows again if it comes back.
   const problemKeys = problems.map((p) => p.key);

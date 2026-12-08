@@ -20,10 +20,10 @@ export interface TexError {
 
 const AT_LINE = /^(.+?\.[A-Za-z0-9]{1,8}):(\d+): (.+)$/;
 const NO_FILE = /^! (.+)$/;
-const CONTEXT = /^(?:l\.\d+ |<[^>]+> ?)(.*)$/;
+export const CONTEXT = /^(?:l\.\d+ |<[^>]+> ?)(.*)$/;
 
 // Lines TeX prints after a real error, which aren't errors of their own.
-const FOLLOW_ON = [/^Emergency stop\.?$/, /^==> Fatal error occurred/];
+export const FOLLOW_ON = [/^Emergency stop\.?$/, /^==> Fatal error occurred/];
 
 export function readLog(log: string): TexError[] {
   const lines = log.split(/\r?\n/);

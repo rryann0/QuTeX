@@ -6,7 +6,9 @@
 // - TeX's errors are put on their blocks, and the last PDF made without
 //   errors stays in view;
 // - that PDF is copied next to the .tex once the text it was made from is
-//   saved there (at once with autosave; with autosave off, at ⌘S).
+//   saved there (at once with autosave; with autosave off, at ⌘S);
+// - with QuTeX's own TeX (Tectonic, v0.4 step 2), while it gets TeX files
+//   the toolbar says so, and the first time a note says why.
 //
 // The compiler knows nothing of the editor or of Tauri. The window gives it
 // a function that returns the text as it would be saved now and where each
@@ -14,8 +16,10 @@
 
 import { fileName } from '../file/backend.ts';
 import type { Layout } from '../latex/write.ts';
+import { NO_TEX_INFO } from './backend.ts';
 import type { Builder, TexInfo } from './backend.ts';
 import { readLog } from './log.ts';
+import { notFetchedLine, readTectonic } from './tectonic.ts';
 import { placeErrors } from './place.ts';
 import type { PlacedError } from './place.ts';
 
@@ -48,6 +52,11 @@ export interface CompileStatus {
   seconds: number | null; // how long the last compile took
   placeProblem: string | null; // the PDF couldn't be put next to the .tex: why
   bbl: string | null; // what BibTeX wrote in the last compile, for the cites' numbers
+  // While a compile with Tectonic gets TeX files: how many so far (0 as
+  // its first compile starts, before it has said). Null otherwise.
+  fetching: number | null;
+  firstFetch: boolean; // that compile is Tectonic's first: it has no TeX files yet
+  notFetched: string[] | null; // the last compile couldn't get these TeX files ([]: none at all)
 }
 
 let serial = 0;
@@ -56,7 +65,7 @@ const infos = new WeakMap<Builder, Promise<TexInfo>>();
 export function texInfo(builder: Builder, again = false): Promise<TexInfo> {
   let info = infos.get(builder);
   if (!info || again) {
-    info = builder.info().catch(() => ({ found: false, distribution: null }));
+    info = builder.info().catch(() => NO_TEX_INFO);
     infos.set(builder, info);
   }
   return info;
@@ -87,6 +96,9 @@ export class Compiler {
   private good: { text: string; placed: boolean } | null = null; // the text the PDF shown was made from
   private placeProblem: string | null = null;
   private bbl: string | null = null;
+  private fetching: number | null = null;
+  private firstFetch = false;
+  private notFetched: string[] | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
   private status: CompileStatus;
@@ -104,7 +116,17 @@ export class Compiler {
     this.after = after;
     this.status = this.snapshotStatus();
     // A save may be what lets the PDF go next to the .tex.
-    this.stopWatching = file.subscribe(() => void this.place());
+    const stops = [file.subscribe(() => void this.place())];
+    if (builder.onFetching)
+      stops.push(
+        builder.onFetching((files) => {
+          if (!this.running) return;
+          this.fetching = Math.max(this.fetching ?? 0, files);
+          this.update();
+        }),
+      );
+    if (builder.onTexChanged) stops.push(builder.onTexChanged(() => void this.texChanged()));
+    this.stopWatching = () => stops.forEach((stop) => stop());
     void texInfo(builder).then((tex) => {
       this.tex = tex;
       this.update();
@@ -159,6 +181,15 @@ export class Compiler {
     void this.run(true);
   }
 
+  // Settings picked another TeX: look again, and compile with it.
+  async texChanged() {
+    if (this.closed) return;
+    this.tex = await texInfo(this.builder, true);
+    this.update();
+    clearTimeout(this.timer);
+    void this.run(true);
+  }
+
   dispose() {
     this.closed = true;
     clearTimeout(this.timer);
@@ -193,6 +224,10 @@ export class Compiler {
     if (snap.text === this.compiledText && !asked && !files) return this.update();
     const { path, name } = this.file.getStatus();
     this.running = true;
+    // Tectonic's first compile gets all its TeX files: the toolbar says so
+    // from the start. Later ones say so if they fetch one.
+    this.firstFetch = this.tex.engine === 'tectonic' && !this.tex.ready;
+    this.fetching = this.firstFetch ? 0 : null;
     this.update();
     try {
       const done = await this.builder.compile({
@@ -205,12 +240,17 @@ export class Compiler {
       this.compiledText = snap.text;
       this.seconds = done.seconds;
       this.bbl = done.bbl ?? null;
-      this.errors = placeErrors(readLog(done.log), done.source, snap.layout);
+      this.notFetched = done.not_fetched ?? null;
+      const read = done.engine === 'tectonic' ? readTectonic(done.log, done.diagnostics ?? '', done.source) : readLog(done.log);
+      // Without the TeX files, TeX's errors are only what they left undefined.
+      this.errors = this.notFetched ? [] : placeErrors(read, done.source, snap.layout);
       this.failure = done.timed_out
         ? 'TeX ran for two minutes without finishing, so it was stopped.'
-        : done.exit !== 0 && this.errors.length === 0
-          ? lastWords(done.output)
-          : null;
+        : this.notFetched
+          ? notFetchedLine(this.notFetched)
+          : done.exit !== 0 && this.errors.length === 0
+            ? lastWords(done.output)
+            : null;
       if (done.exit === 0 && done.pdf) {
         this.pdf = { path: done.pdf, serial: ++serial };
         this.good = { text: snap.text, placed: false };
@@ -221,6 +261,12 @@ export class Compiler {
       this.failure = String(e);
     } finally {
       this.running = false;
+      this.fetching = null;
+    }
+    // Tectonic has its files now, unless it couldn't get them.
+    if (this.firstFetch) {
+      this.firstFetch = false;
+      this.tex = await texInfo(this.builder, true);
     }
     this.update();
     await this.place();
@@ -256,6 +302,9 @@ export class Compiler {
       seconds: this.seconds,
       placeProblem: this.placeProblem,
       bbl: this.bbl,
+      fetching: this.fetching,
+      firstFetch: this.firstFetch,
+      notFetched: this.notFetched,
     };
   }
 

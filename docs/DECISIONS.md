@@ -258,3 +258,8 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-07: v0.4 step 1 is committed as it stood after round 1, before his picks are built (his pick, as mine).
 - 2026-12-07: His picks for v0.4 step 1 are committed, and step 1 is merged into `main` and pushed, so step 2 starts from `main` (his pick, as mine).
 - 2026-12-07: The References block keeps "References" over REVTeX's lists that have a heading, though the PDF prints REFERENCES; REVTeX's capitals wait to be done with its section headings, which the editor doesn't show in capitals either (his pick, as mine).
+- 2026-12-07: Running the Tectonic 0.17.0 release binary on this Mac is fine for this step: its checks, the app's tests and trying it (his word, "yes run tectonic").
+- 2026-12-07: With TeX installed the app uses it (pdfLaTeX, as now); Tectonic, bundled in the app, runs when no TeX is found; Settings has a choice to use either (his pick, as mine).
+- 2026-12-07: The app ships quantikz 1.0.1's `tikzlibraryquantikz2.code.tex` (CC BY 4.0, credited in the README) and points Tectonic at it, as Tectonic's TeX files (TeX Live 2022) have only the old quantikz (his pick, as mine).
+- 2026-12-07: Going online, read with the Tectonic finding that it fetches each package the first time a document uses it: a note the first time, as decided on 2026-12-05; later fetches show only as "Getting TeX files…" in the toolbar; Tectonic's weekly check of its server for newer TeX files is turned off, so the app keeps the files it has (his pick, as mine).
+- 2026-12-07: QuTeX.app grows to about 68 MiB with Tectonic in it, for Apple-chip Macs only for now, and the libraries built into Tectonic (ICU, HarfBuzz, FreeType, graphite2) get a credits file (his pick, as mine).

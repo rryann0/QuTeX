@@ -1,17 +1,20 @@
 // For the checks in scripts/, which run the page in a plain browser: the Vite
 // server compiles with latexmk the way the app's back end does
 // (src-tauri/src/compile.rs: the same command, settings and build folders,
-// here in node_modules/.cache/). The page reaches it through
-// devBuilder (src/compile/backend.ts). Never part of the app.
+// here in node_modules/.cache/), and since v0.4 step 2 with the Tectonic
+// the app ships (src-tauri/src/tectonic.rs), as Settings' TeX choice says.
+// The page reaches it through devBuilder (src/compile/backend.ts). Never
+// part of the app.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { importImage, readImage } from './dev-images.ts';
 import * as python from './dev-python.ts';
+import { cacheReady as ready, devCache, prepareCache as prepareTectonic, binaryPath as tectonicPath, VERSION as TECTONIC_VERSION } from './tectonic.ts';
 
 const TEX_DIRS = ['/Library/TeX/texbin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/texbin'];
 const TIME_LIMIT_MS = 120_000;
@@ -27,25 +30,172 @@ function buildDir(key: string, name: string): string {
   return join(builds, `${stem}-${h.toString(16).padStart(16, '0')}`);
 }
 
-function info() {
+// ---- Which TeX (compile.rs: engine, info) ----
+
+type Engine = 'pdflatex' | 'tectonic';
+const installed = () => !!find('pdflatex') && !!find('latexmk');
+const own = () => existsSync(tectonicPath);
+
+function engineFor(choice: string | null | undefined): Engine | null {
+  if (choice === 'installed') return installed() ? 'pdflatex' : null;
+  if (choice === 'tectonic') return own() ? 'tectonic' : null;
+  return installed() ? 'pdflatex' : own() ? 'tectonic' : null;
+}
+
+// Tectonic's cache: one that lasts, or for the checks and pictures a fresh
+// one (its first compile, as a new user's) and no internet (a proxy that
+// isn't there), set by POST /__qutex/tex-test.
+const lastingRoot = devCache;
+let tectonicRoot = lastingRoot;
+let offline = false;
+let freshCount = 0;
+
+// keep: the same cache as before, only the internet set.
+function setTexTest(r: { fresh?: boolean; offline?: boolean; keep?: boolean }) {
+  offline = !!r.offline;
+  if (r.keep) return;
+  if (tectonicRoot !== lastingRoot) rmSync(tectonicRoot, { recursive: true, force: true });
+  tectonicRoot = r.fresh ? join(builds, `tectonic-fresh-${++freshCount}`) : lastingRoot;
+  // One left by a server that stopped before it took it away.
+  if (r.fresh) rmSync(tectonicRoot, { recursive: true, force: true });
+}
+
+
+function info(choice: string | null) {
   const pdflatex = find('pdflatex');
-  let distribution: string | null = null;
+  let named: string | null = null;
   if (pdflatex) {
     const first = execFileSync(pdflatex, ['--version'], { encoding: 'utf8' }).split('\n')[0];
     const m = /\(([^()]*)\)\s*$/.exec(first);
-    distribution = m ? m[1].trim() : null;
+    named = m ? m[1].trim() : null;
   }
-  return { found: !!pdflatex && !!find('latexmk'), distribution };
+  const c = ['auto', 'installed', 'tectonic'].includes(choice ?? '') ? choice! : 'auto';
+  const engine = engineFor(c);
+  return {
+    found: engine !== null,
+    distribution: engine === 'tectonic' ? `Tectonic ${TECTONIC_VERSION}` : engine ? named : null,
+    engine,
+    ready: engine === 'tectonic' ? ready(tectonicRoot) : engine !== null,
+    installed: installed() ? (named ?? 'TeX') : null,
+    choice: c,
+  };
 }
 
 // Compiles in one build folder take turns, as in the app.
 const turns = new Map<string, Promise<unknown>>();
 
-function compile(req: { key: string; name: string; folder: string | null; text: string }, build = buildDir(req.key, req.name)): Promise<object> {
-  const turn = (turns.get(build) ?? Promise.resolve()).then(() => compileNow(req, build));
+type Request = { key: string; name: string; folder: string | null; text: string; choice?: string };
+
+function compile(req: Request, build = buildDir(req.key, req.name)): Promise<object> {
+  const engine = engineFor(req.choice);
+  if (!engine) return Promise.reject(new Error("TeX isn't installed."));
+  const turn = (turns.get(build) ?? Promise.resolve()).then(() => (engine === 'tectonic' ? compileTectonic(req, build) : compileNow(req, build)));
   turns.set(build, turn.catch(() => {}));
   return turn;
 }
+
+// ---- Tectonic (tectonic.rs) ----
+
+// How many TeX files the compile running for each key has fetched, for
+// GET /__qutex/fetching.
+const fetchingNow = new Map<string, number>();
+// The first run fetches every file; a second at once would fetch them again.
+let setup: Promise<unknown> = Promise.resolve();
+
+function compileTectonic(req: Request, build: string): Promise<object> {
+  const root = tectonicRoot;
+  const run = () => tectonicRun(req, build, root);
+  if (ready(root)) return run();
+  const turn = setup.then(run);
+  setup = turn.catch(() => {});
+  return turn;
+}
+
+function tectonicRun(req: Request, build: string, root: string): Promise<object> {
+  mkdirSync(build, { recursive: true });
+  const tex = join(build, req.name);
+  writeFileSync(tex, req.text);
+  const stem = req.name.replace(/\.tex$/, '');
+  for (const ext of ['log', 'pdf', 'bbl']) if (existsSync(join(build, `${stem}.${ext}`))) unlinkSync(join(build, `${stem}.${ext}`));
+  const extra = prepareTectonic(root);
+  const folder = req.folder && existsSync(req.folder) && statSync(req.folder).isDirectory() ? req.folder : null;
+  const search = [...(folder ? [folder] : []), extra].flatMap((d) => ['-Z', `search-path=${d}`]);
+  const env = { ...process.env, TECTONIC_CACHE_DIR: root, ...(offline ? { HTTPS_PROXY: 'http://127.0.0.1:9', https_proxy: 'http://127.0.0.1:9' } : {}) };
+  const start = performance.now();
+  const child = spawn(tectonicPath, ['-X', 'compile', '--keep-logs', '--keep-intermediates', '-Z', 'continue-on-errors', ...search, '--outdir', build, tex], {
+    cwd: folder ?? build,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
+  });
+  const key = (req as { key?: string }).key ?? build;
+  let notes = '';
+  let diagnostics = '';
+  let fetched = 0;
+  let last = performance.now();
+  fetchingNow.set(key, 0);
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+    notes += chunk;
+    for (const line of chunk.split('\n')) {
+      const files = line.startsWith('note: downloading ') ? 1 : Number(/^note: prefetching (\d+) /.exec(line)?.[1] ?? 0);
+      if (files) {
+        fetched += files;
+        last = performance.now();
+        fetchingNow.set(key, fetched);
+      }
+    }
+  });
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => (diagnostics += chunk));
+  return new Promise((resolve) => {
+    let timedOut = false;
+    const timer = setInterval(() => {
+      if (performance.now() - last > TIME_LIMIT_MS) {
+        timedOut = true;
+        process.kill(-child.pid!, 'SIGKILL');
+      }
+    }, 100);
+    child.on('close', (code) => {
+      clearInterval(timer);
+      fetchingNow.delete(key);
+      const seconds = (performance.now() - start) / 1000;
+      const read = (p: string) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
+      const notFetched = (() => {
+        if (/couldn't get it from the internet|this bundle isn't cached/.test(diagnostics)) return [];
+        const names = [...new Set([...diagnostics.matchAll(/^warning: failure fetching "([^"]+)"/gm)].map((m) => m[1]))];
+        return names.length ? names : null;
+      })();
+      const texErrors = diagnostics.split('\n').some((l) => l.startsWith('warning: errors were issued by the TeX engine') || /^error: .+?:\d+: /.test(l));
+      const exit = timedOut ? null : notFetched ? 1 : texErrors ? 12 : code;
+      let pdf: string | null = null;
+      if (exit === 0 && existsSync(join(build, `${stem}.pdf`))) {
+        pdf = join(build, 'view.pdf');
+        copyFileSync(join(build, `${stem}.pdf`), pdf);
+      }
+      const kept = diagnostics
+        .split('\n')
+        .filter((l) => l.startsWith('error: ') || l.startsWith('warning: '))
+        .join('\n')
+        .slice(0, 60_000);
+      const bbl = join(build, `${stem}.bbl`);
+      resolve({
+        exit,
+        timed_out: timedOut,
+        log: read(join(build, `${stem}.log`)),
+        output: (notes + diagnostics).slice(-4000),
+        pdf,
+        source: tex,
+        seconds,
+        bbl: existsSync(bbl) ? read(bbl) : null,
+        engine: 'tectonic',
+        diagnostics: kept,
+        not_fetched: notFetched,
+        fetched,
+      });
+    });
+  });
+}
+
+// ---- latexmk ----
 
 function compileNow(req: { name: string; folder: string | null; text: string }, build: string): Promise<object> {
   const latexmk = find('latexmk');
@@ -82,22 +232,24 @@ function compileNow(req: { name: string; folder: string | null; text: string }, 
         copyFileSync(join(build, `${stem}.pdf`), pdf);
       }
       const bbl = join(build, `${stem}.bbl`);
-      resolve({ exit, timed_out: timedOut, log: read(join(build, `${stem}.log`)), output: read(printed).slice(-4000), pdf, source: tex, seconds, bbl: existsSync(bbl) ? read(bbl) : null });
+      resolve({ exit, timed_out: timedOut, log: read(join(build, `${stem}.log`)), output: read(printed).slice(-4000), pdf, source: tex, seconds, bbl: existsSync(bbl) ? read(bbl) : null, engine: 'pdflatex', diagnostics: '', not_fetched: null, fetched: 0 });
     });
   });
 }
 
 // A circuit's picture, as compile.rs's circuit_picture makes it: compiled in
 // a folder of its own, named by the text's hash, and kept.
-async function circuitPicture(text: string): Promise<Buffer> {
+async function circuitPicture(text: string, choice: string | undefined): Promise<Buffer> {
+  const engine = engineFor(choice);
   let h = 0xcbf29ce484222325n;
-  for (const b of Buffer.from(text)) h = ((h ^ BigInt(b)) * 0x100000001b3n) & 0xffffffffffffffffn;
+  for (const b of Buffer.from(engine === 'tectonic' ? `tectonic\n${text}` : text)) h = ((h ^ BigInt(b)) * 0x100000001b3n) & 0xffffffffffffffffn;
   const build = join(builds, 'circuits', h.toString(16).padStart(16, '0'));
   const tex = join(build, 'circuit.tex');
   const shown = join(build, 'view.pdf');
   if (existsSync(tex) && readFileSync(tex, 'utf8') === text && existsSync(shown)) return readFileSync(shown);
-  const done = (await compile({ key: build, name: 'circuit.tex', folder: null, text }, build)) as { pdf: string | null; log: string; timed_out: boolean };
+  const done = (await compile({ key: build, name: 'circuit.tex', folder: null, text, choice }, build)) as { pdf: string | null; log: string; timed_out: boolean; not_fetched?: string[] | null };
   if (done.pdf) return readFileSync(done.pdf);
+  if (done.not_fetched) throw new Error('QuTeX couldn’t get TeX’s files: it needs the internet the first time.');
   const line = done.log.split('\n').find((l) => l.startsWith('! ') || /\.tex:\d+: /.test(l)) ?? '';
   throw new Error(done.timed_out ? 'TeX took too long to draw the circuit.' : line.replace(/^! /, '').replace(/^.*\.tex:\d+: /, '').trim() || 'TeX stopped without saying why.');
 }
@@ -117,16 +269,21 @@ async function bytes(req: IncomingMessage): Promise<Buffer> {
 async function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://localhost');
   try {
-    if (url.pathname === '/info') return json(res, info());
+    if (url.pathname === '/info') return json(res, info(url.searchParams.get('choice')));
+    if (url.pathname === '/fetching') return json(res, fetchingNow.get(url.searchParams.get('key') ?? '') ?? 0);
+    if (url.pathname === '/tex-test' && req.method === 'POST' && req.headers['content-type'] === 'application/json') {
+      setTexTest(JSON.parse(await body(req)));
+      return json(res, null);
+    }
     // Only JSON: a page on another site can't send that without the browser
     // asking first, which this server never allows.
     if (url.pathname === '/compile' && req.method === 'POST' && req.headers['content-type'] === 'application/json')
       return json(res, await compile(JSON.parse(await body(req))));
     if (url.pathname === '/circuit' && req.method === 'POST' && req.headers['content-type'] === 'application/json') {
-      const { text } = JSON.parse(await body(req)) as { text: string };
+      const { text, choice } = JSON.parse(await body(req)) as { text: string; choice?: string };
       let pdf: Buffer;
       try {
-        pdf = await circuitPicture(text);
+        pdf = await circuitPicture(text, choice);
       } catch (e) {
         res.statusCode = 422;
         return res.end(String(e instanceof Error ? e.message : e));

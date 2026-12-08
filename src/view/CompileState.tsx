@@ -18,6 +18,7 @@ const ICONS = {
   ok: <CircleCheck size={15} aria-hidden />,
   stale: <CircleDashed size={15} aria-hidden />,
   busy: <LoaderCircle size={15} aria-hidden className="spin" />,
+  fetching: <LoaderCircle size={15} aria-hidden className="spin" />,
   errors: <CircleAlert size={15} aria-hidden />,
   failed: <CircleAlert size={15} aria-hidden />,
   'no-tex': <CircleAlert size={15} aria-hidden />,

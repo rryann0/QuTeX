@@ -6,7 +6,8 @@
 // applies the next time the menu opens, and the Python that draws Bloch
 // spheres and runs Qiskit code (docs/SPEC.md, "Bloch sphere"; v0.3 step 4),
 // which applies at once (a document window asks again when it comes
-// forward).
+// forward), and which TeX compiles (docs/SPEC.md, "Compiling"; v0.4 step 2),
+// which applies at once: each document compiles again with it.
 
 import { useEffect, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
@@ -20,8 +21,12 @@ import {
   setAutosaveSetting,
   setKetSymbolsSetting,
   setLayoutMode,
+  setTexChoice,
+  TEX_CHOICES,
+  texSettings,
 } from './settings.ts';
 import type { LayoutMode } from './settings.ts';
+import type { TexChoice, TexInfo } from './compile/backend.ts';
 import { pickPythonFile, python, pythonPlace } from './file/python.ts';
 import type { PythonStatus } from './file/python.ts';
 
@@ -53,6 +58,7 @@ export function SettingsWindow() {
   const [py, setPy] = useState<PythonStatus | null>(null);
   const [pyBusy, setPyBusy] = useState<string | null>(null); // what it is doing
   const [pyProblem, setPyProblem] = useState<string | null>(null);
+  const [tex, setTex] = useState<TexInfo | null>(null);
 
   useEffect(() => {
     document.title = 'Settings';
@@ -60,6 +66,7 @@ export function SettingsWindow() {
     void autosaveSetting().then(setAutosave);
     void ketSymbolsSetting().then(setSymbols);
     void python.status(false).then(setPy, (e) => setPyProblem(String(e)));
+    void texSettings().then(setTex);
     return onAutosaveChange(setAutosave);
   }, []);
 
@@ -82,7 +89,7 @@ export function SettingsWindow() {
   const loaded = mode !== null && autosave !== null && symbols !== null;
   useEffect(() => {
     if (loaded && isTauri()) void fitWindow().catch(() => {});
-  }, [loaded, problem, py, pyProblem]);
+  }, [loaded, problem, py, pyProblem, tex]);
 
   const saved = (p: Promise<void>) =>
     p.then(
@@ -103,6 +110,11 @@ export function SettingsWindow() {
   const tickSymbols = (on: boolean) => {
     setSymbols(on);
     saved(setKetSymbolsSetting(on));
+  };
+
+  const chooseTex = (choice: TexChoice) => {
+    setTex((t) => t && { ...t, choice });
+    saved(setTexChoice(choice).then(() => void texSettings().then(setTex)));
   };
 
   return (
@@ -141,6 +153,18 @@ export function SettingsWindow() {
             </span>
           </span>
         </label>
+      </fieldset>
+      <fieldset className="settings-group" disabled={tex === null}>
+        <legend>TeX, for the PDF</legend>
+        {TEX_CHOICES.map((c) => (
+          <label key={c.choice} className="settings-choice">
+            <input type="radio" tabIndex={0} name="tex" value={c.choice} checked={tex?.choice === c.choice} onChange={() => chooseTex(c.choice)} />
+            <span>
+              <span className="settings-label">{c.label}</span>
+              <span className="settings-about">{c.about(tex?.installed ?? null)}</span>
+            </span>
+          </label>
+        ))}
       </fieldset>
       <fieldset className="settings-group" disabled={py === null || pyBusy !== null}>
         <legend>Python, for Bloch spheres and Qiskit code</legend>

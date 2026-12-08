@@ -30,7 +30,8 @@
     "shoot": "node scripts/shoot.ts",
     "test:csp": "vite build && node scripts/csp-check.ts",
     "test:corpus": "node scripts/corpus.ts",
-    "templates": "node scripts/templates.ts"
+    "templates": "node scripts/templates.ts",
+    "tectonic": "node scripts/tectonic.ts"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

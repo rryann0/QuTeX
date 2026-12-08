@@ -1,14 +1,29 @@
 // What compiling needs from outside the page. The app passes the Tauri
 // version (src-tauri/src/compile.rs); the checks in scripts/, which run in a
 // plain browser, pass one that asks the Vite server to run the same latexmk
-// (scripts/dev-compile.ts).
+// or Tectonic (scripts/dev-compile.ts).
 
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+
+// Which TeX compiles (v0.4 step 2): the installed one (latexmk and
+// pdfLaTeX) or the Tectonic inside the app (XeLaTeX).
+export type TexEngine = 'pdflatex' | 'tectonic';
+
+// Settings' "TeX": the installed TeX when there is one, else QuTeX's own
+// ('auto'); always the installed one; always QuTeX's own.
+export type TexChoice = 'auto' | 'installed' | 'tectonic';
 
 export interface TexInfo {
-  found: boolean; // latexmk and pdflatex are installed
-  distribution: string | null; // "TeX Live 2026"
+  found: boolean; // there is a TeX to compile with
+  distribution: string | null; // the one that compiles: "TeX Live 2026", "Tectonic 0.17.0"
+  engine?: TexEngine | null;
+  ready?: boolean; // Tectonic has its TeX files; always true for the installed TeX
+  installed?: string | null; // the installed TeX, whichever compiles: "TeX Live 2026"
+  choice?: TexChoice;
 }
+
+export const NO_TEX_INFO: TexInfo = { found: false, distribution: null, engine: null, ready: false, installed: null, choice: 'auto' };
 
 export interface CompileRequest {
   key: string; // names the build folder: the file's path, or "sample"
@@ -26,6 +41,10 @@ export interface Compiled {
   source: string; // the build copy's path, as TeX names the main file
   seconds: number;
   bbl: string | null; // what BibTeX wrote, for a document with a .bib
+  engine?: TexEngine; // how to read the log (pdflatex when absent)
+  diagnostics?: string; // Tectonic's error: and warning: lines
+  not_fetched?: string[] | null; // Tectonic couldn't fetch these TeX files ([]: none at all)
+  fetched?: number; // how many TeX files Tectonic fetched
 }
 
 export interface Builder {
@@ -37,6 +56,17 @@ export interface Builder {
   circuitPdf(text: string): Promise<Uint8Array>;
   placePdf(pdf: string, tex: string): Promise<void>; // next to the .tex, named after it
   openMacTeXPage(): Promise<void>;
+  // While a compile runs, how many TeX files Tectonic has fetched so far.
+  onFetching?(listener: (files: number) => void): () => void;
+  // Settings' TeX choice changed.
+  onTexChanged?(listener: () => void): () => void;
+}
+
+// Stops listening once listening has started; one that couldn't start (no
+// Tauri behind the page, as in the CSP check's first load) is let go.
+function unlistenLater(started: Promise<() => void>): () => void {
+  const stop = started.catch(() => null);
+  return () => void stop.then((unlisten) => unlisten?.());
 }
 
 export const tauriBuilder: Builder = {
@@ -53,7 +83,14 @@ export const tauriBuilder: Builder = {
   },
   placePdf: (pdf, tex) => invoke('place_pdf', { pdf, tex }),
   openMacTeXPage: () => invoke('open_mactex_page'),
+  onFetching: (listener) => unlistenLater(listen<{ key: string; files: number }>('tex-fetching', (e) => listener(e.payload.files))),
+  onTexChanged: (listener) => unlistenLater(listen('tex-changed', () => listener())),
 };
+
+// In a plain browser Settings keeps the TeX choice in localStorage
+// (src/settings.ts), and the dev server is told it with each request.
+export const TEX_CHOICE_KEY = 'qutex-tex';
+const devChoice = () => (typeof localStorage === 'undefined' ? null : localStorage.getItem(TEX_CHOICE_KEY)) ?? 'auto';
 
 async function answer<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error(await res.text());
@@ -65,20 +102,49 @@ async function answer<T>(res: Response): Promise<T> {
 export function devBuilder(placed: { pdf: string; tex: string }[]): Builder {
   const post = (url: string, body: unknown) =>
     fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const fetchingListeners = new Set<(files: number) => void>();
   return {
-    info: async () => answer<TexInfo>(await fetch('/__qutex/info')),
-    compile: async (request) => answer<Compiled>(await post('/__qutex/compile', request)),
+    info: async () => answer<TexInfo>(await fetch(`/__qutex/info?choice=${devChoice()}`)),
+    // While it runs, the dev server is asked how many files Tectonic has
+    // fetched, as the app hears it from the back end.
+    compile: async (request) => {
+      let last = 0;
+      const timer = setInterval(() => {
+        void fetch(`/__qutex/fetching?key=${encodeURIComponent(request.key)}`)
+          .then((r) => r.json() as Promise<number>)
+          .then((files) => {
+            if (files > last) for (const l of fetchingListeners) l((last = files));
+          })
+          .catch(() => {});
+      }, 200);
+      try {
+        return await answer<Compiled>(await post('/__qutex/compile', { ...request, choice: devChoice() }));
+      } finally {
+        clearInterval(timer);
+      }
+    },
     readPdf: async (path) => {
       const res = await fetch(`/__qutex/pdf?path=${encodeURIComponent(path)}`);
       if (!res.ok) throw new Error(await res.text());
       return new Uint8Array(await res.arrayBuffer());
     },
     circuitPdf: async (text) => {
-      const res = await post('/__qutex/circuit', { text });
+      const res = await post('/__qutex/circuit', { text, choice: devChoice() });
       if (!res.ok) throw new Error(await res.text());
       return new Uint8Array(await res.arrayBuffer());
     },
     placePdf: async (pdf, tex) => void placed.push({ pdf, tex }),
     openMacTeXPage: async () => {},
+    onFetching: (listener) => {
+      fetchingListeners.add(listener);
+      return () => void fetchingListeners.delete(listener);
+    },
+    onTexChanged: (listener) => {
+      const changed = (e: StorageEvent) => {
+        if (e.key === TEX_CHOICE_KEY) listener();
+      };
+      addEventListener('storage', changed);
+      return () => removeEventListener('storage', changed);
+    },
   };
 }

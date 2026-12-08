@@ -3,7 +3,9 @@
 // compile.ts) and files held in memory (src/file/fake.ts): the PDF drawn,
 // errors on their blocks, the last good PDF kept, when compiles start, ⌘↩,
 // the PDF put next to the .tex only once its text is saved, Page and Three
-// panes, and Page's PDF window. Needs TeX; starts its own Vite server.
+// panes, and Page's PDF window; then QuTeX's own TeX, Tectonic (v0.4 step
+// 2), with and without the internet. Needs TeX and npm run tectonic; starts
+// its own Vite server.
 //
 //   node scripts/compile-check.ts
 
@@ -259,6 +261,75 @@ try {
     const note = await popup.locator('.pdf-note').innerText().catch(() => '');
     check('and says why there is no PDF', note === 'The PDF appears once TeX’s errors are fixed.', note);
     await popup.close();
+  }
+
+  // ---- QuTeX's own TeX, Tectonic (v0.4 step 2) -------------------------------
+  // Picked in Settings; the dev server runs it on the cache that lasts
+  // (fetched once, by npm run test:tex or the first time here), or on a
+  // fresh one with no internet.
+  {
+    const texTest = (r: object) => fetch('http://localhost:1425/__qutex/tex-test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(r) });
+    const context = await browser.newContext({ viewport: { width: 1470, height: 956 } });
+    await context.addInitScript(() => localStorage.setItem('qutex-tex', 'tectonic'));
+    const own = await context.newPage();
+    own.on('pageerror', (e) => check('no errors in the page', false, String(e)));
+    await texTest({});
+    await own.goto('http://localhost:1425/');
+    await own.waitForFunction(() => 'qutex' in window);
+    await inPage(own, (q) => q.showSample(), null);
+    const s = await compiled(own, 180000);
+    check('Tectonic compiles the sample, its circuit drawn with quantikz2', s.errors === 0 && s.serial !== null && s.failure === null, JSON.stringify(s));
+    const bar = await own.locator('.statusbar').innerText();
+    check('the status bar names XeLaTeX from Tectonic', /XeLaTeX, Tectonic 0\.17\.0/.test(bar), bar);
+
+    await open(own, 'errors.tex', load('errors.tex'));
+    const e = await compiled(own, 60000);
+    const kinds = await own.locator('.ProseMirror .has-error').evaluateAll((els) => els.map((x) => [...x.classList].find((c) => c.startsWith('b-'))));
+    check('Tectonic: errors.tex’s four errors on their blocks, as with pdfLaTeX', e.errors === 4 && JSON.stringify(kinds) === JSON.stringify(['b-p', 'b-eqblock', 'b-list', 'b-raw']), `${JSON.stringify(e)} ${JSON.stringify(kinds)}`);
+    const note = await own.locator('.ProseMirror .block-error').first().innerText();
+    check('with the message, the command and the line', /Undefined control sequence: \\Oracle/.test(note) && /line 19/.test(note), note);
+
+    // Its first compile with no internet.
+    await texTest({ fresh: true, offline: true });
+    await own.reload();
+    await own.waitForFunction(() => 'qutex' in window);
+    await inPage(own, (q) => q.showSample(), null);
+    await own.waitForFunction(() => {
+      const st = (window as unknown as Required<DevHooks>).qutex.compiler().getStatus();
+      return !st.running && st.notFetched !== null;
+    }, null, { timeout: 60000, polling: 50 }).catch(() => {});
+    const off = await status(own);
+    const state = await toolbarState(own).catch(() => '');
+    check('with no internet the first time, it says so, with no TeX errors', off.errors === 0 && /needs the internet once/.test(off.failure ?? ''), JSON.stringify(off));
+    check('and the toolbar says it couldn’t get TeX files', state === 'Couldn’t get TeX files', state);
+    await texTest({});
+    await context.close();
+
+    // At 1470 the sample's toolbar has no room for “Getting TeX files…” with
+    // its other words, so it takes a step; once the words go, the step comes
+    // back (it stayed down before the fix). The first fetch is played by
+    // telling the page its TeX has no files yet.
+    const steps = await browser.newContext({ viewport: { width: 1470, height: 956 } });
+    await steps.addInitScript(() => localStorage.setItem('qutex-tex', 'tectonic'));
+    const p = await steps.newPage();
+    await p.route(/\/__qutex\/info/, (r) => r.fulfill({ json: { found: true, distribution: 'Tectonic 0.17.0', engine: 'tectonic', ready: false, installed: null, choice: 'tectonic' } }));
+    await p.goto('http://localhost:1425/');
+    await p.waitForFunction(() => 'qutex' in window);
+    await p.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { seenSteps: string[] }).seenSteps = seen;
+      new MutationObserver(() => {
+        const h = document.querySelector('header.titlebar');
+        if (h && seen.at(-1) !== h.className) seen.push(h.className);
+      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'], childList: true });
+    });
+    await inPage(p, (q) => q.showSample(), null);
+    await compiled(p, 60000);
+    await p.waitForTimeout(300);
+    const seen = await p.evaluate(() => (window as unknown as { seenSteps: string[] }).seenSteps);
+    const last = await p.locator('header.titlebar').getAttribute('class');
+    check('a step taken for “Getting TeX files…” comes back after it', seen.some((c) => c.includes('tight-2')) && last === 'titlebar tight', `${JSON.stringify(seen)} → ${last}`);
+    await steps.close();
   }
 } finally {
   await browser.close();

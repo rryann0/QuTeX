@@ -14,3 +14,6 @@ assets-inbox/
 # The app's build output and packages
 node_modules/
 dist/
+
+# Tectonic, fetched by npm run tectonic (54 MB)
+src-tauri/binaries/

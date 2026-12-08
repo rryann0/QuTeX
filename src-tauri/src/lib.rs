@@ -1,5 +1,6 @@
 //! The app's back end: kept thin (docs/RESEARCH.md). It reads and writes
-//! `.tex` files, keeps recovery copies and the app's settings, runs latexmk,
+//! `.tex` files, keeps recovery copies and the app's settings, runs latexmk
+//! or the bundled Tectonic,
 //! opens the PDF window, makes the menus and copies text to the pasteboard. Everything about LaTeX, about
 //! when to save and when to compile lives in the TypeScript front end
 //! (src/latex/, src/file/, src/compile/).
@@ -15,6 +16,7 @@ mod python;
 mod quit;
 mod recovery;
 mod settings;
+mod tectonic;
 
 use std::path::{Path, PathBuf};
 use tauri::menu::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -164,12 +166,38 @@ fn cache_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     app.path().app_cache_dir().map_err(|e| e.to_string())
 }
 
-/// Whether TeX is installed, and which.
+/// Settings' "TeX" (v0.4 step 2): "auto", "installed" or "tectonic".
+fn tex_choice<R: Runtime>(app: &AppHandle<R>) -> String {
+    settings_dir(app).map(|d| settings::load(&d).tex).unwrap_or_else(|_| compile::TEX_CHOICES[0].into())
+}
+
+/// Which TeX compiles, as Settings picks it, and whether it is there.
 #[tauri::command]
-async fn tex_info() -> compile::TexInfo {
-    tauri::async_runtime::spawn_blocking(compile::info)
-        .await
-        .unwrap_or(compile::TexInfo { found: false, distribution: None })
+async fn tex_info<R: Runtime>(app: AppHandle<R>) -> Result<compile::TexInfo, String> {
+    let (choice, cache) = (tex_choice(&app), cache_dir(&app)?);
+    tauri::async_runtime::spawn_blocking(move || compile::info(&choice, &cache)).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_tex_setting<R: Runtime>(app: AppHandle<R>, choice: String) -> Result<(), String> {
+    if !compile::TEX_CHOICES.contains(&choice.as_str()) {
+        return Err(format!("Not a TeX setting: {choice}."));
+    }
+    settings::change(&settings_dir(&app)?, |s| s.tex = choice)?;
+    // Every document window looks again at which TeX compiles.
+    app.emit("tex-changed", ()).map_err(|e| e.to_string())
+}
+
+fn engine_now<R: Runtime>(app: &AppHandle<R>) -> Result<compile::Engine, String> {
+    compile::engine(&tex_choice(app), &cache_dir(app)?).ok_or_else(|| "TeX isn't installed.".into())
+}
+
+/// How many TeX files Tectonic has fetched in the compile running now, for
+/// the toolbar's "Getting TeX files…" (v0.4 step 2).
+#[derive(Clone, serde::Serialize)]
+struct Fetching {
+    key: String,
+    files: usize,
 }
 
 /// Compiles the document's text as the window shows it. `key` names its
@@ -178,8 +206,10 @@ async fn tex_info() -> compile::TexInfo {
 #[tauri::command]
 async fn compile<R: Runtime>(app: AppHandle<R>, key: String, name: String, folder: Option<String>, text: String) -> Result<compile::Compiled, String> {
     let build = compile::build_dir(&cache_dir(&app)?, &key, &name);
+    let engine = engine_now(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        compile::compile(&build, &name, folder.as_deref().map(Path::new), &text, compile::TIME_LIMIT)
+        let fetching = |files: usize| drop(app.emit("tex-fetching", Fetching { key: key.clone(), files }));
+        compile::compile(&engine, &build, &name, folder.as_deref().map(Path::new), &text, compile::TIME_LIMIT, &fetching)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -262,7 +292,8 @@ fn percent_decode(s: &str) -> Result<String, String> {
 #[tauri::command]
 async fn compile_circuit<R: Runtime>(app: AppHandle<R>, text: String) -> Result<tauri::ipc::Response, String> {
     let cache = cache_dir(&app)?;
-    let bytes = tauri::async_runtime::spawn_blocking(move || compile::circuit_picture(&cache, &text, compile::TIME_LIMIT))
+    let engine = engine_now(&app)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || compile::circuit_picture(&engine, &cache, &text, compile::TIME_LIMIT))
         .await
         .map_err(|e| e.to_string())??;
     Ok(tauri::ipc::Response::new(bytes))
@@ -447,8 +478,9 @@ fn open_settings_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     }
     WebviewWindowBuilder::new(app, SETTINGS_WINDOW, WebviewUrl::App("index.html".into()))
         .title("Settings")
-        // 620 tall since v0.3 step 4's Python group (it needs about 571).
-        .inner_size(460.0, 620.0)
+        // 800 tall since v0.4 step 2's TeX group (it needs about 790; the
+        // page grows its window when it needs more).
+        .inner_size(460.0, 800.0)
         .resizable(false)
         .minimizable(false)
         .maximizable(false)
@@ -646,6 +678,7 @@ pub fn run() {
             layout_for,
             remember_layout,
             tex_info,
+            set_tex_setting,
             compile,
             read_pdf,
             read_image,
