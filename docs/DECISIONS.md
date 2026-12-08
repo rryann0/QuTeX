@@ -270,3 +270,4 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-07: The two downloads are named `QuTeX-<version>.zip` and `QuTeX-<version>-with-TeX.zip` (his pick, as mine).
 - 2026-12-07: The downloads go on the GitHub releases page; at release time the smaller copy's no-TeX note links the larger download beside MacTeX's page (his pick, as mine).
 - 2026-12-07: The two downloads are committed on `v0.4-step-2` (his yes).
+- 2026-12-07: v0.4 step 2 is merged into `main` and pushed, so step 3 starts from `main` (his yes, after "looks good").
