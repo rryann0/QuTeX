@@ -248,6 +248,21 @@ try {
   const tools = page.getByRole('toolbar', { name: 'References block' });
   check('selected, the block has its toolbar: Edit references, Style, the file', (await tools.getByRole('button', { name: 'Edit references' }).count()) === 1 && (await tools.getByRole('radio', { name: 'plain' }).getAttribute('aria-checked')) === 'true' && (await tools.innerText()).includes('citations.bib, 5 references'), await tools.innerText().catch(() => 'none'));
   check('its tag says References', (await page.locator('.ProseMirror > .block.selected').getAttribute('data-kind')) === 'References');
+  // v0.4 step 1: a selected block leaves no text selected in the page, so
+  // macOS's Writing Tools have nothing to put their button on.
+  const pageSelection = () =>
+    page.evaluate(() => {
+      const s = getSelection()!;
+      const ed = (window as unknown as { qutexEditor: { state: { selection: { toJSON(): { type: string } } } } }).qutexEditor;
+      return { text: s.toString(), collapsed: s.isCollapsed, inBlock: !!s.anchorNode && !!document.querySelector('.b-refs')?.contains(s.anchorNode), app: ed.state.selection.toJSON().type };
+    });
+  const clicked = await until(pageSelection, (q) => q.collapsed);
+  check('selected, the block leaves no text selected in the page, and stays selected', clicked.collapsed && clicked.inBlock && clicked.text === '' && clicked.app === 'node', JSON.stringify(clicked));
+  await page.locator('.b-refs .refs-list li').nth(2).dblclick();
+  const doubled = await until(pageSelection, (q) => q.collapsed);
+  check('a double click on the list does the same (and opens the panel)', doubled.collapsed && doubled.inBlock && doubled.text === '' && doubled.app === 'node' && (await panel(page).count()) === 1, JSON.stringify(doubled));
+  await page.keyboard.press('Escape');
+  await selectReferences(page);
   await page.keyboard.press('Enter');
   await page.waitForTimeout(150);
   check('Enter on it opens the References panel', (await panel(page).count()) === 1);
@@ -663,9 +678,9 @@ try {
   check('a \\nocite prints nothing: its tag is quiet, outside the text', (await page.locator('.ProseMirror .ref[data-command="nocite"]').first().evaluate((e) => getComputedStyle(e, '::after').borderStyle)) === 'dashed');
   check('the list has the listed ones too, from both files', JSON.stringify(await printed(page)) === JSON.stringify(['[1] grover1996', '[2] bennett1997', '[3] boyer1998', '[4] nc', '[5] kay2018', '[6] deutsch', '[7] shor94a', '[8] shor94b']), JSON.stringify(await printed(page)));
   await selectReferences(page);
-  check('the toolbar names both files', (await tools.innerText()).includes('citations.bib and natbib.bib, 12 references'), await tools.innerText());
+  check('the toolbar names both files', (await tools.innerText()).includes('citations.bib and natbib.bib, 13 references'), await tools.innerText());
   await page.keyboard.press('Enter');
-  check('the panel says where they are', (await panel(page).locator('.refs-where').innerText()) === 'From citations.bib and natbib.bib beside the document: 12 references, printed in BibTeX’s unsrt style.', await panel(page).locator('.refs-where').innerText());
+  check('the panel says where they are', (await panel(page).locator('.refs-where').innerText()) === 'From citations.bib and natbib.bib beside the document: 13 references, printed in BibTeX’s unsrt style.', await panel(page).locator('.refs-where').innerText());
   const deutschRow = panel(page).locator('.refs-rows > li', { hasText: 'deutsch' });
   check('a row says which file it is in, and a \\nocite one is listed, not cited', (await deutschRow.innerText()).includes('deutsch · natbib.bib · Listed, not cited'), await deutschRow.innerText());
   await deutschRow.locator('> button').click();

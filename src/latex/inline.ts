@@ -9,6 +9,7 @@
 
 import type { Inline, Mark, RefCommand } from './model.ts';
 import { bracesBalanced, hasComment } from './scan.ts';
+import { citeNotes, isCite } from './cites.ts';
 
 // What a title field may hold besides the inline markup: typewriter type,
 // a size (\small and the like), a line break (\\) and a \thanks footnote.
@@ -25,9 +26,8 @@ export type TitleNode =
 
 const MARK_COMMANDS: Record<string, Mark> = { textbf: 'bold', textit: 'italic', emph: 'emph' };
 const COMMAND_OF: Record<Mark, string> = { bold: 'textbf', italic: 'textit', emph: 'emph' };
-const REF_COMMANDS = new Set<string>(['ref', 'eqref', 'cite', 'citep', 'citet', 'nocite']);
-// The citations that take notes in [ ]: one in LaTeX's \cite, two with natbib.
-const NOTED = new Set(['cite', 'citep', 'citet']);
+// \ref, \eqref and the citations (src/latex/cites.ts).
+const isRef = (name: string) => name === 'ref' || name === 'eqref' || isCite(name);
 const ESCAPED = '%&_#${}';
 // Commands the writer uses for characters that have no escape of their own.
 const CHAR_COMMANDS: Record<string, string> = {
@@ -159,9 +159,15 @@ function parseSeq(s: string, from: number, to: number, marks: TitleMark[], out: 
       }
       if (title && name === 'vspace' && s[j] === '*') j++;
       j = skipSpaces(s, j, to);
+      // A starred citation: \citet*{key}.
+      let command = name;
+      if (s[j] === '*' && isCite(`${name}*`)) {
+        command = `${name}*`;
+        j = skipSpaces(s, j + 1, to);
+      }
       // A citation's notes: \cite[p.~3]{key}, \citep[see][p.~3]{key}.
       const notes: string[] = [];
-      while (NOTED.has(name) && s[j] === '[' && notes.length < 2) {
+      while (isCite(command) && s[j] === '[' && notes.length < citeNotes(command)) {
         const end = closeBracket(s, j, to);
         if (end === null) return false;
         notes.push(s.slice(j + 1, end));
@@ -183,11 +189,11 @@ function parseSeq(s: string, from: number, to: number, marks: TitleMark[], out: 
         out.push({ type: 'thanks' });
       } else if (title && name === 'vspace') {
         // Space the PDF leaves; not drawn.
-      } else if (REF_COMMANDS.has(name)) {
+      } else if (isRef(command)) {
         const key = s.slice(j + 1, close);
         if (/[\\{}%]/.test(key)) return false;
         flush();
-        out.push({ type: 'ref', command: name as RefCommand, key, ...(notes.length ? { notes } : {}), marks: cur });
+        out.push({ type: 'ref', command: command as RefCommand, key, ...(notes.length ? { notes } : {}), marks: cur });
       } else {
         return false;
       }

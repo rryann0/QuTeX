@@ -117,10 +117,11 @@ export function insertCite(view: EditorView, key: string, range?: { from: number
   const $from = state.doc.resolve(from);
   const before = $from.nodeBefore;
   const tr = state.tr;
-  // Joined to a \cite, \citep or \citet without notes; never to a \nocite,
-  // which prints nothing, and not where a note would then cover both.
+  // Joined to a citation without notes (\cite, \citep, \citeauthor and the
+  // rest); never to a \nocite, which prints nothing, and not where a note
+  // would then cover both.
   const joins = (n: PMNode | null | undefined): n is PMNode =>
-    !!n && n.type.name === 'ref' && ['cite', 'citep', 'citet'].includes(n.attrs.command) && !(n.attrs.notes as string[]).length;
+    !!n && n.type.name === 'ref' && isCite(n.attrs.command) && n.attrs.command !== 'nocite' && !(n.attrs.notes as string[]).length;
   if (joins(before)) {
     const keys = citeKeys(before.attrs.key);
     tr.delete(from, to);

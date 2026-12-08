@@ -1,0 +1,45 @@
+\begin{thebibliography}{7}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Bennett et~al.(1997)Bennett, Bernstein, Brassard, and Vazirani]{bbbv}
+Charles~H. Bennett, Ethan Bernstein, Gilles Brassard, and Umesh Vazirani.
+\newblock Strengths and weaknesses of quantum computing.
+\newblock \emph{SIAM J. Comput.}, 1997.
+
+\bibitem[Grover(1996)]{grover96}
+Lov~K. Grover.
+\newblock A fast quantum mechanical algorithm for database search.
+\newblock In \emph{STOC}, 1996.
+
+\bibitem[Grover(1997)]{grover97}
+Lov~K. Grover.
+\newblock Quantum mechanics helps in searching for a needle in a haystack.
+\newblock \emph{Phys. Rev. Lett.}, 1997.
+
+\bibitem[Nielsen and Chuang(2010)]{nc}
+Michael~A. Nielsen and Isaac~L. Chuang.
+\newblock \emph{Quantum Computation and Quantum Information}.
+\newblock Cambridge University Press, 2010.
+
+\bibitem[Shor(1994{\natexlab{a}})]{shor94a}
+Peter~W. Shor.
+\newblock Algorithms for quantum computation.
+\newblock In \emph{FOCS}, 1994{\natexlab{a}}.
+
+\bibitem[Shor(1994{\natexlab{b}})]{shor94b}
+Peter~W. Shor.
+\newblock Another paper.
+\newblock \emph{J}, 1994{\natexlab{b}}.
+
+\bibitem[van Dam(1998)]{vandam98}
+Wim van Dam.
+\newblock Quantum oracle interrogation: getting all information for almost half
+  the price.
+\newblock In \emph{FOCS}, pages 362--367, 1998.
+\newblock URL \url{https://arxiv.org/abs/quant-ph/9805006}.
+
+\end{thebibliography}

@@ -386,8 +386,9 @@ const MathInline = Node.create({
   renderHTML: ({ HTMLAttributes }) => ['span', mergeAttributes({ 'data-type': 'math' }, HTMLAttributes)],
 });
 
-// \ref, \eqref and the citations: \cite, \citep, \citet (with their notes
-// in [ ], as LaTeX) and \nocite. What it shows comes from a decoration
+// \ref, \eqref and the citations: \cite, natbib's \citep, \citet and the
+// rest of its commands (with their notes in [ ], as LaTeX; a starred one
+// with its star, citet*), and \nocite (src/latex/cites.ts). What it shows comes from a decoration
 // (numbering in plugins.ts), drawn by CSS.
 const Ref = Node.create({
   name: 'ref',

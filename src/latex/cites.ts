@@ -1,23 +1,59 @@
 // What a citation prints (docs/SPEC.md, "Citations"): \cite in plain LaTeX,
-// and with natbib \cite, \citep and \citet, each with its notes
+// and with natbib \cite, \citep, \citet and the rest of its commands
+// (\citealt, \citeauthor, \citeyear, …, starred for the full author lists,
+// capitalised to start a sentence), each with its notes
 // (\citep[see][p.~3]{key}), worked out as natbib 8.31b (2010/09/13, in TeX
 // Live 2026 here) prints them, and checked against pdfLaTeX's PDF
 // (scripts/compile-fixtures.ts). \nocite prints nothing: it puts a
 // reference in the list without citing it, and \nocite{*} puts in all.
 //
-// natbib's punctuation comes from its package options, taken in the order
-// natbib declares them, not as written; then the preamble's \setcitestyle,
-// \bibpunct and \citestyle; and last from the bibliography style (plainnat
-// gives [ ] and commas), unless an option or one of those commands came
-// first. Whether it prints numbers or authors and years comes from the same
-// places, and from the list: a \bibitem without "Author(Year)" makes it
-// numbers.
+// natbib is loaded by \usepackage{natbib}, or by the class: REVTeX 4.1 and
+// 4.2 (its journal style sets the punctuation) and elsarticle. Its
+// punctuation comes from its package options, taken in the order natbib
+// declares them, not as written; then from the class's journal style; then
+// the preamble's \setcitestyle, \bibpunct and \citestyle; and last from
+// the bibliography style (plainnat gives [ ] and commas), unless an option
+// or one of those commands came first. Whether it prints numbers or authors
+// and years comes from the same places, and from the list: a \bibitem
+// without "Author(Year)" makes it numbers.
 
 import { citeKeys, plainBib } from './bib.ts';
 
-export const CITE_COMMANDS = ['cite', 'citep', 'citet', 'nocite'] as const;
+export const CITE_COMMANDS = [
+  'cite',
+  'citep',
+  'citet',
+  'nocite',
+  'citealt',
+  'citealp',
+  'citeauthor',
+  'citeyear',
+  'citeyearpar',
+  'citenum',
+  'citefullauthor',
+  'citet*',
+  'citep*',
+  'citealt*',
+  'citealp*',
+  'citeauthor*',
+  'Citet',
+  'Citep',
+  'Citealt',
+  'Citealp',
+  'Citeauthor',
+  'Citet*',
+  'Citep*',
+  'Citealt*',
+  'Citealp*',
+  'Citeauthor*',
+] as const;
 export type CiteCommand = (typeof CITE_COMMANDS)[number];
 export const isCite = (command: string): command is CiteCommand => (CITE_COMMANDS as readonly string[]).includes(command);
+
+// How many notes in [ ] a citation's reader takes: two for natbib's
+// commands and \cite (LaTeX's own \cite takes one; citeText shows the keys
+// in grey when there are more), none for \nocite and \citenum.
+export const citeNotes = (command: CiteCommand): number => (command === 'nocite' || command === 'citenum' ? 0 : 2);
 
 // natbib's \NAT@open, \NAT@close, \NAT@sep, \NAT@aysep, \NAT@yrsep and
 // \NAT@cmt, as text, and its numbers and super switches.
@@ -39,6 +75,9 @@ export interface NatbibSetup {
   bibstyle: boolean; // the bibliography style may still set the punctuation
   sort: boolean;
   compress: boolean;
+  merge: boolean; // REVTeX: a number cited twice in a row prints once
+  revtex: boolean; // REVTeX's raised numbers: no prenote, the postnote after them in ( )
+  citep: boolean; // \cite is \citep (REVTeX's RMP)
 }
 
 // The preamble without its comments.
@@ -78,10 +117,12 @@ const STYLES: Record<string, Table> = {
   unsrtnat: NATBIB,
 };
 
-// A piece of punctuation as LaTeX prints it: ~ a space, $<$ a <, braces gone.
+// A piece of punctuation as LaTeX prints it: ~ a space, $<$ a <, braces and
+// \textsuperscript (REVTeX's raised comma) gone.
 const punctText = (latex: string): string =>
   latex
     .replace(/\$([<>])\$/g, '$1')
+    .replace(/\\textsuperscript\s*/g, '')
     .replace(/\\\{|\\\}|[{}]/g, (m) => (m.length === 2 ? m[1] : ''))
     .replace(/~/g, ' ');
 
@@ -103,25 +144,107 @@ function bibpunct(p: Punct, t: Table, notesep = ', '): Punct {
 // The options, in the order natbib declares them.
 const OPTIONS = ['numbers', 'super', 'authoryear', 'round', 'square', 'angle', 'curly', 'comma', 'semicolon', 'colon', 'nobibstyle', 'bibstyle', 'sort', 'compress', 'sort&compress'];
 
+// ---- Classes that load natbib ---------------------------------------------------
+
+// How a class loads natbib: its options, then what the class's journal style
+// sets (as \bibpunct does, after the options).
+interface ClassLoad {
+  options: string[];
+  table?: Table;
+  sort?: boolean;
+  compress?: boolean;
+  merge?: boolean;
+  revtex?: boolean;
+  citep?: boolean;
+}
+
+// REVTeX's journals (the .rtx files of TeX Live 2026), the default first.
+const REVTEX_JOURNALS: Record<string, Record<string, string[]>> = {
+  'revtex4-2': {
+    aps: ['pra', 'prb', 'prc', 'prd', 'pre', 'prl', 'prab', 'prper', 'rmp', 'prx', 'prapplied', 'prmaterials', 'prfluids', 'physrev'],
+    aip: ['cha', 'jcp', 'pop', 'rsi', 'jap', 'apl', 'apm', 'pof', 'bmf', 'rse', 'jmp', 'adv', 'sd', 'jor', 'cp'],
+  },
+  'revtex4-1': {
+    aps: ['pra', 'prb', 'prc', 'prd', 'pre', 'prl', 'prstab', 'prstper', 'rmp'],
+    aip: ['cha', 'jcp', 'pop', 'rsi', 'jap', 'apl', 'pof', 'bmf', 'rse', 'jmp'],
+  },
+};
+// Societies REVTeX has a style for that aren't read here.
+const OTHER_SOCIETIES = ['sor', 'aapm', 'osa', 'osameet', 'opex', 'tops', 'josa'];
+
+// What the class does about natbib: undefined when it doesn't load it, null
+// when it does in a way not read here (the cites then show as without
+// natbib).
+function classLoad(text: string): ClassLoad | null | undefined {
+  const m = /\\documentclass\s*(?:\[([^\]]*)\])?\s*\{\s*([^{}\s]+)\s*\}/.exec(text);
+  if (!m) return undefined;
+  const opts = (m[1] ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const cls = m[2];
+  const journals = REVTEX_JOURNALS[cls];
+  if (journals) {
+    // REVTeX loads natbib with sort&compress. The first society named (aps
+    // when none is) reads its style file, and the first journal of it the
+    // journal's own part.
+    const society = opts.find((o) => o in journals || OTHER_SOCIETIES.includes(o)) ?? 'aps';
+    if (!(society in journals)) return null;
+    const journal = opts.find((o) => journals[society].includes(o)) ?? journals[society][0];
+    const merge = !opts.includes('nomerge');
+    const load: ClassLoad = { options: ['sort&compress'], merge };
+    if (society === 'aps') {
+      // RMP: authors and years, \cite as \citep, nothing compressed or merged.
+      if (journal === 'rmp') return { ...load, table: ['(', ')', ';', 'a', ',', ','], compress: false, merge: false, citep: true };
+      // REVTeX 4.1's PRB raised its numbers; the other journals bracket them.
+      if (cls === 'revtex4-1' && journal === 'prb') return { ...load, table: ['', '', ',', 's', '', '\\textsuperscript{,}'], revtex: true };
+      return { ...load, table: ['[', ']', ',', 'n', '', ','] };
+    }
+    // AIP: raised numbers, J. Rheol. authors and years. J. Math. Phys. and
+    // the author-numerical option print theirs otherwise.
+    if (journal === 'jmp' || opts.includes('author-numerical')) return null;
+    if (journal === 'jor') return { ...load, table: ['(', ')', '; ', 'a', ',', ','], sort: false, compress: false };
+    return { ...load, table: ['', '', ',', 's', '', '\\textsuperscript{,}'], revtex: true };
+  }
+  if (cls === 'elsarticle') {
+    // natbib with [numbers], [round,authoryear] for the authoryear option
+    // (numbers wins when both are given), and what \biboptions{…} adds;
+    // none with nonatbib.
+    if (opts.includes('nonatbib')) return undefined;
+    const ay = opts.includes('authoryear') && !opts.includes('numbers') && !opts.includes('number');
+    const more = [...text.matchAll(/\\biboptions\s*\{([^{}]*)\}/g)].flatMap((b) => b[1].split(',').map((o) => o.trim()));
+    return { options: [...(ay ? ['round', 'authoryear'] : ['numbers']), ...more] };
+  }
+  return undefined;
+}
+
 export function natbibSetup(preamble: string | null): NatbibSetup | null {
   const text = uncommented(preamble ?? '');
-  let at = -1;
-  let given: string[] = [];
-  for (const m of text.matchAll(/\\(?:usepackage|RequirePackage)\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}/g)) {
-    if (!m[2].split(',').some((p) => p.trim() === 'natbib')) continue;
-    at = m.index + m[0].length;
-    given = (m[1] ?? '')
-      .split(',')
-      .map((o) => o.trim())
-      .filter(Boolean);
-    break;
+  const byClass = classLoad(text);
+  if (byClass === null) return null;
+  let at = 0;
+  let given: string[] = byClass?.options ?? [];
+  if (!byClass) {
+    at = -1;
+    for (const m of text.matchAll(/\\(?:usepackage|RequirePackage)\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}/g)) {
+      if (!m[2].split(',').some((p) => p.trim() === 'natbib')) continue;
+      at = m.index + m[0].length;
+      given = (m[1] ?? '')
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean);
+      break;
+    }
+    if (at === -1) return null;
   }
-  if (at === -1) return null;
   const s: NatbibSetup = {
     punct: { open: '(', close: ')', sep: ';', aysep: ',', yysep: ',', notesep: ', ', numbers: false, superscript: false },
     bibstyle: true,
     sort: false,
     compress: false,
+    merge: false,
+    revtex: false,
+    citep: false,
   };
   const p = s.punct;
   const run = (o: string) => {
@@ -148,6 +271,17 @@ export function natbibSetup(preamble: string | null): NatbibSetup | null {
     else if (o === 'sort&compress') s.sort = s.compress = true;
   };
   for (const o of OPTIONS) if (given.includes(o)) run(o);
+  if (byClass?.table) {
+    bibpunct(p, byClass.table);
+    s.bibstyle = false;
+  }
+  if (byClass) {
+    s.sort = byClass.sort ?? s.sort;
+    s.compress = byClass.compress ?? s.compress;
+    s.merge = byClass.merge ?? false;
+    s.revtex = byClass.revtex ?? false;
+    s.citep = byClass.citep ?? false;
+  }
 
   // What the preamble sets after loading it, in order.
   const SET = /\\setcitestyle\s*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}|\\citestyle\s*\{([^{}]*)\}|\\bibpunct\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}\s*\{([^{}]*)\}\s*\{([^{}]*)\}\s*\{([^{}]*)\}\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g;
@@ -193,27 +327,59 @@ export interface CiteEntry {
   num: string; // the number, or the label given in [ ]
   authorYear: boolean; // natbib's \bibitem[Nielsen and Chuang(2010)]{key}
   name: string; // "Nielsen and Chuang", "Bennett et al."
-  year: string; // "1994"
-  exlab: string; // "a" of 1994a
+  full: string; // the full author list after the date, else the name
+  year: string; // "1994", as natbib reads it from the date
+  exlab: string; // "a" of 1994a; ? when the date has no letter
   date: string; // "1994a"
+  numDate: string; // the date with numbers, where \natexlab prints nothing: "1994"
 }
 
-// natbib's label Names(Date)Full names, split; null for another label.
-export function authorYear(label: string): { name: string; date: string } | null {
+// natbib's label Names(Date)Full names, split; null for another label. A
+// label that is one group, {…}, as REVTeX's styles write it, is read
+// inside it, as TeX takes the braces off.
+export function authorYear(label: string): { name: string; date: string; numDate: string; full: string } | null {
+  const inner = /^\{[\s\S]*\}$/.test(label) && groupClose(label, 0) === label.length - 1 ? label.slice(1, -1) : label;
   let depth = 0;
   let open = -1;
-  for (let i = 0; i < label.length; i++) {
-    const c = label[i];
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i];
     if (c === '\\') i++;
     else if (c === '{') depth++;
     else if (c === '}') depth--;
     else if (depth === 0 && c === '(' && open === -1) open = i;
     else if (depth === 0 && c === ')' && open !== -1) {
-      const date = label.slice(open + 1, i).replace(/\\natexlab\s*\{([^{}]*)\}/g, '$1');
-      return { name: plainBib(label.slice(0, open)), date: plainBib(date) };
+      const date = inner.slice(open + 1, i);
+      const name = plainBib(inner.slice(0, open));
+      return {
+        name,
+        date: plainBib(date.replace(/\\natexlab\s*\{([^{}]*)\}/g, '$1')),
+        numDate: plainBib(date.replace(/\\natexlab\s*\{[^{}]*\}/g, '')),
+        full: plainBib(inner.slice(i + 1)) || name,
+      };
     }
   }
   return null;
+}
+
+// The "}" closing the "{" at `open`, or -1.
+function groupClose(s: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < s.length; i++) {
+    if (s[i] === '\\') i++;
+    else if (s[i] === '{') depth++;
+    else if (s[i] === '}' && --depth === 0) return i;
+  }
+  return -1;
+}
+
+// natbib's \NAT@parse@date: a letter among the first four characters ends
+// the year and is its extra label; else the year is four characters and the
+// fifth is the label, ? when there is none.
+function yearOf(date: string): { year: string; exlab: string } {
+  const c = [...date];
+  const at = c.slice(0, 4).findIndex((x) => /[A-Za-z]/.test(x));
+  if (at !== -1) return { year: c.slice(0, at).join(''), exlab: c[at] };
+  return { year: c.slice(0, 4).join(''), exlab: c[4] ?? '?' };
 }
 
 // Each key's entry. In plain LaTeX a \bibitem with a [label] prints it and
@@ -226,8 +392,8 @@ export function citeEntries(items: { key: string; label: string | null }[], natb
     const ay = natbib && it.label !== null ? authorYear(it.label) : null;
     const num = it.label === null || ay ? String(n) : plainBib(it.label);
     const date = ay?.date ?? '';
-    const m = /^([^A-Za-z]{0,4})([A-Za-z])/.exec(date);
-    if (!out.has(it.key)) out.set(it.key, { order, num, authorYear: !!ay, name: ay?.name ?? '', year: m ? m[1] : date, exlab: m ? m[2] : '', date });
+    if (!out.has(it.key))
+      out.set(it.key, { order, num, authorYear: !!ay, name: ay?.name ?? '', full: ay?.full ?? '', ...yearOf(date), date, numDate: ay?.numDate ?? '' });
   });
   return out;
 }
@@ -239,6 +405,9 @@ export interface CiteStyle {
   punct: Punct;
   sort: boolean;
   compress: boolean;
+  merge: boolean;
+  revtex: boolean;
+  citep: boolean; // \cite is \citep
   authorYear: boolean; // natbib prints authors and years, not numbers
 }
 
@@ -247,11 +416,12 @@ const PLAIN: Punct = { open: '[', close: ']', sep: ',', aysep: '', yysep: ',', n
 // natbib's punctuation once the bibliography style (bst) has had its say,
 // and the mode the list leaves it in.
 export function citeStyle(setup: NatbibSetup | null, bst: string | null, entries: Map<string, CiteEntry> | null): CiteStyle {
-  if (!setup) return { natbib: false, punct: PLAIN, sort: false, compress: false, authorYear: false };
+  if (!setup) return { natbib: false, punct: PLAIN, sort: false, compress: false, merge: false, revtex: false, citep: false, authorYear: false };
   const t = setup.bibstyle && bst ? STYLES[bst] : undefined;
   const punct = t ? bibpunct({ ...setup.punct }, t) : setup.punct;
   const all = entries ? [...entries.values()] : [];
-  return { natbib: true, punct, sort: setup.sort, compress: setup.compress, authorYear: !punct.numbers && all.every((e) => e.authorYear) };
+  const { sort, compress, merge, revtex, citep } = setup;
+  return { natbib: true, punct, sort, compress, merge, revtex, citep, authorYear: !punct.numbers && all.every((e) => e.authorYear) };
 }
 
 // A note as it prints: p.~3 is "p. 3".
@@ -275,81 +445,166 @@ export interface CiteShown {
   superscript?: boolean;
 }
 
-const isInt = (s: string) => /^\d+$/.test(s);
+const isInt = (s: string) => /^\d+$/.test(s) && +s > 0;
 
-// The numbers of a parenthetical cite, runs of three or more as 2–4 with
-// compress; `sep` between them (with natbib's space after it, none for super).
-function numberList(items: CiteEntry[], sep: string, compress: boolean): string {
-  const out: string[] = [];
-  for (let i = 0; i < items.length; ) {
-    let j = i;
-    if (compress) while (j + 1 < items.length && isInt(items[j].num) && isInt(items[j + 1].num) && +items[j + 1].num === +items[j].num + 1) j++;
-    if (j - i >= 2) {
-      out.push(`${items[i].num}–${items[j].num}`);
-      i = j + 1;
-    } else out.push(items[i++].num);
-  }
-  return out.join(sep);
+// How natbib sets up a command (natbib.sty's \citet and the rest):
+// parenthetical (\NAT@swa) or in the text; what it prints of each
+// reference (\NAT@ctype: the cite, the authors or the year); whether it
+// prints the brackets (\NAT@par); the full author lists (a star);
+// capitals (\Citet and the rest); \citenum, always numbers.
+interface Kind {
+  paren: boolean;
+  ctype: 'cite' | 'author' | 'year';
+  brackets: boolean;
+  full: boolean;
+  capital: boolean;
+  num: boolean;
+}
+const KINDS: Record<string, Pick<Kind, 'paren' | 'ctype' | 'brackets'>> = {
+  cite: { paren: true, ctype: 'cite', brackets: true },
+  citet: { paren: false, ctype: 'cite', brackets: true },
+  citep: { paren: true, ctype: 'cite', brackets: true },
+  citealt: { paren: false, ctype: 'cite', brackets: false },
+  citealp: { paren: true, ctype: 'cite', brackets: false },
+  citeauthor: { paren: false, ctype: 'author', brackets: false },
+  citefullauthor: { paren: false, ctype: 'author', brackets: false },
+  citeyear: { paren: false, ctype: 'year', brackets: false },
+  citeyearpar: { paren: true, ctype: 'year', brackets: true },
+  citenum: { paren: true, ctype: 'cite', brackets: false },
+};
+
+function kindOf(command: string, notes: number, style: CiteStyle): Kind | null {
+  const full = command.endsWith('*') || command === 'citefullauthor';
+  const base = command.replace(/\*$/, '');
+  const k = KINDS[base[0].toLowerCase() + base.slice(1)];
+  if (!k) return null;
+  const kind: Kind = { ...k, full, capital: base[0] !== base[0].toLowerCase(), num: base === 'citenum' };
+  // \cite in the text when natbib prints authors and years and it has no
+  // note; REVTeX's RMP makes it \citep.
+  if (base === 'cite' && !notes && style.authorYear && !style.citep) kind.paren = false;
+  // With raised numbers \citeyearpar is \citeyear.
+  if (base === 'citeyearpar' && style.punct.numbers && style.punct.superscript) Object.assign(kind, KINDS.citeyear);
+  return kind;
 }
 
-// What a \cite, \citep, \citet or \nocite shows: what the PDF prints, or
-// its keys, in grey, until each has its entry (or when LaTeX can't print it:
-// \citep without natbib).
+// natbib's \NAT@citexnum: numbers, and for \citet, \citeauthor and
+// \citeyear in that mode names and years. `pre` and `post` are the notes.
+function numbersCite(items: CiteEntry[], k: Kind, pre: string, post: string, s: CiteStyle): string {
+  const p = s.punct;
+  const space = p.superscript ? '' : ' '; // \NAT@space
+  const open = k.brackets ? p.open : '';
+  const close = k.brackets ? p.close : '';
+  const name = (e: CiteEntry) => (k.full ? e.full : e.name) || '(author?)';
+  let out = '';
+  let citea = '';
+  if (k.paren) {
+    let last: string | null = null; // \NAT@last@num
+    let run: string | null = null; // \NAT@last@yr: the end of a run of numbers, kept until it ends
+    for (const e of items) {
+      const prev = last;
+      last = e.num;
+      if (k.ctype === 'year') out += citea + (e.numDate || '(year?)');
+      else if (s.compress) {
+        const n = isInt(e.num) ? +e.num : -2;
+        const before = prev !== null && isInt(prev) ? +prev : -1;
+        if (n === before) {
+          if (!s.merge) {
+            out += (run ?? '') + citea + e.num;
+            run = null;
+          }
+        } else if (n === before + 1) run = (run === null ? citea : '–') + e.num;
+        else {
+          out += (run ?? '') + citea + e.num;
+          run = null;
+        }
+      } else if (!(s.merge && prev === e.num)) out += citea + e.num;
+      citea = p.sep + space;
+    }
+    return out + (run ?? '');
+  }
+  let lastName: string | null = null;
+  for (const e of items) {
+    if (k.ctype === 'cite') {
+      if (lastName !== null && name(e) === lastName) out += p.yysep + space;
+      else out += citea + name(e) + ' ' + open;
+      out += (pre ? pre + ' ' : '') + e.num;
+      citea = close + p.sep + ' ';
+    } else {
+      out += citea + (k.ctype === 'author' ? name(e) : e.numDate || '(year?)');
+      citea = p.sep + ' ';
+    }
+    lastName = name(e);
+  }
+  return out + (k.ctype === 'cite' && post ? p.notesep + post : '') + close;
+}
+
+// natbib's \NAT@citex: authors and years. One author's run of years is
+// joined (Grover, 1996, 1997), as is one year's run of letters (Shor,
+// 1994a,b). Capitals (\Citet) take the first letter of each name up.
+function authorYearCite(items: CiteEntry[], k: Kind, pre: string, post: string, s: CiteStyle): string {
+  const p = s.punct;
+  const open = k.brackets ? p.open : '';
+  const close = k.brackets ? p.close : '';
+  const shown = (name: string) => (k.capital ? name.charAt(0).toUpperCase() + name.slice(1) : name);
+  let out = '';
+  let citea = '';
+  let lastName: string | null = null;
+  let lastYear = '';
+  let date = '';
+  for (const e of items) {
+    const name = k.full ? e.full : e.name;
+    date = e.date;
+    if (k.ctype === 'author') out += citea + shown(name);
+    else if (k.ctype === 'year') out += citea + date;
+    else if (!date) out += citea + shown(name);
+    else if (lastName !== null && name === lastName) out += p.yysep + (e.year === lastYear ? e.exlab : ' ' + date);
+    else if (k.paren) out += citea + shown(name) + p.aysep + ' ' + date;
+    else out += citea + shown(name) + ' ' + open + (pre ? pre + ' ' : '') + date;
+    citea = (k.paren || !date ? '' : close) + p.sep + ' ';
+    lastName = name;
+    lastYear = e.year;
+  }
+  if (k.paren) return out;
+  return out + (post ? p.notesep + post : '') + (date ? close : '');
+}
+
+// What a citation shows: what the PDF prints, or its keys, in grey, until
+// each has its entry (or when LaTeX can't print it: \citep without
+// natbib).
 export function citeText(c: Cite, entries: Map<string, CiteEntry> | null, style: CiteStyle): CiteShown {
   const keys = citeKeys(c.key);
   if (c.command === 'nocite') return { text: keys.includes('*') ? 'lists every reference' : `listed: ${keys.join(', ')}`, known: true };
   const notes = (c.notes ?? []).map(noteText);
   const found = keys.map((k) => entries?.get(k));
-  const fine = style.natbib ? notes.length <= 2 : c.command === 'cite' && notes.length <= 1;
   const keysOnly = (): CiteShown => ({ text: `[${[...keys, ...notes.filter(Boolean)].join(', ')}]`, known: false });
-  if (!fine || !keys.length) return keysOnly();
+  if (!keys.length) return keysOnly();
   // LaTeX's \cite: [1, 2], or [1, p. 3]; a key with no number yet shows as
   // itself, where the PDF has ?.
-  if (!style.natbib) return { text: `[${keys.map((k, i) => found[i]?.num ?? k).join(', ')}${notes.length ? `, ${notes[0]}` : ''}]`, known: found.every(Boolean) };
-  if (found.some((e) => !e)) return keysOnly();
+  if (!style.natbib) {
+    if (c.command !== 'cite' || notes.length > 1) return keysOnly();
+    return { text: `[${keys.map((k, i) => found[i]?.num ?? k).join(', ')}${notes.length ? `, ${notes[0]}` : ''}]`, known: found.every(Boolean) };
+  }
+  const k = kindOf(c.command, notes.length, style);
+  if (!k || notes.length > (k.num ? 0 : 2) || found.some((e) => !e)) return keysOnly();
   const items = found as CiteEntry[];
-  const { punct: p } = style;
-
-  const paren = c.command === 'citep' || (c.command === 'cite' && (notes.length > 0 || !style.authorYear));
-  const [pre, post] = notes.length === 2 ? notes : ['', notes[0] ?? ''];
+  const p = style.punct;
   if (style.sort) items.sort((a, b) => a.order - b.order);
-  const postText = post ? p.notesep + post : '';
-  const preText = pre ? pre + ' ' : '';
+  const [pre, post] = notes.length === 2 ? notes : ['', notes[0] ?? ''];
+  const tidy = (shown: CiteShown): CiteShown => ({ ...shown, text: shown.text.replace(/ {2,}/g, ' ') });
 
-  if (!style.authorYear) {
-    if (paren) {
-      // super: the numbers raised right after the text (4;2), the
-      // prenote before them and the postnote after a space.
-      if (p.superscript) return { text: `${pre}${numberList(items, p.sep, style.compress)}${post ? ' ' + post : ''}`, known: true, superscript: true };
-      return { text: `${p.open}${preText}${numberList(items, p.sep + ' ', style.compress)}${postText}${p.close}`, known: true };
-    }
-    // \citet: each author's name, then their numbers.
-    let out = '';
-    let last: string | null = null;
-    for (const e of items) {
-      const name = e.name || '(author?)';
-      if (last !== null && name === last) out += p.yysep + ' ';
-      else out += (last === null ? '' : p.close + p.sep + ' ') + name + ' ' + p.open;
-      out += preText + e.num;
-      last = name;
-    }
-    return { text: out + postText + p.close, known: true };
+  const numbers = !style.authorYear || k.num;
+  const body = numbers ? numbersCite(items, k, pre, post, style) : authorYearCite(items, k, pre, post, style);
+  if (!k.paren) return tidy({ text: body, known: true });
+  // natbib's \@cite: the brackets and notes around a parenthetical cite.
+  // Raised numbers (super) print the prenote before them and the postnote
+  // after; REVTeX's print no prenote and the postnote in ( ). \citenum is
+  // never raised.
+  if (numbers && p.superscript) {
+    if (k.num) return tidy({ text: body, known: true });
+    if (style.revtex) return tidy({ text: `${body}${post ? ` (${post})` : ''}`, known: true, superscript: true });
+    return tidy({ text: `${pre}${body}${post ? ' ' + post : ''}`, known: true, superscript: true });
   }
-
-  // Authors and years; one author's run of years is joined (Grover, 1996,
-  // 1997), as is one year's run of letters (Shor, 1994a,b).
-  let out = '';
-  let lastName: string | null = null;
-  let lastYear: string | null = null;
-  let between = '';
-  for (const e of items) {
-    if (!e.date) out += between + e.name;
-    else if (lastName !== null && e.name === lastName) out += p.yysep + (e.year === lastYear ? e.exlab : ' ' + e.date);
-    else out += paren ? between + e.name + p.aysep + ' ' + e.date : between + e.name + ' ' + p.open + preText + e.date;
-    between = paren || !e.date ? p.sep + ' ' : p.close + p.sep + ' ';
-    lastName = e.name;
-    lastYear = e.year;
-  }
-  if (paren) return { text: `${p.open}${preText}${out}${postText}${p.close}`, known: true };
-  return { text: out + postText + (items[items.length - 1].date ? p.close : ''), known: true };
+  const open = k.brackets ? p.open : '';
+  const close = k.brackets ? p.close : '';
+  return tidy({ text: `${open}${pre ? pre + ' ' : ''}${body}${post ? p.notesep + post : ''}${close}`, known: true });
 }

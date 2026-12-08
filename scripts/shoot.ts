@@ -15,6 +15,7 @@
 //   node scripts/shoot.ts v0.3-step-2 histogram        v0.3 step 2: Run, the histogram block, out of date, the Outcomes column
 //   node scripts/shoot.ts v0.3-step-3 image            v0.3 step 3: image figures: Figure, widths, drop and paste, the test file, Three panes
 //   node scripts/shoot.ts v0.3-step-5 cite             v0.3 step 5: citations: chips, the References block and panel, the picker, Style, a written list
+//   node scripts/shoot.ts v0.4-round-1 popup           v0.4 round 1: the cite chip's popup, looks A and B
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -2085,9 +2086,194 @@ const cite: CompileShot[] = [
   },
 ];
 
+// v0.4 round 1: the cite chip's popup, look A (a card) and look B (a bar),
+// on documents compiled with BibTeX in real folders, so each form shows
+// what the PDF would print.
+async function selectChip(page: Page, text: string) {
+  const chip = page.locator(`.ref[data-num="${text}"]`).first();
+  await chip.scrollIntoViewIfNeeded();
+  await chip.click();
+  await page.waitForSelector('.cite-pop');
+  await page.waitForTimeout(250);
+}
+const popNatbib = (page: Page, name: string) => openCited(page, name, 'search.tex', NATBIB, ['natbib.bib']);
+// natbib's other commands and REVTeX, read in v0.4 step 1 (src/latex/cites.ts).
+const COMMANDS = `\\documentclass{article}
+\\usepackage{natbib}
+\\begin{document}
+
+\\citeauthor{grover96} showed in \\citeyear{grover96} that a list of $N$ items can be searched with about $\\sqrt{N}$ queries \\citep[see also][]{grover97}. \\citet*{bbbv} proved that nothing does better (as told in \\citealt{nc}, ch.~6), and \\citeauthor{bbbv} gave the bound its name \\citeyearpar{bbbv}. \\Citet{vandam98} asked how few queries it takes to read a whole list.
+
+\\bibliographystyle{plainnat}
+\\bibliography{natbib}
+
+\\end{document}
+`;
+const REVTEX = (opts: string) => `\\documentclass[${opts}]{revtex4-2}
+\\begin{document}
+
+Grover's algorithm~\\cite{grover96,grover97} finds a marked item among $N$ in about $\\sqrt{N}$ queries, and no algorithm does better~\\cite{bbbv,nc,shor94a}. \\citet{bbbv} proved it; Ref.~\\citenum{nc} tells it at length~\\cite[ch.~6]{nc}.
+
+\\bibliography{natbib}
+
+\\end{document}
+`;
+const popup: CompileShot[] = [
+  {
+    png: 'a-natbib.png',
+    url: '?v04=a',
+    about:
+      'Look A, a card under the chip, as the cite picker is. A natbib document (plainnat); a click on “[see Bennett et al., 1997, Thm. 3]” selects the chip (a soft blue band) and opens its popup. Form: each choice shows what the PDF would print, in the paper’s type, with its command at the right. Before and After are its notes. Under them the reference it cites, with Open in References, then Add a reference; the bin at the top takes the whole citation out. The foot says what the file gets.',
+    run: async (page) => {
+      await popNatbib(page, 'pop-a');
+      await selectChip(page, '[see Bennett et al., 1997, Thm. 3]');
+    },
+  },
+  {
+    png: 'b-natbib.png',
+    url: '?v04=b',
+    about:
+      'Look B, a bar under the chip, as the blocks’ toolbars are (References, circuits, figures). The same chip: the form as a button showing what it prints, Before and After, the key, + to add a reference, and the bin.',
+    run: async (page) => {
+      await popNatbib(page, 'pop-b');
+      await selectChip(page, '[see Bennett et al., 1997, Thm. 3]');
+    },
+  },
+  {
+    png: 'a-more.png',
+    url: '?v04=a',
+    about:
+      'Look A on “Bennett et al. [1997]” (\\citet), More forms opened: natbib’s other commands, each as the PDF would print it (the starred ones with all four authors). Forms that would print the same as one above are left out.',
+    run: async (page) => {
+      await popNatbib(page, 'pop-a-more');
+      await selectChip(page, 'Bennett et al. [1997]');
+      await page.getByRole('button', { name: 'More forms' }).click();
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'b-menu.png',
+    url: '?v04=b',
+    about: 'Look B on the same chip, its form button opened: every form in one menu, in brackets and in the sentence first, then natbib’s others.',
+    run: async (page) => {
+      await popNatbib(page, 'pop-b-menu');
+      await selectChip(page, 'Bennett et al. [1997]');
+      await page.locator('.cite-pop [aria-haspopup="listbox"]').click();
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'a-two.png',
+    url: '?v04=a',
+    about: 'Look A on a citation of two references, “[Grover, 1996, 1997]”: each has a row, with × to take it out of this citation.',
+    run: async (page) => {
+      await popNatbib(page, 'pop-a-two');
+      await selectChip(page, '[Grover, 1996, 1997]');
+    },
+  },
+  {
+    png: 'b-two.png',
+    url: '?v04=b',
+    about: 'Look B on the same: each key in the bar, with × to take it out.',
+    run: async (page) => {
+      await popNatbib(page, 'pop-b-two');
+      await selectChip(page, '[Grover, 1996, 1997]');
+    },
+  },
+  {
+    png: 'a-typing.png',
+    url: '?v04=a',
+    about: 'Look A: ↩ on the selected chip moved into the popup, Tab to After, and “p. 5” typed over “Thm. 3”. The chip in the text follows at each key, and the foot shows p.~5 (a full stop, a space and a number get LaTeX’s tie, so the line can’t break there).',
+    run: async (page) => {
+      await popNatbib(page, 'pop-a-typing');
+      await selectChip(page, '[see Bennett et al., 1997, Thm. 3]');
+      await page.keyboard.press('Enter');
+      const after = page.locator('.cite-pop .cp-note input').nth(1);
+      await after.focus();
+      await after.fill('');
+      await after.pressSequentially('p. 5', { delay: 30 });
+      await page.waitForTimeout(250);
+    },
+  },
+  {
+    png: 'a-plain.png',
+    url: '?v04=a',
+    about:
+      'Look A without natbib (LaTeX’s own \\cite, unsrt): the one form LaTeX has, one Note, and a line saying author forms need natbib, with Use natbib (not built: question 3). The citation “[2, 3, Thm. 3]” has two references.',
+    run: async (page) => {
+      await openCited(page, 'pop-a-plain', 'cite-notes.tex', fixture('cite-notes.tex'), ['citations.bib', 'natbib.bib']);
+      await selectChip(page, '[2, 3, Thm. 3]');
+    },
+  },
+  {
+    png: 'b-plain.png',
+    url: '?v04=b',
+    about: 'Look B without natbib: the form button has nothing to switch to, then Note, the keys, + and the bin.',
+    run: async (page) => {
+      await openCited(page, 'pop-b-plain', 'cite-notes.tex', fixture('cite-notes.tex'), ['citations.bib', 'natbib.bib']);
+      await selectChip(page, '[2, 3, Thm. 3]');
+    },
+  },
+  {
+    png: 'a-panes.png',
+    url: '?v04=a',
+    about: 'Look A in Three panes: the popup sits in the middle column under the chip, as in Page.',
+    run: async (page) => {
+      await popNatbib(page, 'pop-a-panes');
+      await toPanes(page);
+      await page.waitForTimeout(400);
+      await selectChip(page, '[Nielsen and Chuang, 2010, ch. 6]');
+    },
+  },
+  {
+    png: 'a-narrow.png',
+    url: '?v04=a',
+    width: 735,
+    about: 'Look A in a window half his screen wide (735): a chip near the right edge, and the card moved left to stay inside the window.',
+    run: async (page) => {
+      await popNatbib(page, 'pop-a-narrow');
+      await selectChip(page, '[Grover, 1997]');
+    },
+  },
+  {
+    png: 'commands.png',
+    about:
+      'Read now, not raw LaTeX: natbib’s other commands, with plainnat. \\citeauthor “Grover”, \\citeyear “1996”, \\citep with a note before, \\citet* with every author, \\citealt with no brackets, \\citeyearpar “[1997]”, and \\Citet, which writes “van Dam” with a capital at a sentence’s start. Each is what the PDF prints (npm run test:tex finds each in the PDF’s text).',
+    run: async (page) => {
+      await openCited(page, 'commands', 'commands.tex', COMMANDS, ['natbib.bib']);
+      await page.waitForFunction(() => document.querySelector('.ref[data-command="Citet"]')?.getAttribute('data-num') === 'Van Dam [1998]', null, { timeout: 60000 });
+    },
+  },
+  {
+    png: 'revtex.png',
+    about:
+      'Read now: a REVTeX 4.2 paper for Physical Review A, which loads natbib itself. Numbers in brackets, sorted and compressed as the class does ([3–5]), \\citet as “Bennett et al. [3]”, \\citenum bare, and the list from apsrev4-2’s .bbl without its macros. (The PDF prints no heading over the list; the block still shows one.)',
+    run: async (page) => {
+      await openCited(page, 'revtex', 'prl.tex', REVTEX('aps,pra'), ['natbib.bib']);
+    },
+  },
+  {
+    png: 'revtex-aip.png',
+    about: 'The same text for an AIP journal (revtex4-2 with aip,jcp): the numbers raised, as the PDF prints them.',
+    run: async (page) => {
+      await openCited(page, 'revtex-aip', 'jcp.tex', REVTEX('aip,jcp'), ['natbib.bib']);
+    },
+  },
+  {
+    png: 'b-narrow.png',
+    url: '?v04=b',
+    width: 735,
+    about: 'Look B at 735: the bar moved left too, and wraps where it must.',
+    run: async (page) => {
+      await popNatbib(page, 'pop-b-narrow');
+      await selectChip(page, '[Grover, 1997]');
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 await server.listen();
@@ -2186,6 +2372,8 @@ const real = [
   { png: 'real-rename.png', about: 'The real app, rebuilt after the fix below, on a fresh copy: the key typed as grover96x. citations.bib is written, the cite in the text follows (\\cite[p.~212]{grover96x} on disk), the note says “Renamed grover1996 to grover96x in 1 cite”, and after the compile the chip is [1, p. 212] again. In the first try the compile the write started ran before the cites were renamed, so for a moment the other numbers moved up and Grover dropped out of the list; the rename now goes in before that compile (test:cite checks what each compile is sent).' },
   { png: 'real-natbib.png', about: 'The real app on a natbib document (plainnat): each \\citet and \\citep as the PDF prints it, Grover [1996], [Grover, 1997], [see Bennett et al., 1997, Thm. 3], [Grover, 1996, 1997], [Nielsen and Chuang, 2010, ch. 6]; the PDF’s own text, read by PDFKit, has the same words. The list goes by author, without numbers.' },
   { png: 'real-natbib-panel.png', about: 'The same, with the panel opened by the block’s double click: the rows have no numbers in author-year style, and the Style menu keeps plainnat beside plain and unsrt. (The blue circle in the text is macOS’s Writing Tools button again.)' },
+  { png: 'real-writing-tools-before.png', about: 'The Writing Tools button, before (v0.4 step 1): the real app (release build, scratch home) built without the new code, on a copy of citations.tex. A double click on the third reference selected the References block and opened the panel; macOS put its Writing Tools button (the blue circle, a 53×48 window of the app’s own) at the left of the second paragraph.' },
+  { png: 'real-writing-tools-after.png', about: 'After: the same build with the new code (a selected block leaves a caret inside itself, not text selected), the same double click. The block is selected and the panel open, and no Writing Tools window appears: the app has one window, in three tries (the third, the second and the fifth reference, 3 s each).' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

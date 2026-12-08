@@ -1,0 +1,89 @@
+% natbib's other commands with numbers, sorted and compressed (plainnat).
+\documentclass{article}
+\usepackage[numbers,sort&compress]{natbib}
+\begin{document}
+
+1: \citealt{nc}.
+
+2: \citealt{nc,grover96}.
+
+3: \citealt{shor94a,shor94b}.
+
+4: \citealt[p.~3]{nc}.
+
+5: \citealt[see][p.~3]{nc}.
+
+6: \citealt[see][]{nc,grover96}.
+
+7: \citealp{nc}.
+
+8: \citealp{grover96,grover97}.
+
+9: \citealp[p.~3]{nc}.
+
+10: \citealp[see][p.~3]{nc,bbbv}.
+
+11: \citeauthor{nc}.
+
+12: \citeauthor{nc,grover96}.
+
+13: \citeauthor{grover96,grover97}.
+
+14: \citeauthor[see][p.~3]{nc}.
+
+15: \citeyear{nc}.
+
+16: \citeyear{shor94a,shor94b}.
+
+17: \citeyear[see][p.~3]{nc}.
+
+18: \citeyearpar{grover96,grover97}.
+
+19: \citeyearpar[see][p.~3]{nc,grover96}.
+
+20: \citenum{nc}.
+
+21: \citenum{grover96,grover97,shor94a}.
+
+22: \citefullauthor{bbbv}.
+
+23: \citefullauthor[p.~3]{nc,bbbv}.
+
+24: \citet*{bbbv}.
+
+25: \citet*[see][p.~3]{bbbv}.
+
+26: \citep*{bbbv}.
+
+27: \citep*[see][p.~3]{bbbv,nc}.
+
+28: \citealt*{bbbv}.
+
+29: \citealp*[p.~3]{bbbv}.
+
+30: \citeauthor*{bbbv}.
+
+31: \Citet{vandam98}.
+
+32: \Citet[see][p.~3]{vandam98,nc}.
+
+33: \Citep{vandam98}.
+
+34: \Citealt{vandam98}.
+
+35: \Citealp[p.~3]{vandam98}.
+
+36: \Citeauthor{vandam98}.
+
+37: \Citet*{vandam98}.
+
+38: \Citep*[see][]{vandam98}.
+
+39: \Citeauthor*{vandam98}.
+
+40: \citet{vandam98}.
+
+\bibliographystyle{plainnat}
+\bibliography{natbib}
+
+\end{document}

@@ -30,6 +30,7 @@ import {
 } from '../src/editor/references.ts';
 import type { Renamed } from '../src/editor/references.ts';
 import { changeItem } from '../src/latex/references.ts';
+import { readBbl } from '../src/latex/bib.ts';
 import { isCite, natbibSetup } from '../src/latex/cites.ts';
 import { counting } from '../src/latex/numbering.ts';
 import { bibData, setStyleIn, styleIn } from '../src/latex/references.ts';
@@ -156,9 +157,12 @@ describe('Citing at the cursor', () => {
     expect(tex()).toContain('Bounds \\cite{bennett1997} are tight.');
   });
 
-  it('joins \\citep and \\citet too, but not a cite with a note, nor a \\nocite', () => {
+  it('joins \\citep, \\citet and natbib’s other commands too, but not a cite with a note, nor a \\nocite', () => {
     for (const [cite, joined] of [
       ['\\citep{grover1996}', '\\citep{grover1996,boyer1998} is fast.'],
+      ['\\citeauthor*{grover1996}', '\\citeauthor*{grover1996,boyer1998} is fast.'],
+      ['\\Citet{grover1996}', '\\Citet{grover1996,boyer1998} is fast.'],
+      ['\\citealt[see][]{grover1996}', '\\citealt[see][]{grover1996}\\cite{boyer1998} is fast.'],
       ['\\cite[p.~3]{grover1996}', '\\cite[p.~3]{grover1996}\\cite{boyer1998} is fast.'],
       ['\\nocite{grover1996}', '\\nocite{grover1996}\\cite{boyer1998} is fast.'],
     ]) {
@@ -268,6 +272,18 @@ describe('A reference as the block shows it', () => {
       'Lov K. Grover. A fast quantum mechanical algorithm for database search. In <em>Proceedings of STOC</em>, pages 212–219, 1996.',
     );
     expect(html('P.~Erd{\\H{o}}s and \\emph{Ko\\v{s}ice}.')).toBe('P. Erdős and <em>Košice</em>.');
+  });
+
+  it('reads the .bbl of REVTeX’s and elsarticle’s styles as their PDFs print them', () => {
+    const entry = (file: string, key: string) => readBbl(load(`${file}.bbl`)).find((e) => e.key === key)!.text;
+    // \bibinfo, \bibfield, \href and \Eprint print their text, \BibitemShut{NoStop} a full stop.
+    expect(html(entry('revtex-aps', 'vandam98'))).toBe('W. van Dam, Quantum oracle interrogation: getting all information for almost half the price, in <em>FOCS</em> (1998) pp. 362–367, quant-ph/9805006.');
+    expect(html(entry('revtex-rmp', 'vandam98'))).toBe(
+      'van Dam, Wim (1998), “Quantum oracle interrogation: getting all information for almost half the price,” in <em>FOCS</em>, pp. 362–367, quant-ph/9805006.',
+    );
+    expect(html(entry('elsarticle-harv', 'vandam98'))).toBe(
+      'van Dam, W., 1998. Quantum oracle interrogation: getting all information for almost half the price, in: FOCS, pp. 362–367. URL: <span class="bib-url">https://arxiv.org/abs/quant-ph/9805006</span>, arXiv:quant-ph/9805006.',
+    );
   });
 
   it('shows links as their text and drops comments', () => {

@@ -131,13 +131,15 @@ const ACCENTS: Record<string, Record<string, string>> = {
 const LETTERS: Record<string, string> = { o: 'ø', O: 'Ø', ss: 'ß', ae: 'æ', AE: 'Æ', aa: 'å', AA: 'Å', l: 'ł', L: 'Ł', i: 'ı' };
 
 // A field's LaTeX as plain text, for the panel and the search: accents made
-// letters, braces dropped, -- an en dash, ~ a space.
+// letters, braces dropped, -- an en dash, ~ and "\ " a space. The name
+// commands of REVTeX's styles (\citenamefont{Grover}) print their argument.
 export function plainBib(latex: string): string {
   return latex
     .replace(/\{?\\([`'^"~=.]|[cvHuk](?=[\s{]))\s*\{?([A-Za-z])\}?\}?/g, (_all, accent: string, letter: string) => ACCENTS[accent]?.[letter] ?? letter)
     .replace(/\{?\\(ss|ae|AE|aa|AA|o|O|l|L|i)(?![A-Za-z])\s*\}?/g, (_all, name: string) => LETTERS[name] ?? name)
     .replace(/\\([&%$#_])/g, '$1')
-    .replace(/\\(?:emph|textit|textbf|textrm|textsc|mathrm|url|texttt)\s*/g, '')
+    .replace(/\\\s/g, ' ')
+    .replace(/\\(?:emph|textit|textbf|textrm|textsc|textsf|textsl|textup|textmd|textnormal|mathrm|url|texttt|mbox|citenamefont|bibnamefont|bibfnamefont)(?![A-Za-z])\s*/g, '')
     .replace(/[{}]/g, '')
     .replace(/---/g, '—')
     .replace(/--/g, '–')

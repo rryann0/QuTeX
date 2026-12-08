@@ -1,0 +1,45 @@
+% REVTeX 4.2 for Physical Review Letters: natbib loaded by the class, numbers in brackets, sorted and compressed.
+\documentclass[aps,prl]{revtex4-2}
+\begin{document}
+
+A: \cite{nc}.
+
+B: \cite{nc,grover96}.
+
+C: \cite{grover96,grover97,shor94a}.
+
+D: \cite[p.~3]{nc}.
+
+E: \cite[see][p.~3]{nc}.
+
+F: \citep{grover96,grover97,shor94a,bbbv}.
+
+G: \citet{grover96,grover97}.
+
+H: \citet[see][p.~3]{nc}.
+
+I: \citealt{shor94a,shor94b}.
+
+J: \citealp[p.~3]{nc}.
+
+K: \citeauthor{bbbv}.
+
+L: \citeauthor*{bbbv}.
+
+M: \citeyear{shor94a,shor94b}.
+
+N: \citeyearpar{grover96}.
+
+O: \citenum{grover96,grover97,shor94a}.
+
+P: \citet*{bbbv} showed it.
+
+Q: \Citet{vandam98}.
+
+R: \cite{nc,nc}.
+
+\nocite{*}
+
+\bibliography{natbib,citations}
+
+\end{document}

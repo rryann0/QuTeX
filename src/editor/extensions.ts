@@ -11,6 +11,7 @@ import { Gapcursor, Placeholder, TrailingNode, UndoRedo } from '@tiptap/extensio
 import { kindLabel, schemaExtensions } from './schema.ts';
 import { QutexPlugins } from './plugins.ts';
 import { TexErrors } from './errors.ts';
+import { QuietSelection } from './quietSelection.ts';
 import {
   backspaceInItem,
   inList,
@@ -96,6 +97,7 @@ export const appExtensions: AnyExtension[] = [
   ...withViews,
   QutexPlugins,
   TexErrors,
+  QuietSelection,
   Keys,
   UndoRedo,
   Gapcursor,

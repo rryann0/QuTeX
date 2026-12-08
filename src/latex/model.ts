@@ -7,6 +7,8 @@
 // bytes. Editing a block drops its `source`, and the block is then written
 // fresh from its data (write.ts).
 
+import type { CiteCommand } from './cites.ts';
+
 // How a block joins the one above it. 'paragraph': a blank line (a new LaTeX
 // paragraph). 'join': a single line break (the same LaTeX paragraph), as when
 // a sentence runs into an equation.
@@ -23,10 +25,12 @@ export type Inline =
   | { type: 'math'; latex: string; delim: 'dollar' | 'paren'; marks: Mark[] }
   | { type: 'ref'; command: RefCommand; key: string; notes?: string[]; marks: Mark[] };
 
-// \ref, \eqref, and the citations (docs/SPEC.md, "Citations"): \cite, and
-// natbib's \citep and \citet, which may have notes, \cite[p.~3]{key} or
-// \citep[see][p.~3]{key}, kept as LaTeX; and \nocite, which prints nothing.
-export type RefCommand = 'ref' | 'eqref' | 'cite' | 'citep' | 'citet' | 'nocite';
+// \ref, \eqref, and the citations (docs/SPEC.md, "Citations";
+// src/latex/cites.ts): \cite, and natbib's \citep, \citet and the rest
+// (a starred one with its star, citet*), which may have notes,
+// \cite[p.~3]{key} or \citep[see][p.~3]{key}, kept as LaTeX; and \nocite,
+// which prints nothing.
+export type RefCommand = 'ref' | 'eqref' | CiteCommand;
 
 export type ListStyle = 'bullet' | 'numbered' | 'lettered';
 export interface List {

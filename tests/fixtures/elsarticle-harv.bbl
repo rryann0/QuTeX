@@ -1,0 +1,103 @@
+\begin{thebibliography}{13}
+\expandafter\ifx\csname natexlab\endcsname\relax\def\natexlab#1{#1}\fi
+\providecommand{\url}[1]{\texttt{#1}}
+\providecommand{\href}[2]{#2}
+\providecommand{\path}[1]{#1}
+\providecommand{\DOIprefix}{doi:}
+\providecommand{\ArXivprefix}{arXiv:}
+\providecommand{\URLprefix}{URL: }
+\providecommand{\Pubmedprefix}{pmid:}
+\providecommand{\doi}[1]{\href{http://dx.doi.org/#1}{\path{#1}}}
+\providecommand{\Pubmed}[1]{\href{pmid:#1}{\path{#1}}}
+\providecommand{\bibinfo}[2]{#2}
+\ifx\xfnm\relax \def\xfnm[#1]{\unskip,\space#1}\fi
+%Type = Article
+\bibitem[{Bennett et~al.(1997a)Bennett, Bernstein, Brassard and
+  Vazirani}]{bbbv}
+\bibinfo{author}{Bennett, C.H.}, \bibinfo{author}{Bernstein, E.},
+  \bibinfo{author}{Brassard, G.}, \bibinfo{author}{Vazirani, U.},
+  \bibinfo{year}{1997}a.
+\newblock \bibinfo{title}{Strengths and weaknesses of quantum computing}.
+\newblock \bibinfo{journal}{SIAM J. Comput.} .
+%Type = Article
+\bibitem[{Bennett et~al.(1997b)Bennett, Bernstein, Brassard and
+  Vazirani}]{bennett1997}
+\bibinfo{author}{Bennett, C.H.}, \bibinfo{author}{Bernstein, E.},
+  \bibinfo{author}{Brassard, G.}, \bibinfo{author}{Vazirani, U.},
+  \bibinfo{year}{1997}b.
+\newblock \bibinfo{title}{Strengths and weaknesses of quantum computing}.
+\newblock \bibinfo{journal}{SIAM Journal on Computing} \bibinfo{volume}{26},
+  \bibinfo{pages}{1510--1523}.
+\newblock \DOIprefix\doi{10.1137/S0097539796300933}.
+%Type = Article
+\bibitem[{Boyer et~al.(1998)Boyer, Brassard, H{\o}yer and Tapp}]{boyer1998}
+\bibinfo{author}{Boyer, M.}, \bibinfo{author}{Brassard, G.},
+  \bibinfo{author}{H{\o}yer, P.}, \bibinfo{author}{Tapp, A.},
+  \bibinfo{year}{1998}.
+\newblock \bibinfo{title}{Tight bounds on quantum searching}.
+\newblock \bibinfo{journal}{Fortschritte der Physik} \bibinfo{volume}{46},
+  \bibinfo{pages}{493--505}.
+\newblock
+  \DOIprefix\doi{10.1002/(SICI)1521-3978(199806)46:4/5<493::AID-PROP493>3.0.CO;2-P}.
+%Type = Inproceedings
+\bibitem[{van Dam(1998)}]{vandam98}
+\bibinfo{author}{van Dam, W.}, \bibinfo{year}{1998}.
+\newblock \bibinfo{title}{Quantum oracle interrogation: getting all information
+  for almost half the price}, in: \bibinfo{booktitle}{FOCS}, pp.
+  \bibinfo{pages}{362--367}.
+\newblock \URLprefix \url{https://arxiv.org/abs/quant-ph/9805006},
+  \href{http://arxiv.org/abs/quant-ph/9805006}{{\tt arXiv:quant-ph/9805006}}.
+%Type = Article
+\bibitem[{Deutsch(1985)}]{deutsch}
+\bibinfo{author}{Deutsch, D.}, \bibinfo{year}{1985}.
+\newblock \bibinfo{title}{Quantum theory}.
+\newblock \bibinfo{journal}{Proc. R. Soc. A} .
+%Type = Inproceedings
+\bibitem[{Grover(1996a)}]{grover96}
+\bibinfo{author}{Grover, L.K.}, \bibinfo{year}{1996}a.
+\newblock \bibinfo{title}{A fast quantum mechanical algorithm for database
+  search}, in: \bibinfo{booktitle}{STOC}.
+%Type = Inproceedings
+\bibitem[{Grover(1996b)}]{grover1996}
+\bibinfo{author}{Grover, L.K.}, \bibinfo{year}{1996}b.
+\newblock \bibinfo{title}{A fast quantum mechanical algorithm for database
+  search}, in: \bibinfo{booktitle}{Proceedings of the Twenty-Eighth Annual
+  {ACM} Symposium on Theory of Computing}, \bibinfo{publisher}{ACM}. pp.
+  \bibinfo{pages}{212--219}.
+\newblock \DOIprefix\doi{10.1145/237814.237866}.
+%Type = Article
+\bibitem[{Grover(1997)}]{grover97}
+\bibinfo{author}{Grover, L.K.}, \bibinfo{year}{1997}.
+\newblock \bibinfo{title}{Quantum mechanics helps in searching for a needle in
+  a haystack}.
+\newblock \bibinfo{journal}{Phys. Rev. Lett.} .
+%Type = Misc
+\bibitem[{Kay(2018)}]{kay2018}
+\bibinfo{author}{Kay, A.}, \bibinfo{year}{2018}.
+\newblock \bibinfo{title}{Tutorial on the {Quantikz} package}.
+\newblock \bibinfo{howpublished}{arXiv:1809.03842}.
+%Type = Book
+\bibitem[{Nielsen and Chuang(2010a)}]{nc}
+\bibinfo{author}{Nielsen, M.A.}, \bibinfo{author}{Chuang, I.L.},
+  \bibinfo{year}{2010}a.
+\newblock \bibinfo{title}{Quantum Computation and Quantum Information}.
+\newblock \bibinfo{publisher}{Cambridge University Press}.
+%Type = Book
+\bibitem[{Nielsen and Chuang(2010b)}]{nielsen2010}
+\bibinfo{author}{Nielsen, M.A.}, \bibinfo{author}{Chuang, I.L.},
+  \bibinfo{year}{2010}b.
+\newblock \bibinfo{title}{Quantum Computation and Quantum Information}.
+\newblock \bibinfo{edition}{10th anniversary} ed.,
+  \bibinfo{publisher}{Cambridge University Press}.
+%Type = Inproceedings
+\bibitem[{Shor(1994a)}]{shor94a}
+\bibinfo{author}{Shor, P.W.}, \bibinfo{year}{1994}a.
+\newblock \bibinfo{title}{Algorithms for quantum computation}, in:
+  \bibinfo{booktitle}{FOCS}.
+%Type = Article
+\bibitem[{Shor(1994b)}]{shor94b}
+\bibinfo{author}{Shor, P.W.}, \bibinfo{year}{1994}b.
+\newblock \bibinfo{title}{Another paper}.
+\newblock \bibinfo{journal}{J} .
+
+\end{thebibliography}

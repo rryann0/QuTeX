@@ -84,13 +84,14 @@ import { saveLine } from '../file/status.ts';
 import { Notices } from './Notices.tsx';
 import { ReferencesPanel } from './ReferencesPanel.tsx';
 import { CitePicker } from './CitePicker.tsx';
+import { CitePopup } from './CitePopup.tsx';
 import { ReferencesInspector } from './ReferencesInspector.tsx';
 import { useBib } from './useBib.ts';
 import { counting } from '../latex/numbering.ts';
 import { appendEntries, plainBib, readBib, shown as shownEntry } from '../latex/bib.ts';
 import type { EntryShown } from '../latex/bib.ts';
 import { bibData, bibFileName, bibFilesText, bibNames, bibPath, newBibName, setStyleIn, styleIn } from '../latex/references.ts';
-import { natbibSetup } from '../latex/cites.ts';
+import { citeStyle, natbibSetup } from '../latex/cites.ts';
 import { insertReferences, referencesAt } from '../editor/references.ts';
 import { setNumbering } from '../editor/plugins.ts';
 import type { Notice } from './Notices.tsx';
@@ -1219,6 +1220,7 @@ export function Window(props: {
             <ListToolbar editor={editor} sheet={sheet} />
             <SlashMenu editor={editor} sheet={sheet} />
             <CitePicker editor={editor} sheet={sheet} entries={citable} numbers={printingNow?.labels ?? null} onOpenReferences={openReferences} />
+            <CitePopup editor={editor} sheet={sheet} entries={citable} printing={printingNow} style={citeStyle(natbibNow, bstNow, null)} onOpenReferences={openReferences} />
           </article>
         </main>
         {/* The Document panel takes a column on the right, in place of the right pane. */}

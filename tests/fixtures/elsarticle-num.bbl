@@ -1,0 +1,68 @@
+\begin{thebibliography}{10}
+\expandafter\ifx\csname url\endcsname\relax
+  \def\url#1{\texttt{#1}}\fi
+\expandafter\ifx\csname urlprefix\endcsname\relax\def\urlprefix{URL }\fi
+\expandafter\ifx\csname href\endcsname\relax
+  \def\href#1#2{#2} \def\path#1{#1}\fi
+
+\bibitem{nc}
+M.~A. Nielsen, I.~L. Chuang, Quantum Computation and Quantum Information,
+  Cambridge University Press, 2010.
+
+\bibitem{grover96}
+L.~K. Grover, A fast quantum mechanical algorithm for database search, in:
+  STOC, 1996.
+
+\bibitem{grover97}
+L.~K. Grover, Quantum mechanics helps in searching for a needle in a haystack,
+  Phys. Rev. Lett. (1997).
+
+\bibitem{shor94a}
+P.~W. Shor, Algorithms for quantum computation, in: FOCS, 1994.
+
+\bibitem{bbbv}
+C.~H. Bennett, E.~Bernstein, G.~Brassard, U.~Vazirani, Strengths and weaknesses
+  of quantum computing, SIAM J. Comput. (1997).
+
+\bibitem{shor94b}
+P.~W. Shor, Another paper, J (1994).
+
+\bibitem{vandam98}
+W.~van Dam, \href{https://arxiv.org/abs/quant-ph/9805006}{Quantum oracle
+  interrogation: getting all information for almost half the price}, in: FOCS,
+  1998, pp. 362--367.
+\newblock \href {http://arxiv.org/abs/quant-ph/9805006}
+  {\path{arXiv:quant-ph/9805006}}.
+\newline\urlprefix\url{https://arxiv.org/abs/quant-ph/9805006}
+
+\bibitem{deutsch}
+D.~Deutsch, Quantum theory, Proc. R. Soc. A (1985).
+
+\bibitem{grover1996}
+L.~K. Grover, A fast quantum mechanical algorithm for database search, in:
+  Proceedings of the Twenty-Eighth Annual {ACM} Symposium on Theory of
+  Computing, ACM, 1996, pp. 212--219.
+\newblock \href {https://doi.org/10.1145/237814.237866}
+  {\path{doi:10.1145/237814.237866}}.
+
+\bibitem{bennett1997}
+C.~H. Bennett, E.~Bernstein, G.~Brassard, U.~Vazirani, Strengths and weaknesses
+  of quantum computing, SIAM Journal on Computing 26~(5) (1997) 1510--1523.
+\newblock \href {https://doi.org/10.1137/S0097539796300933}
+  {\path{doi:10.1137/S0097539796300933}}.
+
+\bibitem{boyer1998}
+M.~Boyer, G.~Brassard, P.~H{\o}yer, A.~Tapp, Tight bounds on quantum searching,
+  Fortschritte der Physik 46~(4--5) (1998) 493--505.
+\newblock \href
+  {https://doi.org/10.1002/(SICI)1521-3978(199806)46:4/5<493::AID-PROP493>3.0.CO;2-P}
+  {\path{doi:10.1002/(SICI)1521-3978(199806)46:4/5<493::AID-PROP493>3.0.CO;2-P}}.
+
+\bibitem{nielsen2010}
+M.~A. Nielsen, I.~L. Chuang, Quantum Computation and Quantum Information, 10th
+  Edition, Cambridge University Press, 2010.
+
+\bibitem{kay2018}
+A.~Kay, Tutorial on the {Quantikz} package, arXiv:1809.03842 (2018).
+
+\end{thebibliography}

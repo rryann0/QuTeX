@@ -32,8 +32,10 @@ import {
   readBibLines,
   referencesLatex,
   removeItem,
+  styleIn,
 } from '../src/latex/references.ts';
-import { citeEntries, citeText } from '../src/latex/cites.ts';
+import { citeEntries, citeText, natbibSetup } from '../src/latex/cites.ts';
+import { bibPlain } from '../src/latex/bibtext.ts';
 import { readDocument } from '../src/latex/read.ts';
 import { writeDocument } from '../src/latex/write.ts';
 import { counting, numbering } from '../src/latex/numbering.ts';
@@ -141,6 +143,18 @@ describe('the .bbl', () => {
     expect(cite('bennett1997, boyer1998')).toEqual({ text: '[1, 2]', known: true });
     expect(cite('kay2018,unknown')).toEqual({ text: '[4, unknown]', known: false });
     expect(citeText({ command: 'cite', key: 'grover1996' }, null, p.style)).toEqual({ text: '[grover1996]', known: false });
+  });
+
+  it('prints natbib’s \\natexlab letter with authors and years, and none with numbers', () => {
+    for (const [file, year] of [
+      ['natbib-commands', '1994a'],
+      ['natbib-commands-numbers', '1994'],
+    ]) {
+      const d = readDocument(fixture(`${file}.tex`));
+      const refs = d.blocks.find((b) => b.kind === 'references') as Block & ReferencesData;
+      const p = printing(refs, fixture(`${file}.bbl`), natbibSetup(d.preamble), styleIn(d.preamble))!;
+      expect(bibPlain(p.entries.find((e) => e.key === 'shor94a')!.text), file).toBe(`Peter W. Shor. Algorithms for quantum computation. In FOCS, ${year}.`);
+    }
   });
 
   it('numbers only items without a label, as LaTeX does; natbib numbers every item', () => {

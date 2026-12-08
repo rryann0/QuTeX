@@ -154,7 +154,7 @@ export function keyProblem(key: string, taken: string[]): string | null {
 // there is one). With natbib, cites follow its style (src/latex/cites.ts),
 // and a list of authors and years has no numbers.
 export interface Printing {
-  entries: Printed[];
+  entries: Printed[]; // with \natexlab{a} as it prints: "a", or nothing when natbib prints numbers
   labels: Map<string, string>; // what the list prints before each entry, [1] or [Gro96]; none for authors and years
   cites: Map<string, CiteEntry>;
   style: CiteStyle;
@@ -169,7 +169,11 @@ export function printing(b: ReferencesData | null, bbl: string | null, natbib: N
   const cites = citeEntries(entries, natbib !== null);
   const style = citeStyle(natbib, bst, cites);
   const labels = new Map(style.authorYear ? [] : [...cites].map(([key, e]) => [key, e.num]));
-  return { entries, labels, cites, style };
+  // A year's letter (1994a) prints with authors and years, and without
+  // natbib, as the .bbl defines \natexlab; natbib's numbers drop it.
+  const letters = !style.natbib || style.authorYear;
+  const shown = entries.map((e) => ({ ...e, text: e.text.replace(/\\natexlab\s*\{([^{}]*)\}/g, letters ? '$1' : '') }));
+  return { entries: shown, labels, cites, style };
 }
 
 // The heading the list prints under: \refname in an article, \bibname in a

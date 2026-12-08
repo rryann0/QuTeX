@@ -10,8 +10,9 @@
 // number the app shows for it (src/latex/numbering.ts), and every \bibcite
 // the label the app shows in a cite chip (the file's thebibliography, or
 // BibTeX's .bbl for a .bib). And what each cite chip shows (src/latex/cites.ts:
-// \cite, natbib's \citep and \citet, their notes) must be in the PDF's
-// text, read with macOS's PDFKit, with the text around it.
+// \cite, natbib's \citep, \citet and the rest, their notes) must be in the
+// PDF's text, read with macOS's PDFKit, with the text around it, and so must
+// each entry of the references list as the app shows it (src/latex/bibtext.ts).
 //
 //   node scripts/compile-fixtures.ts          (all of them)
 //   node scripts/compile-fixtures.ts natbib   (those whose names hold "natbib")
@@ -32,6 +33,7 @@ import { counting, numbering } from '../src/latex/numbering.ts';
 import { printing, styleIn } from '../src/latex/references.ts';
 import type { Printing } from '../src/latex/references.ts';
 import { citeStyle, citeText, isCite, natbibSetup } from '../src/latex/cites.ts';
+import { bibPlain } from '../src/latex/bibtext.ts';
 import { existsSync } from 'node:fs';
 
 // Files that are meant not to compile on their own, and why.
@@ -71,8 +73,18 @@ function auxNumbers(aux: string): { labels: Map<string, string>; cites: Map<stri
   const labels = new Map<string, string>();
   for (const m of aux.matchAll(/\\newlabel\{([^{}@]*)\}\{\{((?:[^{}]|\{[^{}]*\})*)\}/g)) labels.set(m[1], unbrace(m[2]));
   const cites = new Map<string, string>();
-  // natbib's holds braces two deep: {{1}{2010}{{Nielsen and Chuang}}{{}}}.
-  for (const m of aux.matchAll(/\\bibcite\{([^{}]*)\}\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}/g)) cites.set(m[1], unbrace(m[2]));
+  // natbib's holds braces three deep and more: {{5}{1997{}}{{Bennett\ \emph
+  // {et~al.}}}{{…}}} with REVTeX, so its argument is read to its closing brace.
+  for (const m of aux.matchAll(/\\bibcite\{([^{}]*)\}\{/g)) {
+    const from = m.index + m[0].length;
+    let depth = 1;
+    let i = from;
+    for (; i < aux.length && depth > 0; i++) {
+      if (aux[i] === '{') depth++;
+      else if (aux[i] === '}') depth--;
+    }
+    if (depth === 0) cites.set(m[1], unbrace(aux.slice(from, i - 1)));
+  }
   return { labels, cites };
 }
 
@@ -82,6 +94,8 @@ const pdfText = (path: string): string => execFileSync('osascript', ['-l', 'Java
 const LIGATURES: Record<string, string> = { ﬁ: 'fi', ﬂ: 'fl', ﬀ: 'ff', ﬃ: 'ffi', ﬄ: 'ffl' };
 // Text without spaces or line breaks, as a PDF's lines break anywhere.
 const squash = (s: string) => s.replace(/[ﬁﬂﬀﬃﬄ]/g, (l) => LIGATURES[l]).replace(/\s+/g, '');
+// And without the hyphens a line break may have put in a word.
+const unhyphenate = (s: string) => s.replace(/-(?=[a-z])/g, '');
 
 // Each line of text a block holds, as inline nodes.
 function inlineRuns(doc: TexDocument): Inline[][] {
@@ -121,16 +135,20 @@ function chipsInText(doc: TexDocument, printed: Printing | null): { cite: string
   return out;
 }
 
-// Where the app's numbers differ from pdfLaTeX's for a file just compiled.
-function numberProblems(doc: TexDocument, main: string): string[] {
+// Where the app's numbers differ from pdfLaTeX's for a file just compiled
+// from `text`. Labels the class makes itself (REVTeX's LastBibItem and
+// LastPage) are left out: only those the text has a \label for count.
+function numberProblems(doc: TexDocument, main: string, text: string): string[] {
   const aux = join(work, `${main}.aux`);
   if (!existsSync(aux)) return [];
   const tex = auxNumbers(readFileSync(aux, 'utf8'));
   const ours = numbering(doc.blocks, counting(doc.preamble)).labels;
   const problems: string[] = [];
-  compared.labels += tex.labels.size;
+  const labelled = (key: string) => new RegExp(`\\\\label\\s*\\{${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\}`).test(text);
+  const labels = [...tex.labels].filter(([key]) => labelled(key));
+  compared.labels += labels.length;
   compared.cites += tex.cites.size;
-  for (const [key, n] of tex.labels) if (ours.get(key) !== n) problems.push(`\\ref{${key}}: pdfLaTeX ${n}, QuTeX ${ours.get(key) ?? '??'}`);
+  for (const [key, n] of labels) if (ours.get(key) !== n) problems.push(`\\ref{${key}}: pdfLaTeX ${n}, QuTeX ${ours.get(key) ?? '??'}`);
   const refs = doc.blocks.find((b) => b.kind === 'references') ?? null;
   const bbl = join(work, `${main}.bbl`);
   const natbib = natbibSetup(doc.preamble);
@@ -142,20 +160,27 @@ function numberProblems(doc: TexDocument, main: string): string[] {
     if (mine !== n) problems.push(`\\cite{${key}}: pdfLaTeX ${n}, QuTeX ${mine ?? 'its key'}`);
   }
   const chips = chipsInText(doc, printed);
-  if (chips.length) {
-    const pdf = squash(pdfText(join(work, `${main}.pdf`)));
-    const unhyphenated = pdf.replace(/-(?=[a-z])/g, '');
-    compared.chips += chips.length;
-    for (const c of chips) {
-      const want = squash(c.text);
-      if (!pdf.includes(want) && !unhyphenated.includes(want)) problems.push(`${c.cite}: QuTeX shows “${c.text}”, not in the PDF`);
-    }
+  const entries = printed?.entries ?? [];
+  if (!chips.length && !entries.length) return problems;
+  // A page's number is a line of its own, which may fall inside an entry
+  // that runs on to the next page.
+  const pdf = squash(pdfText(join(work, `${main}.pdf`)).replace(/^\d{1,3}$/gm, ''));
+  const unhyphenated = unhyphenate(pdf);
+  compared.chips += chips.length;
+  for (const c of chips) {
+    const want = squash(c.text);
+    if (!pdf.includes(want) && !unhyphenated.includes(want)) problems.push(`${c.cite}: QuTeX shows “${c.text}”, not in the PDF`);
+  }
+  compared.entries += entries.length;
+  for (const e of entries) {
+    const shown = bibPlain(e.text);
+    if (!unhyphenated.includes(unhyphenate(squash(shown)))) problems.push(`\\bibitem{${e.key}}: QuTeX shows “${shown}”, not in the PDF`);
   }
   return problems;
 }
 
 let passed = 0;
-const compared = { labels: 0, cites: 0, chips: 0 };
+const compared = { labels: 0, cites: 0, chips: 0, entries: 0 };
 const failed: string[] = [];
 const only = process.argv[2] ?? '';
 for (const file of readdirSync(fixtures).filter((f) => f.endsWith('.tex') && f.includes(only)).sort()) {
@@ -185,7 +210,7 @@ for (const file of readdirSync(fixtures).filter((f) => f.endsWith('.tex') && f.i
       });
       passed++;
       console.log(`ok    ${name}.tex (${((performance.now() - started) / 1000).toFixed(1)} s)`);
-      const problems = numberProblems(doc, main);
+      const problems = numberProblems(doc, main, text);
       if (problems.length) {
         failed.push(`${name} (numbers)`);
         for (const p of problems) console.log(`FAIL  ${name}.tex: ${p}`);
@@ -204,4 +229,5 @@ console.log(
 );
 console.log(`numbers compared with pdfLaTeX's .aux: ${compared.labels} labels and ${compared.cites} cites`);
 console.log(`cite chips found in the PDF's text: ${compared.chips}`);
+console.log(`references list entries found in the PDF's text: ${compared.entries}`);
 process.exitCode = failed.length ? 1 : 0;
