@@ -4,7 +4,7 @@ QuTeX is under the MIT license (`LICENSE`). It carries these programs and files 
 
 ## Tectonic 0.17.0
 
-QuTeX's own TeX, used when no TeX is installed on the Mac or when Settings picks it. It is a program of its own inside the app, `Contents/MacOS/tectonic`, which QuTeX runs as it would run the installed TeX. It is the Tectonic Project's release `tectonic@0.17.0` for Apple chips, unchanged (`npm run tectonic` downloads it and checks its SHA-256).
+QuTeX's own TeX, used when no TeX is installed on the Mac or when Settings picks it, in the larger of QuTeX's two downloads (the smaller has no Tectonic). It is a program of its own inside the app, `Contents/MacOS/tectonic`, which QuTeX runs as it would run the installed TeX. It is the Tectonic Project's release `tectonic@0.17.0` for Apple chips, unchanged (`npm run tectonic` downloads it and checks its SHA-256).
 
 - Tectonic: https://tectonic-typesetting.github.io. Its own code is under the MIT license, the Tectonic Project.
 - Its PDF output comes from dvipdfmx, which is under the GNU General Public License, version 2 or later. So the program as a whole is distributed under that license. You may share it and change it under its terms; it comes with no warranty. Its source for this version: https://github.com/tectonic-typesetting/tectonic/tree/tectonic%400.17.0. The license: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html.

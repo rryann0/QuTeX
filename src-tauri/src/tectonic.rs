@@ -43,14 +43,15 @@ const PREFETCH: &str = include_str!("../tex/prefetch.txt");
 const BUNDLE: &str = "https,58,,47,,47,relay.fullyjustified.net,47,default_bundle_v33.tar";
 
 /// The bundled program: beside the app's own (Tauri's `externalBin`), or in
-/// `src-tauri/binaries/` (tests and development).
+/// `src-tauri/binaries/` (tests and development, debug builds only). None in
+/// the copy of QuTeX built without it (`npm run apps`).
 pub fn program() -> Option<PathBuf> {
     let beside = std::env::current_exe().ok().and_then(|exe| {
         exe.ancestors().skip(1).take(2).map(|dir| dir.join(SIDECAR)).find(|p| p.is_file())
     });
     beside.or_else(|| {
         let dev = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries").join(format!("{SIDECAR}-{TARGET}"));
-        dev.is_file().then_some(dev)
+        (cfg!(debug_assertions) && dev.is_file()).then_some(dev)
     })
 }
 

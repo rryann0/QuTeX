@@ -21,9 +21,10 @@ export interface TexInfo {
   ready?: boolean; // Tectonic has its TeX files; always true for the installed TeX
   installed?: string | null; // the installed TeX, whichever compiles: "TeX Live 2026"
   choice?: TexChoice;
+  own?: boolean; // this copy of QuTeX has its own TeX (the smaller download doesn't)
 }
 
-export const NO_TEX_INFO: TexInfo = { found: false, distribution: null, engine: null, ready: false, installed: null, choice: 'auto' };
+export const NO_TEX_INFO: TexInfo = { found: false, distribution: null, engine: null, ready: false, installed: null, choice: 'auto', own: true };
 
 export interface CompileRequest {
   key: string; // names the build folder: the file's path, or "sample"

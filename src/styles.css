@@ -3000,7 +3000,8 @@ kbd {
   border: 1px solid var(--line-strong);
   background: var(--bg);
 }
-.settings-group .python-line {
+.settings-group .python-line,
+.settings-group .tex-line {
   display: block;
   margin: 0 0 8px;
 }

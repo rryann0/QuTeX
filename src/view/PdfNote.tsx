@@ -22,7 +22,7 @@ export function PdfNote({ state, onNoTex }: { state: NoteState; onNoTex: () => v
         </div>
       );
     case 'fetching':
-      return <div className="pdf-note muted">Getting TeX files. The first PDF takes longer; after it, QuTeX compiles without the internet.</div>;
+      return <div className="pdf-note muted">Downloading TeX files. The first PDF takes longer; after it, QuTeX compiles without the internet.</div>;
     case 'busy':
     case 'unknown':
       return <div className="pdf-note muted">Compiling…</div>;

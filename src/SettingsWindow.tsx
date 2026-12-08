@@ -17,6 +17,7 @@ import {
   autosaveSetting,
   ketSymbolsSetting,
   layoutMode,
+  noOwnTexLine,
   onAutosaveChange,
   setAutosaveSetting,
   setKetSymbolsSetting,
@@ -156,7 +157,8 @@ export function SettingsWindow() {
       </fieldset>
       <fieldset className="settings-group" disabled={tex === null}>
         <legend>TeX, for the PDF</legend>
-        {TEX_CHOICES.map((c) => (
+        {tex?.own === false && <p className="settings-about tex-line">{noOwnTexLine(tex.installed ?? null)}</p>}
+        {tex?.own !== false && TEX_CHOICES.map((c) => (
           <label key={c.choice} className="settings-choice">
             <input type="radio" tabIndex={0} name="tex" value={c.choice} checked={tex?.choice === c.choice} onChange={() => chooseTex(c.choice)} />
             <span>

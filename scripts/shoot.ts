@@ -2252,6 +2252,12 @@ async function showText(page: Page, name: string, text: string) {
 }
 // What the dev server says when QuTeX's own TeX is the only one.
 const OWN_ONLY = { found: true, distribution: 'Tectonic 0.17.0', engine: 'tectonic', ready: true, installed: null, choice: 'auto' };
+// What the smaller download says on a Mac with no TeX.
+const SMALL_COPY = { found: false, distribution: null, engine: null, ready: false, installed: null, choice: 'auto', own: false };
+const smallSettingsShown = async (page: Page) => {
+  await page.waitForSelector('.settings-window .tex-line');
+  await page.waitForFunction(() => document.querySelector('.python-line')?.textContent?.startsWith('Qiskit'), null, { timeout: 30000 });
+};
 const settingsShown = async (page: Page) => {
   await page.waitForSelector('.settings-window input[name="tex"]:checked');
   await page.waitForFunction(() => document.querySelector('.python-line')?.textContent?.startsWith('Qiskit'), null, { timeout: 30000 });
@@ -2262,7 +2268,7 @@ const tectonic: CompileShot[] = [
     png: 'first-fetch.png',
     tex: { choice: 'tectonic', fresh: true },
     about:
-      'The first compile with QuTeX’s own TeX (Page), as on a Mac without TeX: the toolbar says “Getting TeX files…” while Tectonic fetches what it needs, about 23 MB, and the note at the bottom right says why, once. It stays until the PDF is there.',
+      'The first compile with QuTeX’s own TeX (Page), as on a Mac without TeX: the toolbar says “Downloading…” while Tectonic fetches what it needs, about 23 MB, and the note at the bottom right says why, once. It stays until the PDF is there.',
     run: async (page) => {
       await inPage(page, (q) => q.showSample(), null);
       await statusIs(page, (s) => s.running && (s.fetching ?? 0) > 0);
@@ -2295,7 +2301,7 @@ const tectonic: CompileShot[] = [
     png: 'later-fetch.png',
     tex: { choice: 'tectonic', keep: true },
     about:
-      'Later, a document that uses packages no document has used before (here tcolorbox and listings): “Getting TeX files…” again while Tectonic fetches them, without the note, which comes only the first time.',
+      'Later, a document that uses packages no document has used before (here tcolorbox and listings): “Downloading…” again while Tectonic fetches them, without the note, which comes only the first time.',
     run: async (page) => {
       await showText(page, 'boxes.tex', withPackages(SMALL, 'tcolorbox', 'listings'));
       await statusIs(page, (s) => s.running && (s.fetching ?? 0) > 0 && !s.firstFetch);
@@ -2343,6 +2349,37 @@ const tectonic: CompileShot[] = [
     info: OWN_ONLY,
     about: 'The same on a Mac with no TeX: Automatic says it uses QuTeX’s own, and The installed TeX says none is there.',
     run: settingsShown,
+  },
+  {
+    png: 'small-settings.png',
+    width: 460,
+    height: 800,
+    url: '?window=settings',
+    tex: {},
+    info: { ...SMALL_COPY, found: true, distribution: 'TeX Live 2026', engine: 'pdflatex', ready: true, installed: 'TeX Live 2026' },
+    about: 'The smaller download, without QuTeX’s own TeX, on a Mac with TeX: nothing to choose, so the group only says which TeX compiles.',
+    run: smallSettingsShown,
+  },
+  {
+    png: 'small-settings-no-tex.png',
+    width: 460,
+    height: 800,
+    url: '?window=settings',
+    tex: {},
+    info: SMALL_COPY,
+    about: 'The smaller download on a Mac with no TeX: documents don’t compile until one is installed; MacTeX, or the larger download of QuTeX.',
+    run: smallSettingsShown,
+  },
+  {
+    png: 'small-no-tex.png',
+    tex: {},
+    info: SMALL_COPY,
+    about: 'The smaller download on a Mac with no TeX (Three panes): the toolbar and the PDF pane say so, as before this step, and offer MacTeX’s page. They don’t mention the larger download yet (a question for him).',
+    run: async (page) => {
+      await inPage(page, (q) => q.showSample(), null);
+      await toPanes(page);
+      await page.waitForSelector('.pdf-note button');
+    },
   },
 ];
 
@@ -2460,8 +2497,9 @@ const real = [
   { png: 'real-natbib-panel.png', about: 'The same, with the panel opened by the block’s double click: the rows have no numbers in author-year style, and the Style menu keeps plainnat beside plain and unsrt. (The blue circle in the text is macOS’s Writing Tools button again.)' },
   { png: 'real-writing-tools-before.png', about: 'The Writing Tools button, before (v0.4 step 1): the real app (release build, scratch home) built without the new code, on a copy of citations.tex. A double click on the third reference selected the References block and opened the panel; macOS put its Writing Tools button (the blue circle, a 53×48 window of the app’s own) at the left of the second paragraph.' },
   { png: 'real-writing-tools-after.png', about: 'After: the same build with the new code (a selected block leaves a caret inside itself, not text selected), the same double click. The block is selected and the panel open, and no Writing Tools window appears: the app has one window, in three tries (the third, the second and the fifth reference, 3 s each).' },
-  { png: 'real-first-fetch.png', about: 'The real app (Tauri, macOS; release build, 65.9 MiB, scratch home with QuTeX’s own TeX picked in its settings file) on a copy of the sample, seconds after it opened: Tectonic, inside the app, getting its TeX files. At the window’s 1280 width the buttons on the right show icons only (the spinner says “Getting TeX files…” in its tooltip); the note at the bottom right says why.' },
+  { png: 'real-first-fetch.png', about: 'The real app (Tauri, macOS; release build, 65.9 MiB, scratch home with QuTeX’s own TeX picked in its settings file) on a copy of the sample, seconds after it opened: Tectonic, inside the app, getting its TeX files. At the window’s 1280 width the buttons on the right show icons only (the spinner’s tooltip said “Getting TeX files…”, the words before his pick of “Downloading…”); the note at the bottom right says why.' },
   { png: 'real-first-done.png', about: 'The same window 17 s after it opened: the first PDF made, put beside the .tex, the note gone. The status bar: XeLaTeX, Tectonic 0.17.0, last compile 17 s, 2 pages. The circuit block’s picture was made by Tectonic too. Its cache: 47 MB.' },
+  { png: 'real-small.png', about: 'The smaller download (release build without Tectonic, 14.4 MiB; scratch home whose settings file still picks QuTeX’s own TeX, as if from the larger copy): it compiles with the installed TeX instead. The status bar says pdfLaTeX, TeX Live 2026; no Tectonic cache is made.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

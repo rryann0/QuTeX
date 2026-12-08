@@ -105,9 +105,16 @@ export const TEX_CHOICES: { choice: TexChoice; label: string; about: (installed:
   {
     choice: 'tectonic',
     label: 'QuTeX’s own TeX',
-    about: () => 'Tectonic, with XeLaTeX, inside QuTeX. It gets each TeX file from the internet the first time a document needs it: about 23 MB for the first.',
+    about: () => 'Tectonic, with XeLaTeX, inside QuTeX. It downloads each TeX file the first time a document needs it: about 23 MB for the first.',
   },
 ];
+
+// Settings' TeX group in the copy of QuTeX without its own TeX: nothing to
+// choose, only which TeX compiles.
+export const noOwnTexLine = (installed: string | null) =>
+  installed
+    ? `pdfLaTeX, from ${installed}.`
+    : 'No TeX is installed on this Mac, so documents don’t compile until one is. MacTeX is the usual way to install it. QuTeX also comes as a larger download with a TeX of its own.';
 
 // Which TeX compiles and what is installed, for Settings.
 export async function texSettings(): Promise<TexInfo> {

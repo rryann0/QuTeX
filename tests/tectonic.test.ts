@@ -124,7 +124,7 @@ describe('the compiler with QuTeX’s own TeX', () => {
     compiler.attach(snapshot);
     await flush();
     expect(compiler.getStatus().firstFetch).toBe(true);
-    expect(compileState(compiler.getStatus()).text).toBe('Getting TeX files…');
+    expect(compileState(compiler.getStatus()).text).toBe('Downloading…');
     t.fetch(64);
     expect(compiler.getStatus().fetching).toBe(64);
     t.gotFiles();
@@ -138,14 +138,14 @@ describe('the compiler with QuTeX’s own TeX', () => {
     expect(compileState(compiler.getStatus()).text).toBe('PDF up to date');
     expect(texLine(compiler.getStatus())).toBe('XeLaTeX, Tectonic 0.17.0');
     expect(FIRST_FETCH).toMatch(/about 23 MB, once/);
-    // The next compile says "Compiling…", and "Getting TeX files…" only
+    // The next compile says "Compiling…", and "Downloading…" only
     // once it fetches one.
     compiler.compileNow();
     await flush();
     expect(compileState(compiler.getStatus()).text).toBe('Compiling…');
     expect(compiler.getStatus().firstFetch).toBe(false);
     t.fetch(1);
-    expect(compileState(compiler.getStatus()).text).toBe('Getting TeX files…');
+    expect(compileState(compiler.getStatus()).text).toBe('Downloading…');
     t.finish({ fetched: 1 });
     await flush();
     expect(compileState(compiler.getStatus()).text).toBe('PDF up to date');

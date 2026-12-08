@@ -166,9 +166,10 @@ export function CompileBar(props: {
 const ROWS = 3;
 const NAME_KEPT = 120;
 // The widest words the compile state shows while a document is edited
-// (src/compile/status.ts); "Couldn’t compile", "No TeX found" and "Getting
-// TeX files…" are wider, but rare, and counting them cost the sample its
-// one row at 1470. A step they take comes back when they go.
+// (src/compile/status.ts; "Downloading…" is narrower); "Couldn’t compile",
+// "No TeX found" and "Couldn’t get TeX files" are wider, but rare, and
+// counting them cost the sample its one row at 1470. A step they take comes
+// back when they go.
 const WIDEST_STATES = ['PDF out of date'];
 let measurer: CanvasRenderingContext2D | null = null;
 function useTight(header: RefObject<HTMLElement | null>): number {
@@ -233,7 +234,7 @@ function useTight(header: RefObject<HTMLElement | null>): number {
         return;
       }
       if (level === 0) return;
-      // Taken for words like "Getting TeX files…", which have gone: back.
+      // Taken for words like "Couldn’t compile", which have gone: back.
       if (rare.current[level - 1] && statusOver() === 0) {
         rare.current[level - 1] = false;
         gave.current[level] = 0;

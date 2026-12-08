@@ -193,7 +193,7 @@ fn engine_now<R: Runtime>(app: &AppHandle<R>) -> Result<compile::Engine, String>
 }
 
 /// How many TeX files Tectonic has fetched in the compile running now, for
-/// the toolbar's "Getting TeX files…" (v0.4 step 2).
+/// the toolbar's "Downloading…" (v0.4 step 2).
 #[derive(Clone, serde::Serialize)]
 struct Fetching {
     key: String,

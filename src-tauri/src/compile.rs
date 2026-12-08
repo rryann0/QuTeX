@@ -78,11 +78,19 @@ fn installed() -> bool {
 
 /// The engine for Settings' `choice`, or None when it isn't there.
 pub fn engine(choice: &str, cache: &Path) -> Option<Engine> {
-    let own = || tectonic::program().map(|program| Engine::Tectonic { program, root: tectonic::root(cache) });
+    pick(choice, installed(), tectonic::program(), cache)
+}
+
+/// The TeX for Settings' choice, given whether TeX is installed and the
+/// bundled Tectonic, if this copy of QuTeX has it. In the copy without it, a
+/// choice of QuTeX's own TeX (a settings file from the larger copy) uses the
+/// installed TeX.
+fn pick(choice: &str, installed: bool, own: Option<PathBuf>, cache: &Path) -> Option<Engine> {
+    let own = own.map(|program| Engine::Tectonic { program, root: tectonic::root(cache) });
     match choice {
-        "installed" => installed().then_some(Engine::Installed),
-        "tectonic" => own(),
-        _ => if installed() { Some(Engine::Installed) } else { own() },
+        "installed" => installed.then_some(Engine::Installed),
+        "tectonic" if own.is_some() => own,
+        _ => if installed { Some(Engine::Installed) } else { own },
     }
 }
 
@@ -102,6 +110,9 @@ pub struct TexInfo {
     pub installed: Option<String>,
     /// Settings' choice.
     pub choice: String,
+    /// This copy of QuTeX has its own TeX, Tectonic (the smaller download
+    /// doesn't).
+    pub own: bool,
 }
 
 pub fn info(choice: &str, cache: &Path) -> TexInfo {
@@ -118,7 +129,8 @@ pub fn info(choice: &str, cache: &Path) -> TexInfo {
         Some(Engine::Tectonic { root, .. }) => (Some(format!("Tectonic {}", tectonic::VERSION)), tectonic::ready(root)),
         None => (None, false),
     };
-    TexInfo { found: engine.is_some(), distribution, engine: engine.as_ref().map(Engine::name), ready, installed, choice: choice.into() }
+    let own = tectonic::program().is_some();
+    TexInfo { found: engine.is_some(), distribution, engine: engine.as_ref().map(Engine::name), ready, installed, choice: choice.into(), own }
 }
 
 /// "pdfTeX 3.141592653-2.6-1.40.29 (TeX Live 2026)" gives "TeX Live 2026".
@@ -766,5 +778,22 @@ mod tests {
         let auto = engine("auto", cache).map(|e| e.name());
         assert_eq!(auto, if on_mac { Some("pdflatex") } else { tectonic::program().map(|_| "tectonic") });
         assert_eq!(info("nonsense", cache).choice, "auto");
+    }
+
+    #[test]
+    fn the_copy_without_tectonic_uses_the_installed_tex() {
+        let cache = Path::new("/c");
+        let own = Some(PathBuf::from("/app/tectonic"));
+        let name = |choice: &str, installed: bool, own: Option<PathBuf>| pick(choice, installed, own, cache).map(|e| e.name());
+        // With it: each choice as picked.
+        assert_eq!(name("auto", true, own.clone()), Some("pdflatex"));
+        assert_eq!(name("auto", false, own.clone()), Some("tectonic"));
+        assert_eq!(name("tectonic", true, own.clone()), Some("tectonic"));
+        assert_eq!(name("installed", false, own), None);
+        // Without it: QuTeX's own TeX, picked in the larger copy, falls back
+        // on the installed one; with none installed there is no TeX.
+        assert_eq!(name("tectonic", true, None), Some("pdflatex"));
+        assert_eq!(name("tectonic", false, None), None);
+        assert_eq!(name("auto", false, None), None);
     }
 }

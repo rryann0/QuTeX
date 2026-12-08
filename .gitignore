@@ -17,3 +17,6 @@ dist/
 
 # Tectonic, fetched by npm run tectonic (54 MB)
 src-tauri/binaries/
+
+# The two downloads, made by npm run apps
+release/

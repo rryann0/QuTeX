@@ -78,6 +78,7 @@ function info(choice: string | null) {
     ready: engine === 'tectonic' ? ready(tectonicRoot) : engine !== null,
     installed: installed() ? (named ?? 'TeX') : null,
     choice: c,
+    own: own(),
   };
 }
 

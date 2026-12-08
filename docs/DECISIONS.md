@@ -263,3 +263,10 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-07: The app ships quantikz 1.0.1's `tikzlibraryquantikz2.code.tex` (CC BY 4.0, credited in the README) and points Tectonic at it, as Tectonic's TeX files (TeX Live 2022) have only the old quantikz (his pick, as mine).
 - 2026-12-07: Going online, read with the Tectonic finding that it fetches each package the first time a document uses it: a note the first time, as decided on 2026-12-05; later fetches show only as "Getting TeX files…" in the toolbar; Tectonic's weekly check of its server for newer TeX files is turned off, so the app keeps the files it has (his pick, as mine).
 - 2026-12-07: QuTeX.app grows to about 68 MiB with Tectonic in it, for Apple-chip Macs only for now, and the libraries built into Tectonic (ICU, HarfBuzz, FreeType, graphite2) get a credits file (his pick, as mine).
+- 2026-12-07: When QuTeX is released, Tectonic 0.17.0's source archive goes with the same release, as the GPL asks of whoever ships the program (his yes, my pick).
+- 2026-12-07: v0.4 step 2 as built is committed on `v0.4-step-2` (his yes).
+- 2026-12-07: QuTeX comes as two downloads, with and without Tectonic, so someone who has TeX doesn't download the larger app (his ask). Both are the same app (one name, one bundle id); the smaller one has no QuTeX's own TeX.
+- 2026-12-07: While QuTeX's own TeX downloads, the toolbar says "Downloading…" (89 px, which fits beside Save… at 1470; "Getting TeX files…" needed 110 of the 100 there), and the note and the PDF pane say "downloading" too (his pick, as mine).
+- 2026-12-07: The two downloads are named `QuTeX-<version>.zip` and `QuTeX-<version>-with-TeX.zip` (his pick, as mine).
+- 2026-12-07: The downloads go on the GitHub releases page; at release time the smaller copy's no-TeX note links the larger download beside MacTeX's page (his pick, as mine).
+- 2026-12-07: The two downloads are committed on `v0.4-step-2` (his yes).

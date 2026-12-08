@@ -31,7 +31,8 @@
     "test:csp": "vite build && node scripts/csp-check.ts",
     "test:corpus": "node scripts/corpus.ts",
     "templates": "node scripts/templates.ts",
-    "tectonic": "node scripts/tectonic.ts"
+    "tectonic": "node scripts/tectonic.ts",
+    "apps": "node scripts/apps.ts"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

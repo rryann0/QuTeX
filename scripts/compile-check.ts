@@ -305,14 +305,13 @@ try {
     await texTest({});
     await context.close();
 
-    // At 1470 the sample's toolbar has no room for “Getting TeX files…” with
-    // its other words, so it takes a step; once the words go, the step comes
-    // back (it stayed down before the fix). The first fetch is played by
-    // telling the page its TeX has no files yet.
+    // At 1470 the sample's toolbar has room for “Downloading…” with its other
+    // words (100 px), so a first download takes no step. The first download
+    // is played by telling the page its TeX has no files yet.
     const steps = await browser.newContext({ viewport: { width: 1470, height: 956 } });
     await steps.addInitScript(() => localStorage.setItem('qutex-tex', 'tectonic'));
     const p = await steps.newPage();
-    await p.route(/\/__qutex\/info/, (r) => r.fulfill({ json: { found: true, distribution: 'Tectonic 0.17.0', engine: 'tectonic', ready: false, installed: null, choice: 'tectonic' } }));
+    await p.route(/\/__qutex\/info/, (r) => r.fulfill({ json: { found: true, distribution: 'Tectonic 0.17.0', engine: 'tectonic', ready: false, installed: null, choice: 'tectonic', own: true } }));
     await p.goto('http://localhost:1425/');
     await p.waitForFunction(() => 'qutex' in window);
     await p.evaluate(() => {
@@ -320,15 +319,32 @@ try {
       (window as unknown as { seenSteps: string[] }).seenSteps = seen;
       new MutationObserver(() => {
         const h = document.querySelector('header.titlebar');
-        if (h && seen.at(-1) !== h.className) seen.push(h.className);
-      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'], childList: true });
+        const now = h && `${h.className} | ${h.querySelector('.compile-state .lbl')?.textContent ?? ''}`;
+        if (now && seen.at(-1) !== now) seen.push(now);
+      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'], childList: true, characterData: true });
     });
+    const seenSteps = () => p.evaluate(() => (window as unknown as { seenSteps: string[] }).seenSteps.splice(0));
     await inPage(p, (q) => q.showSample(), null);
     await compiled(p, 60000);
     await p.waitForTimeout(300);
-    const seen = await p.evaluate(() => (window as unknown as { seenSteps: string[] }).seenSteps);
+    const first = await seenSteps();
+    check('“Downloading…” fits in the sample’s toolbar at 1470, with no step', first.some((x) => x.endsWith('| Downloading…')) && first.every((x) => x.startsWith('titlebar tight |')), JSON.stringify(first));
+
+    // A wider state that rarely shows, “Couldn’t compile”, does take a step;
+    // once its words go, the step comes back (it stayed down before the fix).
+    await p.route(/\/__qutex\/compile$/, (r) =>
+      r.fulfill({ json: { exit: 1, timed_out: false, log: '', output: 'TeX stopped.', pdf: null, source: '/build/grover-sample.tex', seconds: 0.1, bbl: null, engine: 'tectonic', diagnostics: '', not_fetched: null, fetched: 0 } }),
+    );
+    await inPage(p, (q) => q.compiler().compileNow(), null);
+    await p.waitForFunction(() => document.querySelector('.titlebar .compile-state .lbl')?.textContent === 'Couldn’t compile', null, { timeout: 10000 }).catch(() => {});
+    await p.waitForTimeout(300);
+    await p.unroute(/\/__qutex\/compile$/);
+    await inPage(p, (q) => q.compiler().compileNow(), null);
+    await compiled(p, 60000);
+    await p.waitForTimeout(300);
+    const second = await seenSteps();
     const last = await p.locator('header.titlebar').getAttribute('class');
-    check('a step taken for “Getting TeX files…” comes back after it', seen.some((c) => c.includes('tight-2')) && last === 'titlebar tight', `${JSON.stringify(seen)} → ${last}`);
+    check('a step taken for “Couldn’t compile” comes back after it', second.some((x) => x.includes('tight-2') && x.endsWith('| Couldn’t compile')) && last === 'titlebar tight', `${JSON.stringify(second)} → ${last}`);
     await steps.close();
   }
 } finally {
