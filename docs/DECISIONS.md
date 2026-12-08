@@ -256,3 +256,5 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-07: Without natbib the popup has a Use natbib button: it adds `\usepackage[numbers]{natbib}` and switches a plain style to its natbib twin (plain to plainnat, unsrt to unsrtnat), so the author forms come and the numbers stay, with a note saying what changed (his pick, as mine).
 - 2026-12-07: With REVTeX's APS styles the References block has no heading over its list, as the PDF prints none (his pick, as mine).
 - 2026-12-07: v0.4 step 1 is committed as it stood after round 1, before his picks are built (his pick, as mine).
+- 2026-12-07: His picks for v0.4 step 1 are committed, and step 1 is merged into `main` and pushed, so step 2 starts from `main` (his pick, as mine).
+- 2026-12-07: The References block keeps "References" over REVTeX's lists that have a heading, though the PDF prints REFERENCES; REVTeX's capitals wait to be done with its section headings, which the editor doesn't show in capitals either (his pick, as mine).

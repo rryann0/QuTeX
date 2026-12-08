@@ -132,6 +132,27 @@ async function cursorAfterChip(page: Page, text: string) {
   await inEditor(page, (ed) => ed.chain().focus().setTextSelection(ed.state.selection.from + 1).run(), null);
   await page.waitForTimeout(100);
 }
+// A click on the cite chip that follows `text` (v0.4 step 1).
+async function clickChipAfter(page: Page, text: string) {
+  await cursorAfter(page, text);
+  await inEditor(
+    page,
+    (ed) => {
+      const from = ed.state.selection.from;
+      let at = -1;
+      ed.state.doc.nodesBetween(from, from + 3, (n, p) => {
+        if (at < 0 && n.type.name === 'ref') at = p;
+      });
+      (ed.view.nodeDOM(at) as HTMLElement).setAttribute('data-check', 'chip');
+    },
+    null,
+  );
+  await page.locator('[data-check="chip"]').click();
+  await page.waitForTimeout(150);
+}
+const pop = (page: Page) => page.getByRole('dialog', { name: 'Citation' });
+const formOn = (page: Page) => pop(page).locator('[role="radio"][aria-checked="true"] code').innerText();
+const form = (page: Page, command: string) => pop(page).locator('[role="radio"]').filter({ has: page.locator('code', { hasText: new RegExp(`^\\\\${command.replace('*', '\\*')}$`) }) });
 const printed = (page: Page) => page.locator('.b-refs .refs-list li').evaluateAll((els) => els.map((e) => `${e.querySelector('.refs-n')?.textContent} ${e.getAttribute('data-key')}`));
 async function cursorAfter(page: Page, text: string) {
   const ok = await inEditor(
@@ -661,6 +682,31 @@ try {
   const natDone = compiles(n, 'nat.tex', await tex(page));
   check('latexmk compiles it with natbib', natDone.problem === null, String(natDone.problem));
 
+  // ---- The cite chip's popup (v0.4 step 1; his pick of 2026-12-07, the card) ----------------------
+  const line = async (tag: string) => (await tex(page)).match(new RegExp(`${tag}: [^\\n]*`))?.[0];
+  await clickChipAfter(page, 'D: ');
+  check('a click on a cite chip opens its card', (await pop(page).count()) === 1);
+  check('its form is checked, each printed as natbib prints it', (await formOn(page)) === '\\citet' && (await form(page, 'citep').innerText()).includes('[Nielsen and Chuang, 2010]'), await pop(page).innerText());
+  await form(page, 'citep').click();
+  check('picking \\citep writes it, the chip still selected', (await line('D')) === 'D: \\citep{nc}.' && (await formOn(page)) === '\\citep', await line('D'));
+  await pop(page).getByRole('button', { name: 'More forms' }).click();
+  await form(page, 'citeauthor').click();
+  check('More forms has natbib’s others', (await line('D')) === 'D: \\citeauthor{nc}.', await line('D'));
+  check('the chip prints the new form', JSON.stringify(await inEditor(page, (ed) => (ed.view.nodeDOM(ed.state.selection.from) as HTMLElement).getAttribute('data-num'), null)) === JSON.stringify('Nielsen and Chuang'));
+  await form(page, 'citep').click();
+  await pop(page).getByLabel('After').fill('p. 5');
+  check('a note typed is written with LaTeX’s tie', (await line('D')) === 'D: \\citep[p.~5]{nc}.', await line('D'));
+  await pop(page).getByLabel('Before').fill('see');
+  check('and one before it', (await line('D')) === 'D: \\citep[see][p.~5]{nc}.', await line('D'));
+  await page.keyboard.press('Escape');
+  check('Esc goes back to the text, the card still there', (await focusedIn(page, '.ProseMirror')) && (await pop(page).count()) === 1);
+  await page.keyboard.press('Enter');
+  check('↩ on the chip goes into the card', await focusedIn(page, '.cite-pop'));
+  check('and doesn’t split the line', (await line('D')) === 'D: \\citep[see][p.~5]{nc}.', await line('D'));
+  await page.keyboard.press('Escape');
+  await cursorAfter(page, 'E: ');
+  check('the card goes when the chip isn’t selected', (await pop(page).count()) === 0);
+
   // ---- \cite with a note, \nocite and two .bib files (his answer of 2026-12-07) ----------------------
   const t = folder('two');
   cpSync(new URL('citations.bib', fixtures), join(t, 'citations.bib'));
@@ -712,6 +758,29 @@ try {
   const twoDone = compiles(t, 'two.tex', await tex(page));
   check('latexmk compiles it, BibTeX reading both files', twoDone.problem === null && twoDone.bbl.includes('\\bibitem{deutsch}') && twoDone.bbl.includes('\\bibitem{kay2018}'), String(twoDone.problem));
   await panel(page).getByRole('button', { name: 'Close' }).click();
+  // The popup without natbib, and Use natbib (his pick of 2026-12-07).
+  await clickChipAfter(page, 'does better');
+  check('without natbib the card has \\cite alone, with its one note', (await pop(page).locator('[role="radio"]').count()) === 1 && (await pop(page).getByLabel('Note').inputValue()) === 'Thm. 3');
+  check('and offers Use natbib, as unsrt has natbib’s version', (await pop(page).getByRole('button', { name: 'Use natbib' }).count()) === 1);
+  await pop(page).getByRole('button', { name: 'Take boyer1998 out of this citation' }).click();
+  check('× takes one key out', (await tex(page)).includes('does better~\\cite[Thm.~3]{bennett1997}, as'), (await tex(page)).match(/does better.{0,40}/)?.[0]);
+  await pop(page).getByRole('button', { name: 'Use natbib' }).click();
+  await page.waitForTimeout(150);
+  const withNatbib = await tex(page);
+  check('Use natbib loads natbib with numbers and makes the list unsrtnat', withNatbib.includes('\\usepackage[numbers]{natbib}') && withNatbib.includes('\\bibliographystyle{unsrtnat}') && !withNatbib.includes('{unsrt}'), withNatbib.slice(0, 300));
+  check('saying what it changed', await noted(page, 'Added \\usepackage[numbers]{natbib} to the preamble and changed the list’s style from unsrt to unsrtnat, natbib’s version of it'), JSON.stringify(await notes(page)));
+  check('the card then has natbib’s forms', (await pop(page).locator('[role="radio"]').count()) >= 2 && (await pop(page).getByRole('button', { name: 'Use natbib' }).count()) === 0);
+  const natbibAdded = compiles(t, 'natbib-added.tex', withNatbib);
+  check('latexmk compiles it', natbibAdded.problem === null && natbibAdded.bbl.includes('\\bibitem[Bennett'), String(natbibAdded.problem ?? natbibAdded.bbl.slice(0, 200)));
+  await pop(page).getByRole('button', { name: 'Remove the citation' }).click();
+  check('the bin takes the citation out', !(await tex(page)).includes('bennett1997}') && (await pop(page).count()) === 0);
+  await closeNotes(page);
+  // REVTeX's APS journals print no heading over the list (his pick of 2026-12-07).
+  const rv = folder('revtex');
+  await openAt(page, join(rv, 'prl.tex'), fixture('revtex-aps.tex'));
+  check('REVTeX APS: no heading over the list, a short rule, as the PDF', (await page.locator('.b-refs .refs-rule').count()) === 1 && (await page.locator('.b-refs .refs-h').count()) === 0);
+  await openAt(page, join(rv, 'rmp.tex'), fixture('revtex-rmp.tex'));
+  check('RMP keeps its heading, as its PDF does', (await page.locator('.b-refs .refs-h').count()) === 1 && (await page.locator('.b-refs .refs-rule').count()) === 0);
   // One of the two missing.
   await openAt(page, join(t, 'gone.tex'), twoDoc.replace('\\bibliography{citations,natbib}', '\\bibliography{citations,gone}'));
   await selectReferences(page);

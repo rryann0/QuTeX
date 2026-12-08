@@ -26,7 +26,9 @@ import {
   bibPath,
   changeItem,
   keyProblem,
+  listHead,
   listHeading,
+  natbibTwin,
   newBibName,
   printing,
   readBibLines,
@@ -34,7 +36,8 @@ import {
   removeItem,
   styleIn,
 } from '../src/latex/references.ts';
-import { citeEntries, citeText, natbibSetup } from '../src/latex/cites.ts';
+import { citeEntries, citeText, natbibSetup, revtexOf } from '../src/latex/cites.ts';
+import { addPackages } from '../src/latex/preamble.ts';
 import { bibPlain } from '../src/latex/bibtext.ts';
 import { readDocument } from '../src/latex/read.ts';
 import { writeDocument } from '../src/latex/write.ts';
@@ -265,6 +268,34 @@ describe('the References block', () => {
     expect(newBibName('/Users/r/My Paper.tex')).toBe('My-Paper');
     expect(listHeading('\\documentclass{article}')).toBe('References');
     expect(listHeading('\\documentclass[11pt]{report}')).toBe('Bibliography');
+  });
+
+  // v0.4 step 1, his pick of 2026-12-07: as the PDFs of the REVTeX fixtures
+  // print it (checked with pdfLaTeX): APS's journals put a short rule where
+  // the heading would be, RMP and AIP's a heading.
+  it('has no heading over REVTeX APS lists, only a rule', () => {
+    expect(listHead(fixture('revtex-aps.tex'))).toEqual({ rule: 72 / 246 });
+    expect(listHead(fixture('revtex41-aps.tex'))).toEqual({ rule: 245.5 / 510 });
+    expect(listHead(fixture('revtex41-prb.tex'))).toEqual({ rule: 245.5 / 510 });
+    expect(listHead('\\documentclass{revtex4-2}')).toEqual({ rule: 245.5 / 510 });
+    expect(listHead(fixture('revtex-rmp.tex'))).toEqual({ text: 'References' });
+    expect(listHead(fixture('revtex-aip.tex'))).toEqual({ text: 'References' });
+    expect(listHead(fixture('revtex-jor.tex'))).toEqual({ text: 'References' });
+    expect(listHead('% \\documentclass[aps,prl]{revtex4-2}\n\\documentclass{article}')).toEqual({ text: 'References' });
+    expect(revtexOf('\\documentclass[osa,twocolumn]{revtex4-2}')).toEqual({ cls: 'revtex4-2', society: 'osa', journal: null });
+    expect(revtexOf('\\documentclass[twocolumn]{revtex4-1}')).toEqual({ cls: 'revtex4-1', society: 'aps', journal: 'pra' });
+  });
+
+  // The cite popup's Use natbib (his pick of 2026-12-07).
+  it('loads natbib with numbers and names natbib\'s version of a style', () => {
+    expect(natbibTwin('plain')).toBe('plainnat');
+    expect(natbibTwin('unsrt')).toBe('unsrtnat');
+    expect(natbibTwin('abbrv')).toBe('abbrvnat');
+    expect(natbibTwin('alpha')).toBeNull();
+    expect(natbibTwin(null)).toBeNull();
+    expect(addPackages('\\documentclass{article}\n\\usepackage{amsmath}\n\\title{x}', ['natbib'])).toBe('\\documentclass{article}\n\\usepackage{amsmath}\n\\usepackage[numbers]{natbib}\n\\title{x}');
+    const pre = addPackages('\\documentclass{article}\n', ['natbib']);
+    expect(natbibSetup(pre)?.punct.numbers).toBe(true);
   });
 });
 

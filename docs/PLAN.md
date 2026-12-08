@@ -78,7 +78,7 @@ v0.3, the rest of a paper, began with round 1 of pictures of all of it (`screens
 v0.4 makes QuTeX ready for people other than Ryan. Its steps, in the order Ryan approved on 2026-12-07, each on a branch off `main` and each with pictures first for anything new to look at:
 
 1. Citations finished: a popup on a cite chip to change its note or switch between `\cite`, `\citep` and `\citet`; natbib's other commands (`\citeauthor`, `\citeyear`, `\citealt`, `\citet*`, `\citep*`) and classes that load natbib themselves, such as REVTeX, read and shown; and another try at macOS's Writing Tools button, in the editor.
-   Status (2026-12-07): on `v0.4-step-1`, not committed. natbib's other commands, REVTeX 4.2 and 4.1 and elsarticle are read and shown; a selected block leaves no text selected, so Writing Tools put no button over it (checked in the real app); the popup is at round 1 of pictures, two looks under `?v04=a` and `?v04=b`, waiting for his pick.
+   Status (2026-12-07): on `v0.4-step-1`. Round 1 committed (6c40772): natbib's other commands, REVTeX 4.2 and 4.1 and elsarticle read and shown, and a selected block leaving no text selected, so Writing Tools put no button over it (checked in the real app). His picks built and committed after it: the popup as a card for everyone, Use natbib, and no heading over REVTeX APS lists. Merged into `main` and pushed (2026-12-07). Done.
 2. A bundled Tectonic, so someone without TeX can use the app (decision of 2026-12-05: the app goes online only for its first download of TeX files, with a note the first time).
 3. Templates for arXiv, IEEE and APS papers on the home screen.
 4. A window for each document (⌘N opens a new window; until now it shows the home screen in the same window).

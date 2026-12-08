@@ -1,6 +1,7 @@
 // The References block (docs/SPEC.md, "Citations"; round 1's look A, his
 // pick of 2026-12-07): the list as the PDF prints it, under the heading the
-// document class gives it. For a .bib, that is what BibTeX made of it at the
+// document class gives it (none over REVTeX's APS lists, only a short rule,
+// his pick of 2026-12-07). For a .bib, that is what BibTeX made of it at the
 // last compile; for a thebibliography written in the file, its items.
 //
 // Selected in Page, it has a toolbar: Edit references, which opens the
@@ -13,7 +14,7 @@ import type { Editor } from '@tiptap/core';
 import { NodeViewWrapper } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import { BookMarked } from 'lucide-react';
-import { STYLES, bibFilesText, bibNames, listHeading } from '../../latex/references.ts';
+import { STYLES, bibFilesText, bibNames, listHead } from '../../latex/references.ts';
 import type { Printing } from '../../latex/references.ts';
 import type { ReferencesData } from '../../latex/model.ts';
 import { BibText } from '../../view/BibText.tsx';
@@ -104,6 +105,13 @@ function Printed({ data, printing, refs }: { data: ReferencesData; printing: Pri
   );
 }
 
+// The heading over the list, or REVTeX APS's short rule in its place.
+function Head({ preamble }: { preamble: string | null }) {
+  const head = listHead(preamble);
+  if ('text' in head) return <div className="refs-h">{head.text}</div>;
+  return <div className="refs-rule" style={{ width: `${(head.rule * 100).toFixed(1)}%` }} aria-hidden />;
+}
+
 export function ReferencesView(props: ReactNodeViewProps) {
   const { node, editor, getPos, decorations } = props;
   const ctx = useContext(CircuitContext);
@@ -138,7 +146,7 @@ export function ReferencesView(props: ReactNodeViewProps) {
         </div>
       )}
       <div className="refs">
-        <div className="refs-h">{listHeading(preamble)}</div>
+        <Head preamble={preamble} />
         <Printed data={data} printing={printing} refs={refs} />
       </div>
     </NodeViewWrapper>

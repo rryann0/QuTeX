@@ -147,17 +147,26 @@ export function loadedPackages(preamble: string): { names: Set<string>; lastEnd:
 // What a block may need from the preamble (docs/SPEC.md, "The preamble").
 // 'quantikz2' is TikZ's library, loaded with \usetikzlibrary, not a package.
 // 'pgfplots' (a histogram) comes with its compat line, without which pgfplots
-// warns that it runs in an old mode. 'graphicx' is for an image figure.
-export type Package = 'amsmath' | 'braket' | 'enumitem' | 'graphicx' | 'tikz' | 'quantikz2' | 'adjustbox' | 'pgfplots';
+// warns that it runs in an old mode. 'graphicx' is for an image figure;
+// 'natbib', with [numbers], for the cite popup's Use natbib.
+export type Package = 'amsmath' | 'braket' | 'enumitem' | 'graphicx' | 'tikz' | 'quantikz2' | 'adjustbox' | 'pgfplots' | 'natbib';
 
 // The order lines are added in when several are added at once: braket before
 // TikZ (quantikz2 defines a \braket of its own only when nothing has yet), and
 // TikZ before its library.
-const ORDER: Package[] = ['amsmath', 'braket', 'enumitem', 'graphicx', 'tikz', 'quantikz2', 'adjustbox', 'pgfplots'];
+const ORDER: Package[] = ['amsmath', 'braket', 'enumitem', 'graphicx', 'tikz', 'quantikz2', 'adjustbox', 'pgfplots', 'natbib'];
 
-// The line that loads it (two for pgfplots, joined by \n).
+// The line that loads it (two for pgfplots, joined by \n). natbib comes
+// with numbers, so the cites print as they did without it (the cite
+// popup's Use natbib).
 export const packageLine = (p: Package): string =>
-  p === 'quantikz2' ? '\\usetikzlibrary{quantikz2}' : p === 'pgfplots' ? '\\usepackage{pgfplots}\n\\pgfplotsset{compat=1.18}' : `\\usepackage{${p}}`;
+  p === 'quantikz2'
+    ? '\\usetikzlibrary{quantikz2}'
+    : p === 'pgfplots'
+      ? '\\usepackage{pgfplots}\n\\pgfplotsset{compat=1.18}'
+      : p === 'natbib'
+        ? '\\usepackage[numbers]{natbib}'
+        : `\\usepackage{${p}}`;
 
 // The TikZ libraries the preamble loads with \usetikzlibrary, and where the
 // last of those lines ends.

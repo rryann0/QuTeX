@@ -3037,6 +3037,21 @@ kbd {
   font-size: 20px;
   margin: 6px 0 12px;
 }
+/* REVTeX's APS journals print no heading over the list, only a short rule
+   across the middle, thicker at its centre (aps4-2.rtx's \bib@device). */
+.refs-rule {
+  position: relative;
+  margin: 14px auto 20px;
+  border-top: 0.5px solid currentColor;
+}
+.refs-rule::after {
+  content: '';
+  position: absolute;
+  left: 12.5%;
+  right: 12.5%;
+  top: -1px;
+  border-top: 1.5px solid currentColor;
+}
 .refs-list {
   list-style: none;
   margin: 0;
@@ -3258,7 +3273,7 @@ kbd {
   border-radius: 4px;
 }
 
-/* ---- v0.4 step 1: the cite chip's popup (round 1: ?v04=a or ?v04=b) ---- */
+/* ---- v0.4 step 1: the cite chip's popup, a card (his pick of 2026-12-07) ---- */
 /* A selected chip: a soft blue band behind what it prints, as the popup belongs to it. */
 .ref.ProseMirror-selectednode::after {
   background: var(--accent-soft);
@@ -3268,6 +3283,9 @@ kbd {
 .cite-pop {
   position: absolute;
   z-index: 10;
+  padding: 4px 4px 0;
+  border-radius: 9px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
 }
 /* What a form prints, in the paper's own type, as the chip shows it. */
 .cp-print {
@@ -3293,12 +3311,6 @@ kbd {
   color: var(--muted);
 }
 
-/* Look A: a card, as the cite picker is. */
-.cite-pop.look-a {
-  padding: 4px 4px 0;
-  border-radius: 9px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
-}
 .cp-h {
   display: flex;
   align-items: center;
@@ -3424,90 +3436,10 @@ kbd {
   margin-top: 2px;
   color: var(--accent);
 }
-.cite-pop.look-a .cite-foot {
+.cite-pop .cite-foot {
   margin-top: 0;
   padding: 7px 8px 8px;
 }
-.cite-pop.look-a .cite-foot code {
+.cite-pop .cite-foot code {
   overflow-wrap: anywhere;
-}
-
-/* Look B: a bar, as the blocks' toolbars are; it wraps where the window is narrower. */
-.cite-pop.look-b {
-  width: max-content;
-}
-.cite-pop.look-b .block-toolbar {
-  margin: 0;
-  max-width: 100%;
-  flex-wrap: wrap;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.1);
-}
-.cite-pop.look-b .tb-label {
-  display: inline-flex;
-  padding: 0 4px 0 6px;
-  color: var(--muted);
-}
-.cp-formbtn-wrap {
-  position: relative;
-}
-.cite-pop.look-b .cp-note {
-  flex: none;
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-  padding: 0 4px;
-}
-.cite-pop.look-b .cp-note input {
-  height: 26px;
-  padding: 0 7px;
-}
-.cp-key {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 24px;
-  padding: 0 4px 0 8px;
-  margin: 0 2px;
-  border-radius: 6px;
-  background: var(--chrome);
-}
-.cp-key code {
-  color: var(--text);
-}
-.cite-pop.look-b .cp-key:not(:has(.cp-x)) {
-  padding-right: 8px;
-}
-.block-toolbar .cp-x {
-  height: 20px;
-  width: 20px;
-  padding: 0;
-  justify-content: center;
-  color: var(--muted);
-}
-.cp-menu {
-  top: calc(100% + 6px);
-  left: -4px;
-  width: max-content;
-  min-width: 260px;
-  max-width: 520px;
-}
-.cp-menu .pop-item .cp-print {
-  flex: 1;
-}
-.cp-menu .cp-gap {
-  margin-top: 5px;
-  position: relative;
-}
-.cp-menu .cp-gap::before {
-  content: '';
-  position: absolute;
-  top: -3px;
-  left: 8px;
-  right: 8px;
-  border-top: 1px solid var(--line);
-}
-.cp-tick {
-  width: 13px;
-  display: inline-flex;
-  color: var(--accent);
 }

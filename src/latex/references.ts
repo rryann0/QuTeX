@@ -16,7 +16,7 @@
 import type { BibItem, ReferencesData } from './model.ts';
 import { bibitems, readBbl } from './bib.ts';
 import type { Printed } from './bib.ts';
-import { citeEntries, citeStyle } from './cites.ts';
+import { citeEntries, citeStyle, revtexOf } from './cites.ts';
 import type { CiteEntry, CiteStyle, NatbibSetup } from './cites.ts';
 
 export const STYLES = ['plain', 'unsrt'] as const; // the Style menu's (his pick of 2026-12-07)
@@ -180,6 +180,22 @@ export function printing(b: ReferencesData | null, bbl: string | null, natbib: N
 // report or book.
 export const listHeading = (preamble: string | null): string =>
   /\\documentclass\s*(\[[^\]]*\])?\s*\{\s*(report|book|memoir|scrbook|scrreprt)\s*\}/.test(preamble ?? '') ? 'Bibliography' : 'References';
+
+// What the PDF prints over the list: a heading, or for REVTeX's APS journals
+// (all but RMP) no heading, only a short rule across the middle, `rule` of
+// the column wide (aps4-2.rtx's \bibsection: 72pt of a PRL column, 245.5pt
+// of the others' text width). Checked in the PDFs on 2026-12-07: APS's prl
+// and pra print none; rmp, AIP's jcp and jor print REFERENCES.
+export function listHead(preamble: string | null): { text: string } | { rule: number } {
+  const rev = revtexOf(preamble);
+  if (rev?.society === 'aps' && rev.journal !== 'rmp') return { rule: rev.journal === 'prl' ? 72 / 246 : 245.5 / 510 };
+  return { text: listHeading(preamble) };
+}
+
+// natbib's own version of a standard style, which prints its list the same
+// way and gives natbib the authors and years.
+const NATBIB_TWINS: Record<string, string> = { plain: 'plainnat', unsrt: 'unsrtnat', abbrv: 'abbrvnat' };
+export const natbibTwin = (style: string | null): string | null => (style ? (NATBIB_TWINS[style] ?? null) : null);
 
 // The .bib a block names, beside the document at `doc`: "refs" is refs.bib
 // in the document's folder.

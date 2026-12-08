@@ -90,9 +90,9 @@ import { useBib } from './useBib.ts';
 import { counting } from '../latex/numbering.ts';
 import { appendEntries, plainBib, readBib, shown as shownEntry } from '../latex/bib.ts';
 import type { EntryShown } from '../latex/bib.ts';
-import { bibData, bibFileName, bibFilesText, bibNames, bibPath, newBibName, setStyleIn, styleIn } from '../latex/references.ts';
+import { bibData, bibFileName, bibFilesText, bibNames, bibPath, natbibTwin, newBibName, setStyleIn, styleIn } from '../latex/references.ts';
 import { citeStyle, natbibSetup } from '../latex/cites.ts';
-import { insertReferences, referencesAt } from '../editor/references.ts';
+import { changeReferences, insertReferences, referencesAt } from '../editor/references.ts';
 import { setNumbering } from '../editor/plugins.ts';
 import type { Notice } from './Notices.tsx';
 import type { BibFiles } from '../file/bib.ts';
@@ -770,7 +770,7 @@ export function Window(props: {
     editor,
     selector: ({ editor: e }) => {
       const at = e ? referencesAt(e.state) : null;
-      return at ? { form: at.data.form, name: at.data.name } : null;
+      return at ? { form: at.data.form, name: at.data.name, style: at.data.style } : null;
     },
     equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
@@ -923,6 +923,23 @@ export function Window(props: {
       .sort((a, b) => (order.get(a.e.key) ?? order.size + a.i) - (order.get(b.e.key) ?? order.size + b.i))
       .map(({ e }) => shownEntry(e));
   }, [refsForm, listItems, bib.entries, printingNow]);
+  // The cite popup's Use natbib (his pick of 2026-12-07): natbib with
+  // numbers, so the cites print as before, and the list's style made
+  // natbib's version of it (plain to plainnat), which gives the author forms
+  // their names. Offered only for a .bib whose style has such a version.
+  const natbibFor = refsBlock?.form === 'bib' && !natbibNow ? natbibTwin(refsBlock.style ?? bstNow) : null;
+  const addNatbib = useCallback(() => {
+    const pre = preambleNow.current;
+    const at = editor ? referencesAt(editor.state) : null;
+    if (!editor || pre === null || at?.data.form !== 'bib') return;
+    const was = at.data.style ?? styleIn(pre);
+    const twin = natbibTwin(was);
+    if (!twin) return;
+    const next = addPackages(pre, ['natbib']);
+    setPreamble(at.data.style === null ? setStyleIn(next, twin) : next);
+    if (at.data.style !== null) changeReferences(editor.view, { style: twin });
+    showNote(`Added ${packageLine('natbib')} to the preamble and changed the list’s style from ${was} to ${twin}, natbib’s version of it`);
+  }, [editor, setPreamble, showNote]);
 
   // Dropping image files from Finder (his pick of 2026-12-06): a line shows
   // the gap between blocks where they will go. The app hears the drop from
@@ -1220,7 +1237,7 @@ export function Window(props: {
             <ListToolbar editor={editor} sheet={sheet} />
             <SlashMenu editor={editor} sheet={sheet} />
             <CitePicker editor={editor} sheet={sheet} entries={citable} numbers={printingNow?.labels ?? null} onOpenReferences={openReferences} />
-            <CitePopup editor={editor} sheet={sheet} entries={citable} printing={printingNow} style={citeStyle(natbibNow, bstNow, null)} onOpenReferences={openReferences} />
+            <CitePopup editor={editor} sheet={sheet} entries={citable} printing={printingNow} style={citeStyle(natbibNow, bstNow, null)} onOpenReferences={openReferences} onUseNatbib={natbibFor ? addNatbib : null} />
           </article>
         </main>
         {/* The Document panel takes a column on the right, in place of the right pane. */}

@@ -172,25 +172,46 @@ const REVTEX_JOURNALS: Record<string, Record<string, string[]>> = {
 // Societies REVTeX has a style for that aren't read here.
 const OTHER_SOCIETIES = ['sor', 'aapm', 'osa', 'osameet', 'opex', 'tops', 'josa'];
 
-// What the class does about natbib: undefined when it doesn't load it, null
-// when it does in a way not read here (the cites then show as without
-// natbib).
-function classLoad(text: string): ClassLoad | null | undefined {
+function documentClass(text: string): { cls: string; opts: string[] } | null {
   const m = /\\documentclass\s*(?:\[([^\]]*)\])?\s*\{\s*([^{}\s]+)\s*\}/.exec(text);
-  if (!m) return undefined;
+  if (!m) return null;
   const opts = (m[1] ?? '')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
-  const cls = m[2];
-  const journals = REVTEX_JOURNALS[cls];
-  if (journals) {
-    // REVTeX loads natbib with sort&compress. The first society named (aps
-    // when none is) reads its style file, and the first journal of it the
-    // journal's own part.
-    const society = opts.find((o) => o in journals || OTHER_SOCIETIES.includes(o)) ?? 'aps';
-    if (!(society in journals)) return null;
-    const journal = opts.find((o) => journals[society].includes(o)) ?? journals[society][0];
+  return { cls: m[2], opts };
+}
+
+// A REVTeX document's society and journal: the first society named (aps
+// when none is) reads its style file, and the first journal of it the
+// journal's own part. society is one not read here (sor, osa, …) or null for
+// another class.
+export interface Revtex {
+  cls: 'revtex4-2' | 'revtex4-1';
+  society: string;
+  journal: string | null; // null for a society not read here
+}
+export function revtexOf(preamble: string | null): Revtex | null {
+  const dc = documentClass(uncommented(preamble ?? ''));
+  const journals = dc ? REVTEX_JOURNALS[dc.cls] : undefined;
+  if (!dc || !journals) return null;
+  const society = dc.opts.find((o) => o in journals || OTHER_SOCIETIES.includes(o)) ?? 'aps';
+  const journal = society in journals ? (dc.opts.find((o) => journals[society].includes(o)) ?? journals[society][0]) : null;
+  return { cls: dc.cls as Revtex['cls'], society, journal };
+}
+
+// What the class does about natbib: undefined when it doesn't load it, null
+// when it does in a way not read here (the cites then show as without
+// natbib).
+function classLoad(text: string): ClassLoad | null | undefined {
+  const dc = documentClass(text);
+  if (!dc) return undefined;
+  const { cls, opts } = dc;
+  const rev = revtexOf(text);
+  if (rev) {
+    // REVTeX loads natbib with sort&compress.
+    const { society, journal } = rev;
+    if (journal === null) return null;
     const merge = !opts.includes('nomerge');
     const load: ClassLoad = { options: ['sort&compress'], merge };
     if (society === 'aps') {

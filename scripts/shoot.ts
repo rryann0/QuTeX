@@ -15,7 +15,7 @@
 //   node scripts/shoot.ts v0.3-step-2 histogram        v0.3 step 2: Run, the histogram block, out of date, the Outcomes column
 //   node scripts/shoot.ts v0.3-step-3 image            v0.3 step 3: image figures: Figure, widths, drop and paste, the test file, Three panes
 //   node scripts/shoot.ts v0.3-step-5 cite             v0.3 step 5: citations: chips, the References block and panel, the picker, Style, a written list
-//   node scripts/shoot.ts v0.4-round-1 popup           v0.4 round 1: the cite chip's popup, looks A and B
+//   node scripts/shoot.ts v0.4-step-1 popup            v0.4 step 1: the cite chip's popup, Use natbib, natbib's other commands, REVTeX
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -2086,9 +2086,10 @@ const cite: CompileShot[] = [
   },
 ];
 
-// v0.4 round 1: the cite chip's popup, look A (a card) and look B (a bar),
-// on documents compiled with BibTeX in real folders, so each form shows
-// what the PDF would print.
+// v0.4 step 1: the cite chip's popup (the card, his pick of 2026-12-07),
+// Use natbib and REVTeX, on documents compiled with BibTeX in real folders,
+// so each form shows what the PDF would print. Round 1's pictures of both
+// looks stay in screens/v0.4-round-1/ (taken with ?v04=a and ?v04=b, now gone).
 async function selectChip(page: Page, text: string) {
   const chip = page.locator(`.ref[data-num="${text}"]`).first();
   await chip.scrollIntoViewIfNeeded();
@@ -2120,72 +2121,38 @@ Grover's algorithm~\\cite{grover96,grover97} finds a marked item among $N$ in ab
 `;
 const popup: CompileShot[] = [
   {
-    png: 'a-natbib.png',
-    url: '?v04=a',
+    png: 'natbib.png',
     about:
-      'Look A, a card under the chip, as the cite picker is. A natbib document (plainnat); a click on “[see Bennett et al., 1997, Thm. 3]” selects the chip (a soft blue band) and opens its popup. Form: each choice shows what the PDF would print, in the paper’s type, with its command at the right. Before and After are its notes. Under them the reference it cites, with Open in References, then Add a reference; the bin at the top takes the whole citation out. The foot says what the file gets.',
+      'A natbib document (plainnat); a click on “[see Bennett et al., 1997, Thm. 3]” selects the chip (a soft blue band) and opens its card. Form: each choice shows what the PDF would print, in the paper’s type, with its command at the right. Before and After are its notes. Under them the reference it cites, with Open in References, then Add a reference; the bin at the top takes the whole citation out. The foot says what the file gets.',
     run: async (page) => {
-      await popNatbib(page, 'pop-a');
+      await popNatbib(page, 'pop-natbib');
       await selectChip(page, '[see Bennett et al., 1997, Thm. 3]');
     },
   },
   {
-    png: 'b-natbib.png',
-    url: '?v04=b',
+    png: 'more.png',
     about:
-      'Look B, a bar under the chip, as the blocks’ toolbars are (References, circuits, figures). The same chip: the form as a button showing what it prints, Before and After, the key, + to add a reference, and the bin.',
+      'On “Bennett et al. [1997]” (\\citet), More forms opened: natbib’s other commands, each as the PDF would print it (the starred ones with all four authors). Forms that would print the same as one above are left out. Too tall for the room under the chip, the card scrolls inside.',
     run: async (page) => {
-      await popNatbib(page, 'pop-b');
-      await selectChip(page, '[see Bennett et al., 1997, Thm. 3]');
-    },
-  },
-  {
-    png: 'a-more.png',
-    url: '?v04=a',
-    about:
-      'Look A on “Bennett et al. [1997]” (\\citet), More forms opened: natbib’s other commands, each as the PDF would print it (the starred ones with all four authors). Forms that would print the same as one above are left out.',
-    run: async (page) => {
-      await popNatbib(page, 'pop-a-more');
+      await popNatbib(page, 'pop-more');
       await selectChip(page, 'Bennett et al. [1997]');
       await page.getByRole('button', { name: 'More forms' }).click();
       await page.waitForTimeout(200);
     },
   },
   {
-    png: 'b-menu.png',
-    url: '?v04=b',
-    about: 'Look B on the same chip, its form button opened: every form in one menu, in brackets and in the sentence first, then natbib’s others.',
+    png: 'two.png',
+    about: 'A citation of two references, “[Grover, 1996, 1997]”: each has a row, with × to take it out of this citation.',
     run: async (page) => {
-      await popNatbib(page, 'pop-b-menu');
-      await selectChip(page, 'Bennett et al. [1997]');
-      await page.locator('.cite-pop [aria-haspopup="listbox"]').click();
-      await page.waitForTimeout(200);
-    },
-  },
-  {
-    png: 'a-two.png',
-    url: '?v04=a',
-    about: 'Look A on a citation of two references, “[Grover, 1996, 1997]”: each has a row, with × to take it out of this citation.',
-    run: async (page) => {
-      await popNatbib(page, 'pop-a-two');
+      await popNatbib(page, 'pop-two');
       await selectChip(page, '[Grover, 1996, 1997]');
     },
   },
   {
-    png: 'b-two.png',
-    url: '?v04=b',
-    about: 'Look B on the same: each key in the bar, with × to take it out.',
+    png: 'typing.png',
+    about: '↩ on the selected chip moved into the card, Tab to After, and “p. 5” typed over “Thm. 3”. The chip in the text follows at each key, and the foot shows p.~5 (a full stop, a space and a number get LaTeX’s tie, so the line can’t break there).',
     run: async (page) => {
-      await popNatbib(page, 'pop-b-two');
-      await selectChip(page, '[Grover, 1996, 1997]');
-    },
-  },
-  {
-    png: 'a-typing.png',
-    url: '?v04=a',
-    about: 'Look A: ↩ on the selected chip moved into the popup, Tab to After, and “p. 5” typed over “Thm. 3”. The chip in the text follows at each key, and the foot shows p.~5 (a full stop, a space and a number get LaTeX’s tie, so the line can’t break there).',
-    run: async (page) => {
-      await popNatbib(page, 'pop-a-typing');
+      await popNatbib(page, 'pop-typing');
       await selectChip(page, '[see Bennett et al., 1997, Thm. 3]');
       await page.keyboard.press('Enter');
       const after = page.locator('.cite-pop .cp-note input').nth(1);
@@ -2196,42 +2163,44 @@ const popup: CompileShot[] = [
     },
   },
   {
-    png: 'a-plain.png',
-    url: '?v04=a',
+    png: 'plain.png',
     about:
-      'Look A without natbib (LaTeX’s own \\cite, unsrt): the one form LaTeX has, one Note, and a line saying author forms need natbib, with Use natbib (not built: question 3). The citation “[2, 3, Thm. 3]” has two references.',
+      'Without natbib (LaTeX’s own \\cite, unsrt): the one form LaTeX has, one Note, and a line saying author forms need natbib, with Use natbib, offered as unsrt has natbib’s version, unsrtnat. The citation “[2, 3, Thm. 3]” has two references.',
     run: async (page) => {
-      await openCited(page, 'pop-a-plain', 'cite-notes.tex', fixture('cite-notes.tex'), ['citations.bib', 'natbib.bib']);
+      await openCited(page, 'pop-plain', 'cite-notes.tex', fixture('cite-notes.tex'), ['citations.bib', 'natbib.bib']);
       await selectChip(page, '[2, 3, Thm. 3]');
     },
   },
   {
-    png: 'b-plain.png',
-    url: '?v04=b',
-    about: 'Look B without natbib: the form button has nothing to switch to, then Note, the keys, + and the bin.',
+    png: 'natbib-added.png',
+    about:
+      'After Use natbib on the same chip: \\usepackage[numbers]{natbib} in the preamble and the list’s style made unsrtnat, said in a notice. The numbers stay as they were, and once compiled the card has natbib’s forms: “Bennett et al. [2], Boyer et al. [3]” in the sentence, and More forms.',
     run: async (page) => {
-      await openCited(page, 'pop-b-plain', 'cite-notes.tex', fixture('cite-notes.tex'), ['citations.bib', 'natbib.bib']);
+      await openCited(page, 'pop-natbib-added', 'cite-notes.tex', fixture('cite-notes.tex'), ['citations.bib', 'natbib.bib']);
       await selectChip(page, '[2, 3, Thm. 3]');
+      await page.getByRole('button', { name: 'Use natbib' }).click();
+      await page.waitForFunction(() => document.querySelectorAll('.cite-pop [role="radio"]').length >= 2, null, { timeout: 20000 });
+      await compiledNow(page);
+      await page.waitForFunction(() => [...document.querySelectorAll('.cite-pop [role="radio"]')].some((r) => r.textContent?.includes('Bennett et al.')), null, { timeout: 30000 });
+      await page.waitForTimeout(300);
     },
   },
   {
-    png: 'a-panes.png',
-    url: '?v04=a',
-    about: 'Look A in Three panes: the popup sits in the middle column under the chip, as in Page.',
+    png: 'panes.png',
+    about: 'In Three panes: the card sits in the middle column under the chip, as in Page.',
     run: async (page) => {
-      await popNatbib(page, 'pop-a-panes');
+      await popNatbib(page, 'pop-panes');
       await toPanes(page);
       await page.waitForTimeout(400);
       await selectChip(page, '[Nielsen and Chuang, 2010, ch. 6]');
     },
   },
   {
-    png: 'a-narrow.png',
-    url: '?v04=a',
+    png: 'narrow.png',
     width: 735,
-    about: 'Look A in a window half his screen wide (735): a chip near the right edge, and the card moved left to stay inside the window.',
+    about: 'In a window half his screen wide (735): a chip near the right edge, and the card moved left to stay inside the editor’s view.',
     run: async (page) => {
-      await popNatbib(page, 'pop-a-narrow');
+      await popNatbib(page, 'pop-narrow');
       await selectChip(page, '[Grover, 1997]');
     },
   },
@@ -2247,26 +2216,16 @@ const popup: CompileShot[] = [
   {
     png: 'revtex.png',
     about:
-      'Read now: a REVTeX 4.2 paper for Physical Review A, which loads natbib itself. Numbers in brackets, sorted and compressed as the class does ([3–5]), \\citet as “Bennett et al. [3]”, \\citenum bare, and the list from apsrev4-2’s .bbl without its macros. (The PDF prints no heading over the list; the block still shows one.)',
+      'Read now: a REVTeX 4.2 paper for Physical Review A, which loads natbib itself. Numbers in brackets, sorted and compressed as the class does ([3–5]), \\citet as “Bennett et al. [3]”, \\citenum bare, and the list from apsrev4-2’s .bbl without its macros. No heading over the list, only a short rule across the middle, as the PDF prints it (his pick).',
     run: async (page) => {
       await openCited(page, 'revtex', 'prl.tex', REVTEX('aps,pra'), ['natbib.bib']);
     },
   },
   {
     png: 'revtex-aip.png',
-    about: 'The same text for an AIP journal (revtex4-2 with aip,jcp): the numbers raised, as the PDF prints them.',
+    about: 'The same text for an AIP journal (revtex4-2 with aip,jcp): the numbers raised, and a heading over the list, as the PDF prints them.',
     run: async (page) => {
       await openCited(page, 'revtex-aip', 'jcp.tex', REVTEX('aip,jcp'), ['natbib.bib']);
-    },
-  },
-  {
-    png: 'b-narrow.png',
-    url: '?v04=b',
-    width: 735,
-    about: 'Look B at 735: the bar moved left too, and wraps where it must.',
-    run: async (page) => {
-      await popNatbib(page, 'pop-b-narrow');
-      await selectChip(page, '[Grover, 1997]');
     },
   },
 ];
