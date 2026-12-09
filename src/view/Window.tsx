@@ -50,7 +50,11 @@ import { openSettings } from '../settings.ts';
 import type { FieldName } from '../latex/preamble.ts';
 import { storageOf } from '../editor/plugins.ts';
 import { missingAfter } from '../editor/packages.ts';
-import { addPackages, packageLine, twoColumn } from '../latex/preamble.ts';
+import { addPackages, packageLine, provides, twoColumn } from '../latex/preamble.ts';
+import { addTheoremLines } from '../latex/theorem.ts';
+import { theoremEnvsAfter, theoremsIn, titleOf } from '../editor/theorems.ts';
+import { TheoremInspector } from './TheoremInspector.tsx';
+import type { TheoremShown } from './TheoremInspector.tsx';
 import type { Selection, Transaction } from '@tiptap/pm/state';
 import { Atom } from 'lucide-react';
 import type { Pictures } from '../circuit/picture.ts';
@@ -213,6 +217,12 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
         const figure = numbersKey.getState(e.state)?.numbers.figure.get(id) ?? '';
         return { kind, id, latex, circuit: null, handEdited, offer, image: { attrs: imageAttrs(node.attrs), figure, caption: d?.kind === 'image' && d.caption ? writeInline(d.caption) : '' } };
       }
+      if (node.type.name === 'theorem') {
+        const env = node.attrs.env as string;
+        const number = numbersKey.getState(e.state)?.numbers.theorem.get(id) ?? '';
+        const theorem: TheoremShown = { env, title: titleOf(theoremsIn(e.state), env), number, note: node.attrs.note, label: node.attrs.label };
+        return { kind, id, latex, circuit: null, handEdited, offer, theorem };
+      }
       return { kind, id, latex, circuit: null, handEdited, offer };
     },
     equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
@@ -223,6 +233,7 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
     return <HistogramInspector key={shown.id} editor={editor} id={shown.id} figure={shown.histogram.figure} caption={shown.histogram.caption} latex={shown.latex} />;
   if ('bloch' in shown && shown.bloch)
     return <BlochInspector key={shown.id} editor={editor} attrs={shown.bloch.attrs} figure={shown.bloch.figure} caption={shown.bloch.caption} latex={shown.latex} />;
+  if ('theorem' in shown && shown.theorem) return <TheoremInspector key={shown.id} editor={editor} id={shown.id} theorem={shown.theorem} latex={shown.latex} />;
   if ('image' in shown && shown.image)
     return <ImageInspector key={shown.id} editor={editor} attrs={shown.image.attrs} figure={shown.image.figure} caption={shown.image.caption} latex={shown.latex} />;
   if (shown.circuit) {
@@ -1036,14 +1047,19 @@ export function Window(props: {
   useEffect(() => {
     if (!editor) return;
     const heard = ({ editor: e, transaction }: { editor: Editor; transaction: Transaction }) => {
+      if (preambleNow.current === null) return;
       const missing = missingAfter(transaction, e.state.doc, preambleNow.current);
-      if (!missing.length || preambleNow.current === null) return;
-      const next = addPackages(preambleNow.current, missing);
+      // A theorem of a kind the preamble doesn't define gets its \newtheorem
+      // line, and amsthm when it needs it (theorem.ts).
+      const thm = addTheoremLines(preambleNow.current, theoremEnvsAfter(transaction, e.state.doc, preambleNow.current));
+      if (thm.amsthm && !provides(thm.preamble, 'amsthm')) missing.push('amsthm');
+      if (!missing.length && !thm.added.length) return;
+      const next = addPackages(thm.preamble, missing);
       setPreamble(next);
       // In the order they were added; pgfplots by its \usepackage line, not
       // the compat line that follows it.
       const lines = next.split(/\r?\n/).filter((l) => missing.some((p) => l === packageLine(p).split('\n')[0]));
-      showNote(`Added ${listed(lines)} to the preamble`);
+      showNote(`Added ${listed([...lines, ...thm.added])} to the preamble`);
     };
     editor.on('transaction', heard);
     return () => void editor.off('transaction', heard);

@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import type { EditorState } from '@tiptap/pm/state';
-import { Atom, BookMarked, Braces, Heading1, Heading2, Heading3, Image, List, Orbit, Sigma } from 'lucide-react';
+import { Atom, BookMarked, Braces, Heading1, Heading2, Heading3, Image, List, Orbit, ScrollText, Sigma, Square } from 'lucide-react';
 import { insertBlock } from '../editor/commands.ts';
 import type { InsertKind } from '../editor/commands.ts';
 import { storageOf } from '../editor/plugins.ts';
@@ -24,6 +24,15 @@ const ITEMS: { kind: InsertKind; label: string; icon: ReactNode; also?: string }
   { kind: 'image', label: 'Image', icon: <Image size={15} /> },
   { kind: 'bloch', label: 'Bloch sphere', icon: <Orbit size={15} /> },
   { kind: 'references', label: 'References', icon: <BookMarked size={15} />, also: 'bibliography citations' },
+  // The theorem kinds papers use most (scripts/arxiv/count.ts, 2026-12-09).
+  { kind: 'thm:Theorem', label: 'Theorem', icon: <ScrollText size={15} /> },
+  { kind: 'thm:Lemma', label: 'Lemma', icon: <ScrollText size={15} />, also: 'theorem' },
+  { kind: 'thm:Proposition', label: 'Proposition', icon: <ScrollText size={15} />, also: 'theorem' },
+  { kind: 'thm:Corollary', label: 'Corollary', icon: <ScrollText size={15} />, also: 'theorem' },
+  { kind: 'thm:Definition', label: 'Definition', icon: <ScrollText size={15} />, also: 'theorem' },
+  { kind: 'thm:Example', label: 'Example', icon: <ScrollText size={15} />, also: 'theorem' },
+  { kind: 'thm:Remark', label: 'Remark', icon: <ScrollText size={15} />, also: 'theorem' },
+  { kind: 'proof', label: 'Proof', icon: <Square size={15} />, also: 'qed theorem' },
 ];
 
 // A top-level paragraph holding only "/" and some letters, with the cursor

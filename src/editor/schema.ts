@@ -9,7 +9,7 @@
 import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
 import { NEW_CIRCUIT_QASM } from '../latex/circuit.ts';
 
-export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'front', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram', 'image', 'bloch', 'references'] as const;
+export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'front', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram', 'image', 'bloch', 'references', 'theorem'] as const;
 
 // The blocks that are figures with a caption typed under their picture.
 export const FIGURES = new Set(['circuit', 'histogram', 'image', 'bloch']);
@@ -29,6 +29,10 @@ export function kindLabel(type: string, attrs: Record<string, unknown>): string 
       return 'Title';
     case 'abstract':
       return attrs.env === 'IEEEkeywords' ? 'Keywords' : 'Abstract';
+    case 'theorem':
+      // The kind's printed name comes with the numbers (plugins.ts); until
+      // then, the environment's name.
+      return /proof$/i.test(String(attrs.env)) ? 'Proof' : String(attrs.env).replace(/^./, (c) => c.toUpperCase());
     default:
       return type[0].toUpperCase() + type.slice(1);
   }
@@ -150,6 +154,28 @@ const Abstract = Node.create({
     mergeAttributes({ class: 'block b-abstract', 'data-type': 'abstract', 'data-kind': node.attrs.env === 'IEEEkeywords' ? 'Keywords' : 'Abstract' }, HTMLAttributes),
     ['div', { class: 'h', contenteditable: 'false' }, node.attrs.env === 'IEEEkeywords' ? 'Index Terms' : 'Abstract'],
     ['div', { class: 'ab-body' }, 0],
+  ],
+});
+
+// A theorem-like environment or a proof (docs/SPEC.md, "Theorem"): its
+// kind, note and label as attributes, its body as the blocks it holds. Its
+// heading ("Theorem 1 (Grover).") is drawn by its view from the preamble.
+const Theorem = Node.create({
+  name: 'theorem',
+  group: 'block',
+  content: '(paragraph | equation | list | raw)+',
+  isolating: true,
+  defining: true,
+  addAttributes: () => ({
+    env: { default: 'theorem', parseHTML: (el) => el.getAttribute('data-env') ?? 'theorem', renderHTML: (a) => ({ 'data-env': a.env }) },
+    note: { default: null, parseHTML: data('note'), renderHTML: (a) => (a.note != null ? { 'data-note': a.note } : {}) },
+    label: { default: null, parseHTML: data('label'), renderHTML: (a) => (a.label != null ? { 'data-label': a.label } : {}) },
+  }),
+  parseHTML: () => [{ tag: 'div[data-type="theorem"]', contentElement: '.thm-body' }],
+  renderHTML: ({ node, HTMLAttributes }) => [
+    'div',
+    mergeAttributes({ class: 'block b-thm', 'data-type': 'theorem', 'data-kind': kindLabel('theorem', node.attrs) }, HTMLAttributes),
+    ['div', { class: 'thm-body' }, 0],
   ],
 });
 
@@ -471,6 +497,7 @@ export const schemaExtensions = [
   Title,
   Front,
   Abstract,
+  Theorem,
   Equation,
   List,
   ListItem,

@@ -20,3 +20,6 @@ src-tauri/binaries/
 
 # The two downloads, made by npm run apps
 release/
+
+# arXiv sources fetched by scripts/arxiv/fetch.ts, for counts only (docs/DECISIONS.md, 2026-12-08)
+/arxiv/

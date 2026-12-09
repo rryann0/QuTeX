@@ -3,7 +3,7 @@
 // that stood before it; only edited blocks are written fresh from their data,
 // in the LaTeX shown in docs/SPEC.md ("Blocks").
 
-import type { Block, Inline, List, TexDocument } from './model.ts';
+import type { Block, Inline, List, TexDocument, TheoremData } from './model.ts';
 import { writeInline } from './inline.ts';
 import { circuitLatex } from './circuit.ts';
 import { histogramLatex } from './histogram.ts';
@@ -11,6 +11,7 @@ import { imageLatex } from './image.ts';
 import { blochLatex } from './bloch.ts';
 import { referencesLatex } from './references.ts';
 import { gapKind } from './read.ts';
+import { headLatex } from './theorem.ts';
 
 const HEADING_COMMANDS = ['section', 'subsection', 'subsubsection'] as const;
 
@@ -75,9 +76,25 @@ export function blockLatex(b: Block, nl = '\n'): string {
       return blochLatex(b, nl);
     case 'references':
       return referencesLatex(b, nl);
+    case 'theorem':
+      return theoremLatex(b, nl);
     case 'raw':
       return b.latex;
   }
+}
+
+// A theorem written fresh: its \begin line, then its blocks, each unedited
+// one as it was read with the text that stood before it, then \end. The
+// note and label go on the \begin line, as most papers put them.
+function theoremLatex(b: TheoremData, nl: string): string {
+  let out = headLatex(b.env, b.note, b.label);
+  b.blocks.forEach((inner, i) => {
+    if (inner.sourceBefore !== undefined && (i === 0 || gapKind(inner.sourceBefore, false) === inner.before)) out += inner.sourceBefore;
+    else out += i === 0 || inner.before === 'join' ? nl : nl + nl;
+    out += inner.source ?? blockLatex(inner, nl);
+  });
+  out += b.trailing ?? nl;
+  return `${out}\\end{${b.env}}`;
 }
 
 // The text before block `index`: as read, while it still says the same thing

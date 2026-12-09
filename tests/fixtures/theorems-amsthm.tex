@@ -1,0 +1,61 @@
+% Theorem blocks. amsthm's look: a shared counter within sections,
+% definition and remark styles, a starred kind, and proofs, one with its
+% own title (sample content, v0.5 step 2).
+\documentclass{article}
+\usepackage{amsmath}
+\usepackage{amsthm}
+\usepackage{braket}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem*{claim}{Claim}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\begin{document}
+
+\section{The search problem}
+
+We are given $N = 2^n$ items, one of which is marked, and an oracle that recognises it.
+
+\begin{definition}[Oracle]\label{def:oracle}
+An \emph{oracle} for $f$ is the unitary $O$ with $O\ket{x} = (-1)^{f(x)}\ket{x}$.
+\end{definition}
+
+\begin{theorem}[Grover]\label{thm:grover}
+After about $\frac{\pi}{4}\sqrt{N}$ iterations the marked item is measured with probability close to $1$.
+\end{theorem}
+
+\section{One iteration}
+
+\begin{lemma}\label{lem:rotation}
+Each iteration turns the state by an angle $2\theta$ in the plane of $\ket{s}$ and the marked state, where
+\begin{equation}\label{eq:angle}
+  \sin\theta = \frac{1}{\sqrt{N}}.
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+The oracle and the diffusion are reflections. The product of two reflections is a rotation by twice the angle between their axes.
+\end{proof}
+
+\begin{corollary}\label{cor:queries}
+Search needs $O(\sqrt{N})$ queries.
+\end{corollary}
+
+\begin{proof}[Proof of Corollary~\ref{cor:queries}]
+By Lemma~\ref{lem:rotation}, $k$ iterations turn the state by $2k\theta$, and $\theta \ge 1/\sqrt{N}$ by \eqref{eq:angle}.
+\end{proof}
+
+\begin{remark}
+No algorithm needs fewer queries, so Theorem~\ref{thm:grover} cannot be improved by more than a constant.
+\end{remark}
+
+\begin{claim}
+Two qubits need one iteration.
+\end{claim}
+
+\end{document}

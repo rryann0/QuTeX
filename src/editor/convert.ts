@@ -90,6 +90,13 @@ export function blockJSON(b: Block): JSONContent {
       return { type: 'bloch', attrs: { ...attrs, ...blochAttrs(b) }, content: inlineJSON(b.caption ?? []) };
     case 'references':
       return { type: 'references', attrs: { ...attrs, ...referencesAttrs(b) } };
+    case 'theorem':
+      return {
+        type: 'theorem',
+        attrs: { ...attrs, env: b.env, note: b.note ?? null, label: b.label ?? null },
+        // A theorem always has a line to type on.
+        content: b.blocks.length ? b.blocks.map(blockJSON) : [{ type: 'paragraph', attrs: { id: newId(), before: 'paragraph' } }],
+      };
     case 'raw':
       return { type: 'raw', attrs: { ...attrs, latex: b.latex } };
   }
@@ -334,6 +341,17 @@ export function nodeData(node: PMNode): BlockData | null {
     }
     case 'references':
       return { kind: 'references', form: a.form, name: a.name, style: a.style, styleAfter: a.styleAfter, head: a.head, items: a.items, end: a.end };
+    case 'theorem': {
+      // Its body's blocks, each with its id (to find its source again).
+      const blocks: Block[] = [];
+      node.forEach((child) => {
+        const d = nodeData(child);
+        if (d) blocks.push({ id: child.attrs.id ?? newId(), before: child.attrs.before, ...d } as Block);
+      });
+      // A theorem with nothing in it, not even a note or label, is gone.
+      if (!blocks.length && a.note == null && a.label == null) return null;
+      return { kind: 'theorem', env: a.env, ...(a.note != null && { note: a.note as string }), ...withLabel(a.label), blocks };
+    }
     default:
       return null;
   }
@@ -447,6 +465,9 @@ function canon(d: BlockData): string {
         d.items.map((it) => [it.key, it.label, it.text.trim(), it.gap]),
         d.end,
       ]);
+    case 'theorem':
+      // How each block joins the one above counts, but not the first's.
+      return JSON.stringify(['theorem', d.env, d.note ?? null, d.label ?? null, d.blocks.map((b, i) => [i ? b.before : null, canon(b)])]);
     case 'raw':
       return JSON.stringify(['raw', d.latex]);
   }
@@ -458,26 +479,38 @@ export const sameData = (a: BlockData, b: BlockData) => a.kind === b.kind && can
 // each unchanged block its exact source. `preamble`: as the Document panel
 // left it; unchanged, it is the text as read, written back byte for byte.
 export function fromEditor(pm: PMNode, base: TexDocument, preamble = base.preamble): TexDocument {
-  const originals = new Map(base.blocks.map((b) => [b.id, b]));
-  const blocks: Block[] = [];
-  pm.forEach((node) => {
-    const data = nodeData(node);
-    if (!data) return;
-    const id: string = node.attrs.id ?? newId();
-    const before = node.attrs.before;
+  // Every block as read, a theorem's own blocks included.
+  const originals = new Map<string, Block>();
+  const remember = (bs: Block[]) =>
+    bs.forEach((b) => {
+      originals.set(b.id, b);
+      if (b.kind === 'theorem') remember(b.blocks);
+    });
+  remember(base.blocks);
+  // A block as the editor holds it, with its source when it says the same
+  // as when it was read.
+  const kept = (id: string, before: Block['before'], data: BlockData): Block => {
     const original = originals.get(id);
     // A hand-edited circuit or histogram, shown as its LaTeX until he picks,
     // stays as it was read while its LaTeX is untouched.
     const untouchedCircuit = (original?.kind === 'circuit' || original?.kind === 'histogram') && data.kind === 'raw' && data.latex === original.source;
-    if (original && (sameData(original, data) || untouchedCircuit)) blocks.push({ ...original, before });
-    else
-      blocks.push({
-        id,
-        before,
-        ...data,
-        // The text before an edited block stays as it was.
-        ...(original?.sourceBefore !== undefined && { sourceBefore: original.sourceBefore }),
-      } as Block);
+    if (original && (sameData(original, data) || untouchedCircuit)) return { ...original, before };
+    // In an edited theorem, each of its blocks is kept the same way.
+    const fresh = data.kind === 'theorem' ? { ...data, blocks: data.blocks.map((b) => kept(b.id, b.before, b)) } : data;
+    return {
+      id,
+      before,
+      ...fresh,
+      // The text before an edited block stays as it was, and so does the
+      // text at the end of an edited theorem.
+      ...(original?.sourceBefore !== undefined && { sourceBefore: original.sourceBefore }),
+      ...(original?.kind === 'theorem' && original.trailing !== undefined && { trailing: original.trailing }),
+    } as Block;
+  };
+  const blocks: Block[] = [];
+  pm.forEach((node) => {
+    const data = nodeData(node);
+    if (data) blocks.push(kept(node.attrs.id ?? newId(), node.attrs.before, data));
   });
   return { ...base, preamble, blocks };
 }

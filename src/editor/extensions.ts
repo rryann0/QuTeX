@@ -30,6 +30,7 @@ import { HistogramView } from './views/HistogramView.tsx';
 import { ImageView } from './views/ImageView.tsx';
 import { BlochView } from './views/BlochView.tsx';
 import { ReferencesView } from './views/ReferencesView.tsx';
+import { TheoremView } from './views/TheoremView.tsx';
 import { leaveCaption, selectFigure } from './circuits.ts';
 
 // A block view's outer element carries what the CSS and the outline need:
@@ -38,7 +39,10 @@ import { leaveCaption, selectFigure } from './circuits.ts';
 // figure's toolbar (shown when it is selected) and an equation's and a
 // figure's numbers are decorations: those are drawn again then too, or an
 // equation put in above another left both numbered (1).
-function blockView(component: ComponentType<ReactNodeViewProps>, className: string, kind: 'figure' | 'equation' | 'redraw' | null = null) {
+// A theorem's kind name ("Lemma") and look come from the preamble, with its
+// number, as decoration attributes (plugins.ts), so its view sets no
+// data-kind of its own.
+function blockView(component: ComponentType<ReactNodeViewProps>, className: string, kind: 'figure' | 'equation' | 'redraw' | 'theorem' | null = null) {
   const redraw = { update: ({ updateProps }: { updateProps: () => void }) => (updateProps(), true) };
   return ReactNodeViewRenderer(component, {
     className: `block ${className}`,
@@ -48,7 +52,7 @@ function blockView(component: ComponentType<ReactNodeViewProps>, className: stri
     attrs: ({ node }) => ({
       'data-id': String(node.attrs.id ?? ''),
       'data-before': String(node.attrs.before),
-      'data-kind': kindLabel(node.type.name, node.attrs),
+      ...(kind !== 'theorem' && { 'data-kind': kindLabel(node.type.name, node.attrs) }),
     }),
   });
 }
@@ -64,6 +68,8 @@ const VIEWS: Record<string, () => ReturnType<typeof ReactNodeViewRenderer>> = {
   bloch: () => blockView(BlochView, 'b-bloch', 'figure'),
   // Drawn again with its decorations: the list as printed, and its toolbar.
   references: () => blockView(ReferencesView, 'b-refs', 'redraw'),
+  // Drawn again with its decorations: its heading and number.
+  theorem: () => blockView(TheoremView, 'b-thm', 'theorem'),
   math: () => ReactNodeViewRenderer(MathView, { as: 'span', className: 'math' }),
 };
 

@@ -1,14 +1,16 @@
 // The outline in the sidebar: the title, the abstract, headings with their
-// numbers, numbered equations, figures and the References block, in
-// document order.
+// numbers, theorems (not proofs) with theirs, numbered equations (in a
+// theorem too), figures and the References block, in document order.
 // Clicking one goes there.
 
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import type { EditorState } from '@tiptap/pm/state';
-import { plainText } from '../latex/inline.ts';
-import { currentTopPos, numbersKey } from '../editor/plugins.ts';
+import { parseInline, plainText } from '../latex/inline.ts';
+import { isProof } from '../latex/theorem.ts';
+import { theoremsIn, titleOf } from '../editor/theorems.ts';
+import { currentKey, currentTopPos, numbersKey } from '../editor/plugins.ts';
 import { nodeData } from '../editor/convert.ts';
 import { FIGURES } from '../editor/schema.ts';
 import { frontBefore } from '../editor/front.ts';
@@ -22,11 +24,27 @@ interface Item {
   active: boolean;
 }
 
+// Where a block with its own editor (an equation) that has the keyboard is.
+function focusAt(state: EditorState): number | null {
+  const id = currentKey.getState(state)?.focusId;
+  if (!id) return null;
+  let found: number | null = null;
+  state.doc.descendants((node, pos) => {
+    if (found !== null) return false;
+    if (node.attrs.id === id) found = pos;
+  });
+  return found;
+}
+
 function outlineItems(state: EditorState): Item[] {
   const numbers = numbersKey.getState(state)!.numbers;
   const here = currentTopPos(state);
   const items: Item[] = [];
   let activeAt = -1;
+  const equationRow = (node: { attrs: Record<string, unknown> }, pos: number) => {
+    const nums = (numbers.equation.get(node.attrs.id as string) ?? []).filter(Boolean);
+    if (nums.length) items.push({ kind: 'equation', label: `Equation (${nums.join(', ')})`, num: '', depth: 1, pos, active: false });
+  };
   state.doc.forEach((node, pos) => {
     const id = node.attrs.id as string;
     const name = node.type.name;
@@ -39,8 +57,24 @@ function outlineItems(state: EditorState): Item[] {
       const label = data?.kind === 'heading' ? plainText(data.content) : '';
       items.push({ kind: name, label: label || 'Heading', num: numbers.heading.get(id) ?? '', depth: node.attrs.level - 1, pos, active: false });
     } else if (name === 'equation' && node.attrs.numbered) {
-      const nums = (numbers.equation.get(id) ?? []).filter(Boolean);
-      if (nums.length) items.push({ kind: name, label: `Equation (${nums.join(', ')})`, num: '', depth: 1, pos, active: false });
+      equationRow(node, pos);
+    } else if (name === 'theorem') {
+      const env = node.attrs.env as string;
+      const first = items.length;
+      if (!isProof(env)) {
+        const n = numbers.theorem.get(id);
+        const note = node.attrs.note == null ? '' : plainText(parseInline(node.attrs.note) ?? []) || node.attrs.note;
+        items.push({ kind: name, label: `${titleOf(theoremsIn(state), env)}${n ? ` ${n}` : ''}${note ? ` (${note})` : ''}`, num: '', depth: 1, pos, active: false });
+      }
+      node.forEach((child, at) => void (child.type.name === 'equation' && child.attrs.numbered && equationRow(child, pos + 1 + at)));
+      // With the cursor in it: the last of its rows at or before the cursor
+      // (an equation it is in or past), as at the top level.
+      if (here === null || pos > here) return;
+      const at = here === pos ? (focusAt(state) ?? state.selection.from) : Infinity;
+      let row = items.length - 1;
+      while (row > first && items[row].pos > at) row--;
+      if (row >= first) activeAt = row;
+      return;
     } else if (name === 'circuit' || name === 'histogram' || name === 'image' || name === 'bloch') {
       // A figure with no caption has no number (as in LaTeX).
       const n = numbers.figure.get(id);

@@ -16,14 +16,21 @@ if (!files.length) {
   process.exit(1);
 }
 
-const data = (b: Block) => {
+// A block's data, a theorem's own blocks included, without what only the
+// app or the file's layout knows.
+const bare = (b: Block): unknown => {
   const { id: _id, source: _s, sourceBefore: _sb, ...rest } = b;
-  return JSON.stringify(rest);
+  if (rest.kind === 'theorem') {
+    const { trailing: _t, ...thm } = rest;
+    return { ...thm, blocks: thm.blocks.map(bare) };
+  }
+  return rest;
 };
-const allEdited = (doc: TexDocument): TexDocument => ({
-  ...doc,
-  blocks: doc.blocks.map((b) => ({ ...b, source: undefined, sourceBefore: undefined })),
-});
+const data = (b: Block) => JSON.stringify(bare(b));
+// Every block written fresh, a theorem's own blocks too.
+const fresh = (b: Block): Block =>
+  ({ ...b, source: undefined, sourceBefore: undefined, ...(b.kind === 'theorem' && { blocks: b.blocks.map(fresh), trailing: undefined }) }) as Block;
+const allEdited = (doc: TexDocument): TexDocument => ({ ...doc, blocks: doc.blocks.map(fresh) });
 
 let problems = 0;
 for (const file of files) {

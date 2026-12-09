@@ -68,7 +68,21 @@ export type BlockData =
   | ImageData
   | BlochData
   | ReferencesData
+  | TheoremData
   | { kind: 'raw'; latex: string };
+
+// A theorem-like environment or a proof (docs/SPEC.md, "Theorem";
+// theorem.ts): its kind, the note in brackets after \begin, its own \label,
+// and its body as blocks (paragraphs, equations, lists and raw LaTeX), each
+// keeping its own source so a change to one leaves the others' bytes alone.
+export interface TheoremData {
+  kind: 'theorem';
+  env: string; // as \begin names it: theorem, lem, proof
+  note?: string; // the LaTeX between [ and ]; for a proof, the title it prints in place of "Proof"
+  label?: string;
+  blocks: Block[];
+  trailing?: string; // as read: the text after its last block, before \end
+}
 
 // One \bibitem of a thebibliography written in the file.
 export interface BibItem {

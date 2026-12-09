@@ -24,6 +24,7 @@ import { kindLabel } from '../editor/schema.ts';
 import { KetButton } from './KetMenu.tsx';
 import { startCite } from './CitePicker.tsx';
 import { CircuitButtons, FigureMenu } from './InsertMenus.tsx';
+import { kindsOffered, makeTheorem, theoremHere, theoremsIn, unmakeTheorem } from '../editor/theorems.ts';
 
 // Buttons that act on the document keep the cursor where it is. Every
 // button says tabIndex={0}: WebKit's Tab skips a button without one unless
@@ -55,32 +56,50 @@ const STYLES: { value: string; label: string }[] = [
   { value: '3', label: 'Heading 3' },
 ];
 
+// The theorem kinds are styles too (round 1's look B, his pick of
+// 2026-12-09). Picked in a paragraph, it becomes that kind of theorem; in a
+// theorem's text, the kind changes, and Paragraph takes the theorem apart.
 function StyleMenu({ editor }: { editor: Editor }) {
-  const { style, kind } = useEditorState({
+  const { style, kind, thm, kinds } = useEditorState({
     editor,
     selector: ({ editor: e }) => {
       const pos = currentTopPos(e.state);
       const node = pos === null ? null : e.state.doc.nodeAt(pos);
+      const here = theoremHere(e.state);
+      const inText = here && e.state.selection.$from.parent.type.name === 'paragraph';
       return {
         style: currentStyle(e.state),
         kind: node ? kindLabel(node.type.name, node.attrs) : '',
+        thm: inText ? (here.node.attrs.env as string) : null,
+        kinds: kindsOffered(theoremsIn(e.state)),
       };
     },
+    equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
+  const value = thm !== null ? `thm:${thm}` : style === null ? '' : String(style);
+  const pick = (v: string) => {
+    if (v.startsWith('thm:')) return makeTheorem(editor, v.slice(4));
+    if (thm !== null) return unmakeTheorem(editor);
+    setStyle(editor, (v === 'paragraph' ? 'paragraph' : Number(v)) as Style);
+  };
   return (
     <label className="style-menu">
-      <select
-        aria-label="Text style"
-        value={style === null ? '' : String(style)}
-        disabled={style === null}
-        onChange={(e) => setStyle(editor, (e.target.value === 'paragraph' ? 'paragraph' : Number(e.target.value)) as Style)}
-      >
-        {style === null && <option value="">{kind || 'Paragraph'}</option>}
+      <select aria-label="Text style" value={value} disabled={style === null && thm === null} onChange={(e) => pick(e.target.value)}>
+        {style === null && thm === null && <option value="">{kind || 'Paragraph'}</option>}
         {STYLES.map((s) => (
-          <option key={s.value} value={s.value}>
+          <option key={s.value} value={s.value} disabled={thm !== null && s.value !== 'paragraph'}>
             {s.label}
           </option>
         ))}
+        {kinds.length > 0 && (
+          <optgroup label="Theorem">
+            {kinds.map((k) => (
+              <option key={k.env} value={`thm:${k.env}`}>
+                {k.title}
+              </option>
+            ))}
+          </optgroup>
+        )}
       </select>
       <ChevronDown size={14} aria-hidden />
     </label>

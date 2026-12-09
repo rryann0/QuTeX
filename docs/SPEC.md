@@ -620,6 +620,34 @@ A sphere is drawn when its PDF isn't there, when the PDF's vector isn't the mark
 
 **Without Python.** The block still goes in, its state in the file. In the sphere's place: "Bloch spheres are drawn by Python, with Qiskit.", what QuTeX looked for, Choose Python… and How to install Qiskit (Qiskit's install guide in the browser), and that the sphere is drawn once Python is found. Until its PDF is there, LaTeX's own error ("File `figures/bloch.pdf' not found") shows on the block like any other; it goes when the sphere is drawn, which on opening a document is about a second (his pick of 2026-12-07).
 
+### Theorem (v0.5)
+
+`env` (the environment: any one a `\newtheorem` line in the preamble makes, amsthm's `proof`, or IEEEtran's `IEEEproof`), an optional `note` (what goes in the brackets, kept as LaTeX), an optional `label`, and `blocks`: the paragraphs, equations, lists and raw LaTeX blocks inside it, each keeping its own source, so a change to one leaves the others' bytes as they were.
+
+```latex
+\begin{theorem}[Grover]\label{thm:grover}
+After about $\frac{\pi}{4}\sqrt{N}$ iterations the marked item is measured with probability close to $1$.
+\end{theorem}
+```
+
+Read back: the note when it is on the `\begin` line, and a `\label` straight after it (on that line or the next) as the block's label. The common names (`theorem`, `thm`, `lemma`, `definition` and the like) are read without a `\newtheorem` line too, as a `.sty` file or thmtools' `\declaretheorem` may make them; their name and look are then the usual ones. What inside one isn't a paragraph, equation or list stays as raw LaTeX blocks inside it; a note that doesn't close, or holds a blank line or `%`, keeps the whole environment raw.
+
+Drawn as the PDF prints it (checked against pdfLaTeX on 2026-12-09), its heading run in before the first line:
+
+- amsthm (loaded, or by thmtools or an AMS class): "**Theorem 1.1** (Grover)**.**", the body in italics for the plain style; definition style upright; remark style "*Remark* 1." with the body upright. A proof is "*Proof.*" and ends with □ at the right of its last line; its own title (`\begin{proof}[Proof of Lemma~\ref{x}]`) replaces "Proof", a `\ref` or `\cite` in it drawn as the PDF prints it.
+- Plain LaTeX (no amsthm; REVTeX without amsthm too): "**Theorem 1 (Grover)**", all bold, no full stop, every body in italics.
+- IEEEtran without amsthm: "*Theorem 1 (Grover):*" in italics, indented, the body upright; IEEEproof is "*Proof:*", indented further, and ends with ■.
+
+A theorem is text under a heading, so it stays ink: no kind colour, as the abstract has none; the equations and lists in it keep theirs.
+
+Numbered as LaTeX numbers it, from its `\newtheorem` line: its own counter, one it shares (`[theorem]`), or one within a section (`[section]`); a `\newtheorem*` kind and a proof have no number. A `\ref` to its label shows the same number. The outline lists each kind but proofs, "Lemma 2.1 (note)", under its section, with the numbered equations inside it.
+
+Put in from the `/` menu (Theorem, Lemma, Proposition, Corollary, Definition, Example, Remark, Proof), the Text style menu and the insert list in Three panes (Theorem, Proof). The kinds offered are the seven used in 50 recent quant-ph sources from arXiv (fetched 2026-12-09, `scripts/arxiv/`; all seven his pick of 2026-12-09): Theorem in 16 papers, Lemma 14, Corollary 11, Definition 10, Proposition 10, Example 2, Remark 2. The file's own other kinds follow, then Proof; a file whose own name for a kind differs (`thm`) gets its own name. A kind the file doesn't define gets its `\newtheorem` line after the file's last `\newtheorem` or `\theoremstyle` line (else after the last `\usepackage`), sharing the counter the file's own lines share most, else with its own counter, as plain `\newtheorem` does. Under amsthm, Definition and Example go in definition style and Remark in remark style, as the papers that set a style for them do, with the `\theoremstyle` line each needs; plain LaTeX has one style, so no line. `\usepackage{amsthm}` is added for a proof in a file without it (IEEEtran's IEEEproof needs nothing, and a file's own `\newenvironment{proof}` is left alone) and for the first kind in a file that has none, so it prints as most papers print theorems. A notice says what was added.
+
+Changed in place, with the cursor in it (round 1's look B, his pick of 2026-12-09; the other look, a toolbar as figures have, is gone): the heading's name is a menu of the kinds, the note is typed in its brackets and the label after the heading, where `\label` sits in the source, each in the heading's own type and punctuation (IEEE's italics and colon, plain LaTeX's bold). A note or label is written when ↩ or a click leaves its field; Esc puts the old one back. The kinds are also in the title bar's Text style menu, under "Theorem": picked in a paragraph, it becomes that kind (on an empty line, an empty one); in a theorem, the kind changes, and Paragraph takes the theorem apart, its blocks kept. Three panes' Selected block has the same Kind, Note and Label, and the LaTeX it writes.
+
+Not as the PDF, known: `\qedhere` (3 of the 50 papers) puts the box on an equation's line in the PDF; the editor keeps the box at the end. A theorem's first line re-wraps when its fields show; where they don't fit on one line (a window 735 wide, Three panes), the heading takes two lines and the text starts under it. A heading that wraps (a long note) is drawn as whole lines with the text after it, where LaTeX would go on beside the heading's last line.
+
 ## Compiling
 
 - v0.1 runs `latexmk -pdf` with the installed TeX (pdfLaTeX). A Mac app doesn't get the terminal's PATH, so the app also looks in `/Library/TeX/texbin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/texbin`. Built in step 4.
@@ -663,7 +691,7 @@ v0.3, the rest of a paper:
 
 Before anyone else tries it: Tectonic bundled, whatever version that falls in.
 
-After v0.1, version to be picked: a theorem block for `theorem`, `lemma`, `proposition`, `corollary` and `proof` (decision of 2026-12-05).
+After v0.1, version to be picked: a theorem block for `theorem`, `lemma`, `proposition`, `corollary` and `proof` (decision of 2026-12-05); built in v0.5 step 2 for every `\newtheorem` environment and proof ("Theorem" above).
 
 In v0.4 (his order of 2026-12-07, `docs/PLAN.md`): citations finished, a bundled Tectonic, templates (arXiv, IEEE, APS), a window for each document (built in step 4, "Windows" above; in v0.1 ⌘N showed the home screen in the same window, decision of 2026-12-05). In v0.5 (his order of 2026-12-08, `docs/PLAN.md`), before the first release: loose ends, theorem blocks, clicking in the PDF to reach the block and back, tables as blocks, Python inside the app, Git sync, and more of other people's `.tex` read as blocks (v0.1 already opens any `.tex`, but much of it lands in raw LaTeX blocks). Later, not scheduled: Windows and Linux.
 

@@ -200,8 +200,12 @@ button.docname[aria-expanded='true'] {
   appearance: none;
   -webkit-appearance: none;
   height: 28px;
-  min-width: 124px;
-  padding: 0 30px 0 10px;
+  /* Its own width, not its longest row's: the theorem kinds, indented
+     under their group, made it 126 and the toolbar's steps came back a
+     step short at 1470 (test:narrow). Every name it shows fits in 124 with
+     this padding (IEEEkeywords, the longest, exactly). */
+  width: 124px;
+  padding: 0 28px 0 10px;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
   background: var(--bg);
@@ -3834,4 +3838,140 @@ kbd {
 }
 .cite-pop .cite-foot code {
   overflow-wrap: anywhere;
+}
+
+/* ---- Theorem blocks (v0.5 step 2) ------------------------------------------
+   As the PDF prints them (checked against pdfLaTeX on 2026-12-09): the heading
+   runs in before the first line; amsthm's plain kinds italic, definition and
+   remark upright, remark's name italic; plain LaTeX all bold and italic with
+   no full stop; IEEEtran's heading italic and indented, the body upright. A
+   proof ends with its box at the right of its last line. A theorem is text,
+   so it stays ink, as the abstract does. */
+/* The heading's height, a line of the text's, for the parts inside it. */
+@property --thm-line {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+.b-thm .thm-h {
+  float: left;
+  --thm-line: 1lh;
+  margin-right: 0.45em;
+  user-select: none;
+  -webkit-user-select: none;
+  /* Above the body's first block, which is positioned and so lies over a
+     float: the fields in the heading take the clicks. */
+  position: relative;
+  z-index: 1;
+}
+/* A float a little taller than a line pushes the second line in, and an
+   italic or bold face sits a pixel or two off the text's: the heading's
+   words take no height of their own, so each of its lines is a line of the
+   text. A heading that wraps (a long note; its fields in a narrow
+   window) is two lines, and the text goes on under it. */
+.b-thm .thm-h .thm-name {
+  line-height: 0;
+}
+.b-thm[data-look='latex'] .thm-h {
+  margin-right: 0.6em;
+}
+.b-thm[data-look='ieee'] .thm-h {
+  margin-left: 1em;
+}
+.b-thm[data-look='ieee'][data-proof] .thm-h {
+  margin-left: 2em;
+}
+.b-thm .thm-name b {
+  font-weight: 700;
+}
+.b-thm[data-look='amsthm'][data-style='plain']:not([data-proof]) .thm-body,
+.b-thm[data-look='latex']:not([data-proof]) .thm-body {
+  font-style: italic;
+}
+/* Its own blocks: a new paragraph starts on a line of its own, as in LaTeX;
+   display math keeps its own space. */
+.b-thm .thm-body .block[data-before='paragraph'] {
+  margin-top: 8px;
+}
+.b-thm .thm-body .block[data-before='join'] {
+  margin-top: 2px;
+}
+.b-thm .thm-body .block:first-child {
+  margin-top: 0;
+  /* A word with no room beside the heading starts the next line, whole;
+     the editor's break-word would split it there ("E" / "ach"). */
+  overflow-wrap: normal;
+}
+.b-thm[data-proof] .thm-body .block:last-child::after {
+  content: '\25A1';
+  float: right;
+  font-style: normal;
+}
+.b-thm[data-proof][data-look='ieee'] .thm-body .block:last-child::after {
+  content: '\25A0';
+}
+/* After ProseMirror's hidden line break (an empty line, or one ending in
+   math or a cite) the box would go a line lower: it moves back up. */
+.b-thm[data-proof] .thm-body .block:last-child:has(> br.ProseMirror-trailingBreak)::after {
+  margin-top: -1lh;
+}
+.thm-note-tex {
+  font: 13px var(--mono);
+}
+
+/* The heading's parts changed in place, with the cursor in the theorem
+   (round 1's look B, his pick of 2026-12-09). */
+.thm-kind-in {
+  font: inherit;
+  font-weight: inherit;
+  font-style: inherit;
+  height: var(--thm-line);
+  line-height: var(--thm-line);
+  vertical-align: top;
+  padding: 0 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--bg);
+}
+.thm-note-in {
+  font: inherit;
+  font-style: normal;
+  height: var(--thm-line);
+  line-height: var(--thm-line);
+  vertical-align: top;
+  margin: 0 2px;
+  padding: 0 3px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--bg);
+}
+/* The fields sit in a line of text: their ring keeps off the brackets. */
+.thm-kind-in:focus-visible,
+.thm-note-in:focus-visible,
+.thm-label-in input:focus-visible {
+  outline-offset: 0;
+}
+.thm-note-in::placeholder {
+  color: var(--faint);
+}
+.thm-label-in {
+  /* After the heading, where \label sits in the source; a line tall. */
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--thm-line);
+  margin-left: 0.5em;
+  vertical-align: top;
+  font: 12px var(--ui);
+  font-style: normal;
+  font-weight: 400;
+  color: var(--muted);
+}
+.thm-label-in input {
+  height: 20px;
+  padding: 0 5px;
+  font: 12px var(--mono);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--bg);
 }

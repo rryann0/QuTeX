@@ -11,8 +11,9 @@
 //      histogram.ts, bloch.ts), else one raw block. Other comment lines: a
 //      raw block.
 //   2. \begin{name} through its matching \end{name}: an equation, abstract,
-//      list or image figure block when its contents fit (image.ts), else a
-//      raw block.
+//      list or image figure block when its contents fit (image.ts), a
+//      theorem block for a theorem-like environment or proof (theorem.ts),
+//      its body read by these same rules, else a raw block.
 //   3. \[ … \]: an equation block.
 //   4. \section{…} and the like, alone on a line: a heading block. A
 //      \paragraph{…} title starting a paragraph: that paragraph, with the
@@ -35,6 +36,8 @@ import { readImage } from './image.ts';
 import { readBloch } from './bloch.ts';
 import { readBibLines, readList } from './references.ts';
 import { frontRunEnd } from './front.ts';
+import { INSIDE, isTheoremEnv, readHead, theoremsOf } from './theorem.ts';
+import type { Theorems } from './theorem.ts';
 import {
   findEnvEnd,
   findToken,
@@ -134,6 +137,25 @@ function abstractData(inner: string, env?: 'IEEEkeywords'): BlockData | null {
   return { kind: 'abstract', paragraphs, ...(env && { env }) };
 }
 
+// A theorem-like environment or proof: the note and label at its start, then
+// its body read as blocks. A theorem inside one, or a block a theorem can't
+// hold (a heading, a figure), is kept as its raw LaTeX.
+function theoremData(env: string, inner: string): BlockData | null {
+  const head = readHead(inner);
+  if (!head) return null;
+  const { blocks, trailing } = readBody(inner.slice(head.bodyStart), true, null);
+  return {
+    kind: 'theorem',
+    env,
+    ...(head.note !== undefined && { note: head.note }),
+    ...(head.label !== undefined && { label: head.label }),
+    blocks: blocks.map((b) =>
+      INSIDE.has(b.kind) ? b : ({ id: b.id, before: b.before, source: b.source, sourceBefore: b.sourceBefore, kind: 'raw', latex: b.source ?? '' } as Block),
+    ),
+    trailing,
+  };
+}
+
 const LETTERED = '[label=(\\alph*)]';
 
 // A list environment's contents: \item after \item, each holding inline
@@ -229,10 +251,14 @@ class BodyReader {
   private memo = new Map<number, Found | null>();
   private s: string;
   private lines: Line[];
+  // The document's theorem-like environments; null inside a theorem's body,
+  // where one is kept as raw LaTeX.
+  private thms: Theorems | null;
 
-  constructor(s: string, lines: Line[]) {
+  constructor(s: string, lines: Line[], thms: Theorems | null) {
     this.s = s;
     this.lines = lines;
+    this.thms = thms;
   }
 
   text(i: number): string {
@@ -313,6 +339,8 @@ class BodyReader {
         if (list) data = { kind: 'list', list };
       } else if (name === 'thebibliography') {
         data = readList(this.s.slice(at, end.end));
+      } else if (this.thms && isTheoremEnv(this.thms, name)) {
+        data = theoremData(name, this.s.slice(afterBegin, end.start));
       } else if (name === 'figure' || name === 'figure*') {
         const placement = /^\[([^\]\n]*)\]/.exec(this.s.slice(afterBegin, end.start));
         data = readImage(name, placement ? placement[1] : null, this.s.slice(afterBegin + (placement?.[0].length ?? 0), end.start));
@@ -403,9 +431,9 @@ class BodyReader {
   }
 }
 
-function readBody(body: string, inFragment: boolean): { blocks: Block[]; trailing: string } {
+function readBody(body: string, inFragment: boolean, thms: Theorems | null): { blocks: Block[]; trailing: string } {
   const lines = splitLines(body);
-  const reader = new BodyReader(body, lines);
+  const reader = new BodyReader(body, lines, thms);
   const blocks: Block[] = [];
   let gapStart = 0;
   let i = 0;
@@ -440,7 +468,7 @@ export function readDocument(input: string): TexDocument {
 
   const begin = findToken(text, '\\begin{document}');
   if (begin === null) {
-    const { blocks, trailing } = readBody(text, true);
+    const { blocks, trailing } = readBody(text, true, theoremsOf(null));
     return { bom, preamble: null, blocks, trailing, end: '', newline };
   }
   let preambleEnd = begin + '\\begin{document}'.length;
@@ -448,7 +476,7 @@ export function readDocument(input: string): TexDocument {
   if (/^[ \t]*(%.*)?$/.test(text.slice(preambleEnd, lineEnd))) preambleEnd = lineEnd;
   const endDoc = findEnvEnd(text, preambleEnd, 'document');
   const endStart = endDoc ? endDoc.start : text.length;
-  const { blocks, trailing } = readBody(text.slice(preambleEnd, endStart), false);
+  const { blocks, trailing } = readBody(text.slice(preambleEnd, endStart), false, theoremsOf(text.slice(0, preambleEnd)));
   return {
     bom,
     preamble: text.slice(0, preambleEnd),

@@ -20,6 +20,7 @@
 //   node scripts/shoot.ts v0.4-step-3-round-2 templates  v0.4 step 3, round 2: title blocks, headings and the Document panel by class
 //   node scripts/shoot.ts v0.4-step-4-menu rowmenu  v0.4 step 4's follow-up: a Recent row's menu (the page around macOS's menu)
 //   node scripts/shoot.ts settings-tabs settings-tabs  Settings in tabs (look A, his pick): each pane, and the no-Python note's Open Settings
+//   node scripts/shoot.ts v0.5-step-2 theorems  v0.5 step 2: theorem blocks beside each setup's PDF, and changed in place
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -2748,7 +2749,158 @@ const revtexHeads: CompileShot[] = [
   heads('ieee.png', 'IEEE conference: the heading over the list centred in small capitals, as IEEE sets its sections (it was bold at the left).', 'ieee.tex', 'IEEEtran', 'conference', '\n\\bibliographystyle{IEEEtran}'),
 ];
 
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
+// v0.5 step 2: theorem blocks (docs/SPEC.md, "Theorem"), beside each setup's
+// PDF, and changed in place (round 1's look B, his pick). The test files are
+// sample content.
+const THM = { amsthm: fixture('theorems-amsthm.tex'), revtex: fixture('theorems-revtex.tex'), ieee: fixture('theorems-ieee.tex') };
+const openThm = (page: Page, which: keyof typeof THM) => openIn(page, `~/Documents/Papers/theorems/${which}.tex`, THM[which]);
+const thmBeside = (which: keyof typeof THM, nth: number) => async (page: Page) => {
+  await openThm(page, which);
+  await toPanes(page);
+  await pdfDrawn(page);
+  await bringUp(page, '.b-thm', nth);
+  await page.waitForTimeout(300);
+};
+// A theorem put in from the / menu, under the paragraph holding `after`.
+async function slashIn(page: Page, after: string, typed: string) {
+  await cursorAt(page, after);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(typed);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+}
+const inLemma = async (page: Page) => {
+  await openThm(page, 'amsthm');
+  await cursorAt(page, 'in the plane of');
+  await bringUp(page, '.b-thm', 2);
+};
+// An empty line under the first paragraph, for a new theorem.
+const emptyLine = async (page: Page) => {
+  await openThm(page, 'amsthm');
+  await cursorAt(page, 'recognises it.');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(150);
+};
+const theorems: CompileShot[] = [
+  {
+    png: 'amsthm-pdf.png',
+    about: 'The amsthm test file (article) beside its PDF, nothing selected: “Definition 1 (Oracle).” upright (definition style), “Theorem 1.1 (Grover).” with its body in italics, “Lemma 2.1” sharing the theorem’s counter within the section and holding a numbered equation, “Proof.” ending in □, and a proof with its own title, “Proof of Corollary 2.2.”, its \\ref drawn as its number.',
+    run: thmBeside('amsthm', 0),
+  },
+  {
+    png: 'amsthm-pdf-2.png',
+    about: 'The same file further down: “Remark 1.” in italics with an upright body (remark style), and “Claim.” with no number (\\newtheorem*).',
+    run: thmBeside('amsthm', 5),
+  },
+  {
+    png: 'revtex-pdf.png',
+    about: 'REVTeX (aps, pra, preprint) without amsthm: plain LaTeX’s heading, “Theorem 1 (Grover)” all in bold with no full stop, and every body in italics, Definition’s too, as the PDF prints them. Each kind here has its own counter.',
+    run: thmBeside('revtex', 0),
+  },
+  {
+    png: 'ieee-pdf.png',
+    about: 'IEEEtran (conference) without amsthm: “Theorem 1 (Grover):” in italics, indented, with an upright body; IEEEproof is “Proof:” indented further and ends in ■, as the PDF prints them.',
+    run: thmBeside('ieee', 0),
+  },
+  {
+    png: 'in-place.png',
+    about: 'The cursor in the theorem: its heading becomes the controls (round 1’s look B, his pick), each in the heading’s own type: the kind’s name is a menu, the note is typed in its brackets and the label follows the heading, where \\label sits in the source. Nothing moves down while the heading fits its line; the words after it flow along the lines. The Text style menu at the top left reads Theorem; its list (macOS draws it) has the text styles, then under “Theorem” Theorem, Lemma, Proposition, Corollary, Definition, Example, Remark, the file’s own Claim, and Proof.',
+    run: async (page) => {
+      await openThm(page, 'amsthm');
+      await cursorAt(page, 'iterations the marked item');
+      await bringUp(page, '.b-thm', 1);
+    },
+  },
+  {
+    png: 'proof-title.png',
+    about: 'The proof with its own title: Proof ▾, then the title’s LaTeX in its brackets, Proof of Corollary~\\ref{cor:queries}. The PDF prints the title in place of “Proof”; emptied, the heading is “Proof.” again.',
+    run: async (page) => {
+      await openThm(page, 'amsthm');
+      await cursorAt(page, 'iterations turn the state');
+      await bringUp(page, '.b-thm', 4);
+    },
+  },
+  {
+    png: 'note.png',
+    about: 'Typing a note: it goes in its brackets, Lemma 2.1 (Rotation), and is written when ↩ or a click leaves the field; Esc puts the old one back.',
+    run: async (page) => {
+      await inLemma(page);
+      await page.locator('.thm-note-in').click();
+      await page.keyboard.type('Rotation');
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'new.png',
+    about: 'Proposition picked in the Text style menu on an empty line: an empty Proposition 1.1, numbered with the theorems as the file’s other kinds are (so Theorem 1.1 is now 1.2), and \\newtheorem{proposition}[theorem]{Proposition} added to the preamble, said in a notice. Picked in a paragraph with text, the paragraph becomes the kind.',
+    run: async (page) => {
+      await emptyLine(page);
+      await page.getByRole('combobox', { name: 'Text style' }).selectOption('thm:proposition');
+      await page.locator('.notice').first().waitFor();
+      await bringUp(page, '.b-thm', 1);
+    },
+  },
+  {
+    png: 'narrow.png',
+    about: 'A window 735 wide: the heading’s fields don’t fit on one line, so the label goes to a second and the text starts on the third.',
+    width: 735,
+    run: inLemma,
+  },
+  {
+    png: 'ieee-in-place.png',
+    about: 'IEEEtran (conference, no amsthm), the cursor in the theorem: the heading keeps IEEE’s type, Theorem ▾ in italics, its number, the note in brackets and the colon.',
+    run: async (page) => {
+      await openThm(page, 'ieee');
+      await cursorAt(page, 'iterations the marked item');
+      await bringUp(page, '.b-thm', 1);
+    },
+  },
+  {
+    png: 'slash-lem.png',
+    about: 'Both looks: “/lem” typed in an empty line finds Lemma. The / menu has Theorem, Lemma, Proposition, Corollary, Definition, Example, Remark and Proof; the insert list in Three panes has Theorem and Proof.',
+    run: async (page) => {
+      await openThm(page, 'amsthm');
+      await cursorAt(page, 'recognises it.');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('/lem');
+      await page.waitForTimeout(250);
+    },
+  },
+  {
+    png: 'notice.png',
+    about: 'The sample, which has no theorems, and “/theorem” ↩ under its first paragraph: an empty Theorem 1 at the cursor, and \\usepackage{amsthm} and \\newtheorem{theorem}{Theorem} added to the preamble, said in a notice.',
+    run: async (page) => {
+      await openIn(page, '~/Documents/Papers/theorems/sample.tex', SMALL);
+      await slashIn(page, 'queries.', '/theorem');
+      await page.keyboard.type('Grover’s search needs about ');
+      await page.locator('.notice').first().waitFor();
+    },
+  },
+  {
+    png: 'revtex-proof.png',
+    about: 'A proof put in the REVTeX file, which has no amsthm: \\usepackage{amsthm} is added for it, and with amsthm the whole file’s theorems take amsthm’s look, as the PDF will: “Theorem 1 (Grover).” with a full stop and the note upright. Definition stays italic: its \\newtheorem line has no \\theoremstyle, so amsthm makes it plain. The empty proof’s □ is at the right of its line.',
+    run: async (page) => {
+      await openThm(page, 'revtex');
+      await slashIn(page, 'follows.', '/proof');
+      await page.locator('.notice').first().waitFor();
+      await bringUp(page, '.b-thm', 1);
+    },
+  },
+  {
+    png: 'panes-inspector.png',
+    about: 'Three panes, Selected block tab, the cursor in the lemma: its heading, the Kind menu, Note and Label, and the LaTeX it writes, beside the same fields in the heading. The outline lists Definition 1, Theorem 1.1, Lemma 2.1 (and its equation), Corollary 2.2, Remark 1 and the claim, not the proofs.',
+    run: async (page) => {
+      await openThm(page, 'amsthm');
+      await toPanes(page);
+      await cursorAt(page, 'in the plane of');
+      await page.getByRole('tab', { name: 'Selected block' }).click();
+      await cursorAt(page, 'in the plane of');
+    },
+  },
+];
+
+const compileShots = only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const texTest = (r: object) =>

@@ -281,6 +281,69 @@ const cases: Case[] = [
     },
     expect: (t) => t.replace('\\section*{Problem 2}', 'Problem 2'),
   },
+  // Theorem blocks (v0.5 step 2), changed in place. The fields are clicked,
+  // so one the text lay over (round 1's pictures found it) takes no click.
+  {
+    name: 'a note typed in a theorem’s brackets goes on its \\begin line',
+    file: 'theorems-amsthm.tex',
+    run: async (page) => {
+      await cursorAt(page, 'in the plane of');
+      await page.locator('.thm-note-in').click();
+      await page.keyboard.type('Rotation');
+      await page.keyboard.press('Enter');
+    },
+    expect: (t) => t.replace('\\begin{lemma}\\label{lem:rotation}', '\\begin{lemma}[Rotation]\\label{lem:rotation}'),
+  },
+  {
+    name: 'Esc in a theorem’s note field puts the old note back',
+    file: 'theorems-amsthm.tex',
+    run: async (page) => {
+      await cursorAt(page, 'iterations the marked item');
+      await page.locator('.thm-note-in').click();
+      await page.keyboard.press('Meta+a');
+      await page.keyboard.type('Search');
+      await page.keyboard.press('Escape');
+    },
+    expect: (t) => t,
+  },
+  {
+    name: 'a label typed after a theorem’s heading goes after its \\begin',
+    file: 'theorems-amsthm.tex',
+    run: async (page) => {
+      await cursorAt(page, 'cannot be improved');
+      await page.locator('.thm-label-in input').click();
+      await page.keyboard.type('rem:optimal');
+      await page.keyboard.press('Enter');
+    },
+    expect: (t) => t.replace('\\begin{remark}\n', '\\begin{remark}\\label{rem:optimal}\n'),
+  },
+  {
+    name: 'the kind’s menu in a theorem’s heading changes its environment',
+    file: 'theorems-amsthm.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Search needs');
+      await page.locator('.thm-kind-in').selectOption('lemma');
+    },
+    expect: (t) => t.replace('\\begin{corollary}\\label{cor:queries}', '\\begin{lemma}\\label{cor:queries}').replace('queries.\n\\end{corollary}', 'queries.\n\\end{lemma}'),
+  },
+  {
+    name: 'typing in a theorem’s body changes that line alone',
+    file: 'theorems-amsthm.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Two qubits need one');
+      await page.keyboard.type(' more');
+    },
+    expect: (t) => t.replace('Two qubits need one iteration.', 'Two qubits need one more iteration.'),
+  },
+  {
+    name: 'the style menu’s Paragraph takes a theorem apart, its text kept',
+    file: 'theorems-amsthm.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Two qubits');
+      await page.getByLabel('Text style').selectOption('paragraph');
+    },
+    expect: (t) => t.replace('\\begin{claim}\nTwo qubits need one iteration.\n\\end{claim}', 'Two qubits need one iteration.'),
+  },
   {
     name: 'Esc in a raw LaTeX block selects it; Backspace removes it',
     file: 'homework-sample.tex',

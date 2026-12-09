@@ -12,9 +12,10 @@ export function mathHtml(latex: string, display: boolean): string | null {
   }
 }
 
-// KaTeX doesn't know \label. It knows \nonumber only inside align, where it
-// keeps KaTeX from numbering a row by itself.
-const withoutLabels = (latex: string) => latex.replace(/\\label\{[^{}]*\}/g, '');
+// KaTeX doesn't know \label, or amsthm's \qedhere (which prints nothing
+// itself: it puts a proof's box on that line). It knows \nonumber only
+// inside align, where it keeps KaTeX from numbering a row by itself.
+const withoutLabels = (latex: string) => latex.replace(/\\label\{[^{}]*\}/g, '').replace(/\\qedhere\b/g, '');
 const withoutNonumber = (latex: string) => latex.replace(/\\nonumber\b|\\notag\b/g, '');
 
 // An equation block as KaTeX should draw it, with its numbers: the LaTeX to

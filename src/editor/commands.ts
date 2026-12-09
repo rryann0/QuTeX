@@ -10,6 +10,8 @@ import { newId } from '../latex/model.ts';
 import type { ListStyle } from '../latex/model.ts';
 import { currentKey, currentTopPos, startInlineMath, storageOf } from './plugins.ts';
 import { insertCircuit } from './circuits.ts';
+import { envFor } from '../latex/theorem.ts';
+import { insertTheorem, proofEnv, theoremsIn } from './theorems.ts';
 
 export type Style = 'paragraph' | 1 | 2 | 3;
 
@@ -72,7 +74,10 @@ export function setStyle(editor: Editor, style: Style) {
   view.focus();
 }
 
-export type InsertKind = 'paragraph' | 'equation' | 'list' | 'raw' | 'circuit' | 'image' | 'bloch' | 'references' | 1 | 2 | 3;
+// A theorem by the name it prints ('thm:Lemma'), in the document's own
+// environment for that name when it has one; 'proof' as the document's
+// proof is written.
+export type InsertKind = 'paragraph' | 'equation' | 'list' | 'raw' | 'circuit' | 'image' | 'bloch' | 'references' | 'proof' | `thm:${string}` | 1 | 2 | 3;
 
 // Inserts a new block after the block holding the cursor, or in place of an
 // empty paragraph, and puts the cursor in it. An equation opens for typing
@@ -84,6 +89,8 @@ export function insertBlock(editor: Editor, kind: InsertKind, latex = '') {
   if (kind === 'image') return void storageOf(editor.storage).images?.pick();
   if (kind === 'bloch') return void storageOf(editor.storage).bloch?.insert();
   if (kind === 'references') return void storageOf(editor.storage).references?.insert();
+  if (kind === 'proof') return insertTheorem(editor, proofEnv(theoremsIn(editor.state)));
+  if (typeof kind === 'string' && kind.startsWith('thm:')) return insertTheorem(editor, envFor(theoremsIn(editor.state), kind.slice(4)));
   const { state, view } = editor;
   const { schema } = state;
   const sel = state.selection;

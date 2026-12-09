@@ -14,6 +14,8 @@
 import type { Block } from './model.ts';
 import { findEnvEnd, lineContentEnd } from './scan.ts';
 import { lookOf } from './front.ts';
+import { isProof, theoremsOf } from './theorem.ts';
+import type { Theorems } from './theorem.ts';
 import type { Look } from './front.ts';
 
 export interface Numbers {
@@ -22,6 +24,7 @@ export interface Numbers {
   heading: Map<string, string>;
   equation: Map<string, (string | null)[]>;
   figure: Map<string, string>; // a circuit's, histogram's or image's figure number
+  theorem: Map<string, string>; // a theorem block's number; none for a proof or \newtheorem*
   labels: Map<string, string>; // label -> number, for \ref and \eqref
 }
 
@@ -36,6 +39,8 @@ export interface Counting {
   within: Map<string, number>;
   // How the class numbers sections; arabic (article's 1, 1.1) when not given.
   sections?: Look['sections'];
+  // How theorems print: each kind's name and style, and the look (theorem.ts).
+  thms: Theorems;
 }
 
 const ROMAN: [number, string][] = [
@@ -95,7 +100,7 @@ export function counting(preamble: string | null): Counting {
     const level = LEVELS[m[2]];
     if (level) within.set(m[1], level);
   }
-  return { theorems, within, sections: lookOf(preamble).sections };
+  return { theorems, within, sections: lookOf(preamble).sections, thms: theoremsOf(preamble) };
 }
 
 const LABEL = /\\label\{([^{}]*)\}/g;
@@ -143,6 +148,7 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
   const heading = new Map<string, string>();
   const equation = new Map<string, (string | null)[]>();
   const figure = new Map<string, string>();
+  const theorem = new Map<string, string>();
   const labels = new Map<string, string>();
   const sec = [0, 0, 0];
   const counters = new Map<string, number>();
@@ -181,75 +187,87 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
       return n;
     });
 
-  for (const b of blocks) {
-    if (b.kind === 'heading') {
-      const shown = b.numbered ? stepSection(b.level) : null;
-      if (shown !== null) heading.set(b.id, shown);
-      if (b.label) labels.set(b.label, current);
-    } else if (b.kind === 'equation') {
-      const before = current;
-      const rows = b.env === 'align' ? alignRows(b.latex) : [b.latex];
-      const nums = displayRows(rows, b.numbered);
-      if (b.label) labels.set(b.label, current);
-      if (b.numbered) equation.set(b.id, nums);
-      current = before; // the environment ends: a group
-    } else if (b.kind === 'circuit' || b.kind === 'histogram' || b.kind === 'image' || b.kind === 'bloch') {
-      // Numbered only with a caption, as LaTeX numbers a figure at its
-      // \caption (his pick of 2026-12-06); a label without one takes the
-      // number from before the figure, as in LaTeX, and so does any label
-      // after the figure.
-      const before = current;
-      if (b.caption?.length) figure.set(b.id, (current = step('figure')));
-      if (b.label) labels.set(b.label, current);
-      current = before;
-    } else if (b.kind === 'raw') {
-      // Each environment keeps the number from before it, given back at its
-      // end; a float's \caption steps its counter, outside a subfigure.
-      const groups: { name: string; before: string }[] = [];
-      const inFloat = () => {
-        for (let g = groups.length - 1; g >= 0; g--) {
-          const name = groups[g].name.replace(/\*$/, '');
-          if (name === 'subfigure' || name === 'subtable') return null;
-          if (name === 'figure' || name === 'table') return name;
+  const walk = (blocks: Block[]) => {
+    for (const b of blocks) {
+      if (b.kind === 'theorem') {
+        // An environment: its number (a kind the preamble doesn't define, as
+        // one from a file \input there, counts on its own), then its body.
+        const before = current;
+        const counter = count.theorems.has(b.env) ? count.theorems.get(b.env)! : isProof(b.env) ? null : b.env;
+        if (counter) theorem.set(b.id, (current = step(counter)));
+        if (b.label) labels.set(b.label, current);
+        walk(b.blocks);
+        current = before;
+      } else if (b.kind === 'heading') {
+        const shown = b.numbered ? stepSection(b.level) : null;
+        if (shown !== null) heading.set(b.id, shown);
+        if (b.label) labels.set(b.label, current);
+      } else if (b.kind === 'equation') {
+        const before = current;
+        const rows = b.env === 'align' ? alignRows(b.latex) : [b.latex];
+        const nums = displayRows(rows, b.numbered);
+        if (b.label) labels.set(b.label, current);
+        if (b.numbered) equation.set(b.id, nums);
+        current = before; // the environment ends: a group
+      } else if (b.kind === 'circuit' || b.kind === 'histogram' || b.kind === 'image' || b.kind === 'bloch') {
+        // Numbered only with a caption, as LaTeX numbers a figure at its
+        // \caption (his pick of 2026-12-06); a label without one takes the
+        // number from before the figure, as in LaTeX, and so does any label
+        // after the figure.
+        const before = current;
+        if (b.caption?.length) figure.set(b.id, (current = step('figure')));
+        if (b.label) labels.set(b.label, current);
+        current = before;
+      } else if (b.kind === 'raw') {
+        // Each environment keeps the number from before it, given back at its
+        // end; a float's \caption steps its counter, outside a subfigure.
+        const groups: { name: string; before: string }[] = [];
+        const inFloat = () => {
+          for (let g = groups.length - 1; g >= 0; g--) {
+            const name = groups[g].name.replace(/\*$/, '');
+            if (name === 'subfigure' || name === 'subtable') return null;
+            if (name === 'figure' || name === 'table') return name;
+          }
+          return null;
+        };
+        const latex = b.latex;
+        const tokens = new RegExp(RAW_TOKENS.source, 'g');
+        let m: RegExpExecArray | null;
+        while ((m = tokens.exec(latex))) {
+          const g = m.groups!;
+          if (g.sec) {
+            if (!g.secStar) stepSection(LEVELS[g.sec]);
+          } else if (g.begin !== undefined) {
+            const name = g.begin.trim();
+            const bare = name.replace(/\*$/, '');
+            if (ONE_ROW.has(bare) || ROWS.has(bare)) {
+              const end = findEnvEnd(latex, m.index + m[0].length, name);
+              if (!end) continue;
+              const inner = latex.slice(m.index + m[0].length, end.start);
+              const before = current;
+              displayRows(ROWS.has(bare) ? alignRows(inner) : [inner], name === bare);
+              current = before;
+              tokens.lastIndex = end.end;
+              continue;
+            }
+            groups.push({ name, before: current });
+            const counter = count.theorems.get(name);
+            if (counter) current = step(counter);
+          } else if (g.end !== undefined) {
+            const name = g.end.trim();
+            const open = groups.map((x) => x.name).lastIndexOf(name);
+            if (open !== -1) {
+              current = groups[open].before;
+              groups.length = open;
+            }
+          } else if (g.caption) {
+            const float = inFloat();
+            if (float) current = step(float);
+          } else if (g.label !== undefined) labels.set(g.label, current);
         }
-        return null;
-      };
-      const latex = b.latex;
-      const tokens = new RegExp(RAW_TOKENS.source, 'g');
-      let m: RegExpExecArray | null;
-      while ((m = tokens.exec(latex))) {
-        const g = m.groups!;
-        if (g.sec) {
-          if (!g.secStar) stepSection(LEVELS[g.sec]);
-        } else if (g.begin !== undefined) {
-          const name = g.begin.trim();
-          const bare = name.replace(/\*$/, '');
-          if (ONE_ROW.has(bare) || ROWS.has(bare)) {
-            const end = findEnvEnd(latex, m.index + m[0].length, name);
-            if (!end) continue;
-            const inner = latex.slice(m.index + m[0].length, end.start);
-            const before = current;
-            displayRows(ROWS.has(bare) ? alignRows(inner) : [inner], name === bare);
-            current = before;
-            tokens.lastIndex = end.end;
-            continue;
-          }
-          groups.push({ name, before: current });
-          const counter = count.theorems.get(name);
-          if (counter) current = step(counter);
-        } else if (g.end !== undefined) {
-          const name = g.end.trim();
-          const open = groups.map((x) => x.name).lastIndexOf(name);
-          if (open !== -1) {
-            current = groups[open].before;
-            groups.length = open;
-          }
-        } else if (g.caption) {
-          const float = inFloat();
-          if (float) current = step(float);
-        } else if (g.label !== undefined) labels.set(g.label, current);
       }
     }
-  }
-  return { heading, equation, figure, labels };
+  };
+  walk(blocks);
+  return { heading, equation, figure, theorem, labels };
 }

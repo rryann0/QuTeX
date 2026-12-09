@@ -149,12 +149,12 @@ export function loadedPackages(preamble: string): { names: Set<string>; lastEnd:
 // 'pgfplots' (a histogram) comes with its compat line, without which pgfplots
 // warns that it runs in an old mode. 'graphicx' is for an image figure;
 // 'natbib', with [numbers], for the cite popup's Use natbib.
-export type Package = 'amsmath' | 'braket' | 'enumitem' | 'graphicx' | 'tikz' | 'quantikz2' | 'adjustbox' | 'pgfplots' | 'natbib';
+export type Package = 'amsmath' | 'amsthm' | 'braket' | 'enumitem' | 'graphicx' | 'tikz' | 'quantikz2' | 'adjustbox' | 'pgfplots' | 'natbib';
 
 // The order lines are added in when several are added at once: braket before
 // TikZ (quantikz2 defines a \braket of its own only when nothing has yet), and
 // TikZ before its library.
-const ORDER: Package[] = ['amsmath', 'braket', 'enumitem', 'graphicx', 'tikz', 'quantikz2', 'adjustbox', 'pgfplots', 'natbib'];
+const ORDER: Package[] = ['amsmath', 'amsthm', 'braket', 'enumitem', 'graphicx', 'tikz', 'quantikz2', 'adjustbox', 'pgfplots', 'natbib'];
 
 // The line that loads it (two for pgfplots, joined by \n). natbib comes
 // with numbers, so the cites print as they did without it (the cite
@@ -200,6 +200,7 @@ export function provides(preamble: string, pkg: Package): boolean {
   if (names.has(pkg)) return true;
   if (pkg === 'amsmath') return names.has('mathtools') || names.has('physics') || /^ams(art|book|proc)$/.test(documentClass(preamble)?.name ?? '');
   if (pkg === 'braket') return names.has('physics') || findToken(preamble, '\\ket') !== null || findToken(preamble, '\\bra') !== null;
+  if (pkg === 'amsthm') return names.has('thmtools') || /^ams(art|book|proc)$/.test(documentClass(preamble)?.name ?? '');
   if (pkg === 'tikz') return names.has('quantikz');
   if (pkg === 'quantikz2') return names.has('quantikz') || tikzLibraries(preamble).names.has('quantikz2');
   return false;

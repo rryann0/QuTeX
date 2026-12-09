@@ -21,15 +21,23 @@ const load = (f: string) => decoder.decode(bytes(f));
 // A block's data, without what only the app or the file's layout knows. A
 // circuit or histogram written fresh is rewritten from its data, so it is no
 // longer edited by hand.
-function data(b: Block) {
+// A theorem's own blocks the same way, and not the text at its end.
+function data(b: Block): unknown {
   const { id: _id, source: _s, sourceBefore: _sb, ...rest } = b;
   if (rest.kind === 'circuit' || rest.kind === 'histogram') delete rest.handEdited;
+  if (rest.kind === 'theorem') {
+    delete rest.trailing;
+    return { ...rest, blocks: rest.blocks.map(data) };
+  }
   return rest;
 }
 
-// As if every block had been edited: each is written fresh from its data.
+// As if every block had been edited: each is written fresh from its data,
+// a theorem's own blocks too.
+const fresh = (b: Block): Block =>
+  ({ ...b, source: undefined, sourceBefore: undefined, ...(b.kind === 'theorem' && { blocks: b.blocks.map(fresh), trailing: undefined }) }) as Block;
 function allEdited(doc: TexDocument): TexDocument {
-  return { ...doc, blocks: doc.blocks.map((b) => ({ ...b, source: undefined, sourceBefore: undefined })) };
+  return { ...doc, blocks: doc.blocks.map(fresh) };
 }
 
 describe('the sample files', () => {
@@ -160,8 +168,8 @@ describe('what the sample files read as', () => {
       '+raw', // a paragraph with a comment in it
       'raw', // \noindent
       '+equation', // align with labels on its rows
-      'raw', // proposition
-      '+raw', // proof
+      'theorem', // proposition
+      '+theorem', // proof
       'heading',
       'paragraph', // hard-wrapped over three lines
       '+equation', // \label right after \begin{equation}

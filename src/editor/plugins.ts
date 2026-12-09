@@ -24,6 +24,9 @@ import { fileSource } from '../file/images.ts';
 import type { ImageSource } from '../file/images.ts';
 import type { DropAt } from './images.ts';
 import { FIGURES } from './schema.ts';
+import { isProof, kindOf } from '../latex/theorem.ts';
+import { parseInline } from '../latex/inline.ts';
+import type { TheoremLook, TheoremStyle } from '../latex/theorem.ts';
 import { braketInText, typedInText } from './notation.ts';
 import { hangPlugin } from './hang.ts';
 
@@ -100,15 +103,16 @@ export function leaveNode(view: EditorView, pos: number, dir: 1 | -1, storage: Q
 
 // ---- Block ids ------------------------------------------------------------
 
-// Every top-level block has an id of its own. A block made by splitting
-// another (Enter in the middle of a paragraph) or pasted gets a new one.
+// Every top-level block, and every block in a theorem, has an id of its
+// own. A block made by splitting another (Enter in the middle of a
+// paragraph) or pasted gets a new one.
 const uniqueIds = new Plugin({
   key: new PluginKey('uniqueIds'),
   appendTransaction(trs, _old, state) {
     if (!trs.some((t) => t.docChanged)) return null;
     const seen = new Set<string>();
     let tr: Transaction | null = null;
-    state.doc.forEach((node, pos) => {
+    eachBlock(state.doc, (node, pos) => {
       const id = node.attrs.id as string | null | undefined;
       if (id === undefined) return;
       if (id && !seen.has(id)) {
@@ -168,29 +172,58 @@ export function referencesNode(doc: PMNode): { node: PMNode; pos: number } | nul
   return found;
 }
 
+// A theorem block's heading as the document prints it ("Theorem 1
+// (Grover)."): the look, from the preamble's packages and class; the kind's
+// name and amsthm style, from its \newtheorem line; its number.
+export interface TheoremHeading {
+  look: TheoremLook;
+  proof: boolean;
+  title: string;
+  style: TheoremStyle;
+  number: string;
+  // What each \ref and \cite in its note prints, by command and key
+  // ("ref:lem:rotation" -> "2"): "Proof of Lemma~\ref{lem:rotation}".
+  refs: Record<string, string>;
+}
+
+// Every block, top level first, then a theorem's own blocks after it.
+export function eachBlock(doc: PMNode, f: (node: PMNode, pos: number, parent: PMNode | null) => void) {
+  doc.forEach((node, pos) => {
+    f(node, pos, null);
+    if (node.type.name === 'theorem') node.forEach((child, at) => f(child, pos + 1 + at, node));
+  });
+}
+
 // The numbers LaTeX will give, from the blocks that take part in numbering.
 function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
-  const blocks: Block[] = [];
   const key = (node: PMNode, pos: number): string => node.attrs.id ?? `at${pos}`;
-  doc.forEach((node, pos) => {
-    const a = node.attrs;
-    const id = key(node, pos);
-    const label = typeof a.label === 'string' ? a.label : undefined;
-    if (node.type.name === 'heading')
-      blocks.push({ id, before: 'paragraph', kind: 'heading', level: a.level, numbered: a.numbered, content: [], label });
-    else if (node.type.name === 'equation')
-      blocks.push({ id, before: 'paragraph', kind: 'equation', env: a.env, numbered: a.numbered, latex: a.latex, label });
-    else if (node.type.name === 'raw') blocks.push({ id, before: 'paragraph', kind: 'raw', latex: a.latex });
-    else if (node.type.name === 'circuit')
-      blocks.push({ id, before: 'paragraph', kind: 'circuit', marker: a.marker, qasm: '', placement: null, wide: false, label, caption: captioned(node) });
-    else if (node.type.name === 'histogram')
-      blocks.push({ id, before: 'paragraph', kind: 'histogram', marker: a.marker, from: '', bars: 'counts', bits: [], values: [], reversed: false, placement: null, wide: false, label, caption: captioned(node) });
-    else if (node.type.name === 'image')
-      blocks.push({ id, before: 'paragraph', kind: 'image', path: '', width: null, unit: 'linewidth', centered: true, captionAbove: false, placement: null, wide: false, label, caption: captioned(node) });
-    else if (node.type.name === 'bloch')
-      blocks.push({ id, before: 'paragraph', kind: 'bloch', marker: a.marker, state: a.state, vector: a.vector, path: '', width: null, unit: 'linewidth', centered: true, captionAbove: false, placement: null, wide: false, label, caption: captioned(node) });
-  });
-  const numbers = numbering(blocks, ctx.counting);
+  // The blocks that take part, a theorem's own included.
+  const collect = (parent: PMNode, offset: number): Block[] => {
+    const blocks: Block[] = [];
+    parent.forEach((node, at) => {
+      const pos = offset + at;
+      const a = node.attrs;
+      const id = key(node, pos);
+      const label = typeof a.label === 'string' ? a.label : undefined;
+      if (node.type.name === 'theorem')
+        blocks.push({ id, before: 'paragraph', kind: 'theorem', env: a.env, label, blocks: collect(node, pos + 1) });
+      else if (node.type.name === 'heading')
+        blocks.push({ id, before: 'paragraph', kind: 'heading', level: a.level, numbered: a.numbered, content: [], label });
+      else if (node.type.name === 'equation')
+        blocks.push({ id, before: 'paragraph', kind: 'equation', env: a.env, numbered: a.numbered, latex: a.latex, label });
+      else if (node.type.name === 'raw') blocks.push({ id, before: 'paragraph', kind: 'raw', latex: a.latex });
+      else if (node.type.name === 'circuit')
+        blocks.push({ id, before: 'paragraph', kind: 'circuit', marker: a.marker, qasm: '', placement: null, wide: false, label, caption: captioned(node) });
+      else if (node.type.name === 'histogram')
+        blocks.push({ id, before: 'paragraph', kind: 'histogram', marker: a.marker, from: '', bars: 'counts', bits: [], values: [], reversed: false, placement: null, wide: false, label, caption: captioned(node) });
+      else if (node.type.name === 'image')
+        blocks.push({ id, before: 'paragraph', kind: 'image', path: '', width: null, unit: 'linewidth', centered: true, captionAbove: false, placement: null, wide: false, label, caption: captioned(node) });
+      else if (node.type.name === 'bloch')
+        blocks.push({ id, before: 'paragraph', kind: 'bloch', marker: a.marker, state: a.state, vector: a.vector, path: '', width: null, unit: 'linewidth', centered: true, captionAbove: false, placement: null, wide: false, label, caption: captioned(node) });
+    });
+    return blocks;
+  };
+  const numbers = numbering(collect(doc, 0), ctx.counting);
   const refs = referencesNode(doc);
   const data = refs ? nodeData(refs.node) : null;
   const refsData = data?.kind === 'references' ? data : null;
@@ -198,9 +231,31 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
   const printed = printing(refsData, ctx.bbl, natbib, refsData?.style ?? ctx.bst ?? null);
   const style = printed?.style ?? citeStyle(natbib, null, null);
   const decos: Decoration[] = [];
-  doc.forEach((node, pos) => {
+  const thms = ctx.counting.thms;
+  eachBlock(doc, (node, pos) => {
     const id = key(node, pos);
-    if (node.type.name === 'heading') {
+    if (node.type.name === 'theorem') {
+      // Its heading as the document prints it (TheoremView), and its kind's
+      // name for the selected block's tag.
+      const env = node.attrs.env as string;
+      const kind = kindOf(thms, env);
+      const heading: TheoremHeading = {
+        look: thms.look,
+        proof: isProof(env),
+        title: isProof(env) ? 'Proof' : (kind?.title ?? env),
+        style: isProof(env) ? 'remark' : (kind?.style ?? 'plain'),
+        number: numbers.theorem.get(id) ?? '',
+        refs: {},
+      };
+      for (const n of node.attrs.note ? (parseInline(node.attrs.note as string) ?? []) : []) {
+        if (n.type !== 'ref') continue;
+        const n2 = numbers.labels.get(n.key) ?? '??';
+        heading.refs[`${n.command}:${n.key}`] = isCite(n.command) ? citeText({ command: n.command, key: n.key, notes: n.notes ?? [] }, printed?.cites ?? null, style).text : n.command === 'eqref' ? `(${n2})` : n2;
+      }
+      const attrs: Record<string, string> = { 'data-kind': heading.title, 'data-look': heading.look, 'data-style': heading.style };
+      if (heading.proof) attrs['data-proof'] = '';
+      decos.push(Decoration.node(pos, pos + node.nodeSize, attrs, { theorem: heading }));
+    } else if (node.type.name === 'heading') {
       const n = numbers.heading.get(id);
       if (n) decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': n }));
     } else if (node.type.name === 'equation') {
@@ -278,9 +333,11 @@ export function setFocusBlock(view: EditorView, focusId: string | null) {
 export function currentTopPos(state: EditorState): number | null {
   const cur = currentKey.getState(state);
   if (cur?.focusId) {
+    // An equation or raw LaTeX block in a theorem: the theorem is the block.
     let found: number | null = null;
     state.doc.forEach((node, pos) => {
       if (node.attrs.id === cur.focusId) found = pos;
+      else if (node.type.name === 'theorem') node.forEach((child) => void (child.attrs.id === cur.focusId && (found = pos)));
     });
     if (found !== null) return found;
   }
