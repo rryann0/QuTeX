@@ -56,8 +56,10 @@ export function blockJSON(b: Block): JSONContent {
   switch (b.kind) {
     case 'title':
       return { type: 'title', attrs };
+    case 'front':
+      return { type: 'front', attrs: { ...attrs, latex: b.latex } };
     case 'abstract':
-      return { type: 'abstract', attrs, content: (b.paragraphs.length ? b.paragraphs : [[]]).map((p) => paragraphJSON(p)) };
+      return { type: 'abstract', attrs: { ...attrs, env: b.env ?? null }, content: (b.paragraphs.length ? b.paragraphs : [[]]).map((p) => paragraphJSON(p)) };
     case 'heading':
       return {
         type: 'heading',
@@ -248,13 +250,16 @@ export function nodeData(node: PMNode): BlockData | null {
     }
     case 'title':
       return { kind: 'title' };
+    case 'front':
+      if ((a.latex as string).trim() === '') return null;
+      return { kind: 'front', latex: a.latex };
     case 'abstract': {
       const paragraphs: Inline[][] = [];
       node.forEach((p) => {
         const content = allInline(p);
         if (content.length) paragraphs.push(content);
       });
-      return { kind: 'abstract', paragraphs };
+      return { kind: 'abstract', paragraphs, ...(a.env && { env: a.env }) };
     }
     case 'equation':
       if ((a.latex as string).trim() === '') return null;
@@ -359,8 +364,10 @@ function canon(d: BlockData): string {
   switch (d.kind) {
     case 'title':
       return '["title"]';
+    case 'front':
+      return JSON.stringify(['front', d.latex]);
     case 'abstract':
-      return JSON.stringify(['abstract', d.paragraphs.map(canonInline)]);
+      return JSON.stringify(['abstract', d.env ?? null, d.paragraphs.map(canonInline)]);
     case 'heading':
       return JSON.stringify(['heading', d.level, d.numbered, d.label ?? null, canonInline(d.content)]);
     case 'paragraph':

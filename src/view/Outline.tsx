@@ -11,6 +11,7 @@ import { plainText } from '../latex/inline.ts';
 import { currentTopPos, numbersKey } from '../editor/plugins.ts';
 import { nodeData } from '../editor/convert.ts';
 import { FIGURES } from '../editor/schema.ts';
+import { frontBefore } from '../editor/front.ts';
 
 interface Item {
   kind: string; // the block's type, for styling
@@ -29,8 +30,10 @@ function outlineItems(state: EditorState): Item[] {
   state.doc.forEach((node, pos) => {
     const id = node.attrs.id as string;
     const name = node.type.name;
-    if (name === 'title') items.push({ kind: name, label: 'Title', num: '', depth: 0, pos, active: false });
-    else if (name === 'abstract') items.push({ kind: name, label: 'Abstract', num: '', depth: 0, pos, active: false });
+    // A \maketitle after a front block draws nothing; the front block is the title.
+    if (name === 'front' || (name === 'title' && !frontBefore(state.doc, pos))) items.push({ kind: 'title', label: 'Title', num: '', depth: 0, pos, active: false });
+    else if (name === 'abstract')
+      items.push({ kind: name, label: node.attrs.env === 'IEEEkeywords' ? 'Keywords' : 'Abstract', num: '', depth: 0, pos, active: false });
     else if (name === 'heading') {
       const data = nodeData(node);
       const label = data?.kind === 'heading' ? plainText(data.content) : '';

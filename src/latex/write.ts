@@ -39,9 +39,12 @@ export function blockLatex(b: Block, nl = '\n'): string {
   switch (b.kind) {
     case 'title':
       return '\\maketitle';
+    case 'front':
+      return b.latex;
     case 'abstract': {
       const body = b.paragraphs.length ? paragraphsLatex(b.paragraphs, nl) + nl : '';
-      return `\\begin{abstract}${nl}${body}\\end{abstract}`;
+      const env = b.env ?? 'abstract';
+      return `\\begin{${env}}${nl}${body}\\end{${env}}`;
     }
     case 'heading': {
       const label = b.label !== undefined ? `\\label{${b.label}}` : '';

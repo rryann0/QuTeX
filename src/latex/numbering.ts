@@ -1,7 +1,9 @@
 // The numbers LaTeX's article class gives sections, equations, figures,
 // tables and theorem-like environments, worked out from the blocks the same
 // way, so the editor can show "Section 2" and "(3)" before the PDF is
-// compiled.
+// compiled. IEEEtran and REVTeX number sections their own way (front.ts,
+// checked against their PDFs and .aux on 2026-12-07): I, A, 1) and \ref
+// I-A1 in IEEE; I, A, 1 and \ref I A 1 in REVTeX; none in REVTeX's PRL.
 //
 // As in LaTeX, a \label takes the number of the last thing numbered, and an
 // environment is a group: once it ends, a \label takes the number from before
@@ -11,6 +13,8 @@
 
 import type { Block } from './model.ts';
 import { findEnvEnd, lineContentEnd } from './scan.ts';
+import { lookOf } from './front.ts';
+import type { Look } from './front.ts';
 
 export interface Numbers {
   // Per block: the heading's number ("2.1"), or the equation's numbers, one
@@ -30,6 +34,40 @@ export interface Counting {
   // (1 section, 2 subsection): \newtheorem{lemma}{Lemma}[section] or
   // \numberwithin{equation}{section}.
   within: Map<string, number>;
+  // How the class numbers sections; arabic (article's 1, 1.1) when not given.
+  sections?: Look['sections'];
+}
+
+const ROMAN: [number, string][] = [
+  [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
+  [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
+];
+function roman(n: number): string {
+  let out = '';
+  for (const [v, r] of ROMAN)
+    while (n >= v) {
+      out += r;
+      n -= v;
+    }
+  return out;
+}
+const alph = (n: number) => (n >= 1 && n <= 26 ? String.fromCharCode(64 + n) : String(n));
+
+// A section's number as \ref prints it (\thesection, \thesubsection, …) and
+// as its heading shows it: "2.1" and "2.1" in article; "I-A" and "A." in
+// IEEE, "1)" at the third level; "I A" (thin spaces) and "A." in REVTeX.
+export function sectionNumber(sec: number[], level: number, style: Look['sections'] = 'arabic'): { label: string; shown: string } {
+  if (style === 'ieee') {
+    const parts = [roman(sec[0]), alph(sec[1]), String(sec[2])].slice(0, level);
+    const label = parts.length < 3 ? parts.join('-') : `${parts[0]}-${parts[1]}${parts[2]}`;
+    return { label, shown: level === 3 ? `${parts[2]})` : `${parts[level - 1]}.` };
+  }
+  if (style === 'revtex') {
+    const parts = [roman(sec[0]), alph(sec[1]), String(sec[2])].slice(0, level);
+    return { label: parts.join('\u2009'), shown: `${parts[level - 1]}.` };
+  }
+  const label = sec.slice(0, level).join('.');
+  return { label, shown: label };
 }
 
 const LEVELS: Record<string, number> = { section: 1, subsection: 2, subsubsection: 3 };
@@ -57,7 +95,7 @@ export function counting(preamble: string | null): Counting {
     const level = LEVELS[m[2]];
     if (level) within.set(m[1], level);
   }
-  return { theorems, within };
+  return { theorems, within, sections: lookOf(preamble).sections };
 }
 
 const LABEL = /\\label\{([^{}]*)\}/g;
@@ -116,14 +154,19 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
     const n = (counters.get(counter) ?? 0) + 1;
     counters.set(counter, n);
     const level = count.within.get(counter);
-    return level ? `${sec.slice(0, level).join('.')}.${n}` : String(n);
+    return level ? `${sectionNumber(sec, level, count.sections).label}.${n}` : String(n);
   };
-  const stepSection = (level: number) => {
+  // A numbered section's heading text ("2.1", "A."); null when the class
+  // numbers none (PRL), where, as for \section*, nothing is stepped.
+  const stepSection = (level: number): string | null => {
+    if (count.sections === 'none') return null;
     sec[level - 1]++;
     for (let k = level; k < 3; k++) sec[k] = 0;
     // Counters numbered within this level or a deeper one start again.
     for (const [counter, within] of count.within) if (within >= level) counters.set(counter, 0);
-    return (current = sec.slice(0, level).join('.'));
+    const n = sectionNumber(sec, level, count.sections);
+    current = n.label;
+    return n.shown;
   };
   // A numbered display's rows: each row's number (null when it has none),
   // labels in a row taking its number.
@@ -140,7 +183,8 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
 
   for (const b of blocks) {
     if (b.kind === 'heading') {
-      if (b.numbered) heading.set(b.id, stepSection(b.level));
+      const shown = b.numbered ? stepSection(b.level) : null;
+      if (shown !== null) heading.set(b.id, shown);
       if (b.label) labels.set(b.label, current);
     } else if (b.kind === 'equation') {
       const before = current;

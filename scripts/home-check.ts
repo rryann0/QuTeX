@@ -77,9 +77,9 @@ try {
   await page.waitForFunction(() => 'qutex' in window);
 
   // ---- The home screen at start ---------------------------------------------
-  await page.waitForSelector('.home .tpl-canvas canvas[data-rendered="yes"]', { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelectorAll('.home .tpl-canvas canvas[data-rendered="yes"]').length === 5, null, { timeout: 10000 }).catch(() => {});
   check('the app starts at the home screen', (await page.locator('.home').count()) === 1 && (await page.locator('.ProseMirror').count()) === 0);
-  check('both template tiles show their compiled first page', (await page.locator('.tpl-canvas canvas[data-rendered="yes"]').count()) === 2);
+  check('all five template tiles show their compiled first page', (await page.locator('.tpl-canvas canvas[data-rendered="yes"]').count()) === 5);
   check('Recent starts with the two samples', JSON.stringify(await recentNames(page)) === '["grover-sample.tex","homework-sample.tex"]', String(await recentNames(page)));
   check('the window is named QuTeX', (await page.title()) === 'QuTeX', await page.title());
   {
@@ -126,16 +126,25 @@ try {
     await page.keyboard.press('Meta+Shift+KeyZ');
     await page.waitForTimeout(100);
     check('and ⇧⌘Z puts it back', (await preamble(page)).includes('\\usepackage{amsmath}\n\\usepackage{xcolor}\n'), await preamble(page));
+    // One author with no affiliation or email is one field, Author (his pick
+    // of 2026-12-08), with Add author and Affiliation and email under it.
+    check(
+      'one author with nothing else: one Author field, and the two buttons',
+      (await page.getByRole('textbox', { name: 'Author', exact: true }).count()) === 1 &&
+        (await page.getByRole('textbox', { name: 'Author 1, name' }).count()) === 0 &&
+        (await page.getByRole('button', { name: 'Add author' }).count()) === 1 &&
+        (await page.getByRole('button', { name: 'Affiliation and email' }).count()) === 1,
+    );
     // A field that would break the command stays out of the preamble.
-    await page.getByRole('textbox', { name: 'Author' }).fill('100% sure');
+    await page.getByRole('textbox', { name: 'Author', exact: true }).fill('100% sure');
     await page.waitForTimeout(100);
     check('a % in a field is explained, not written', (await page.locator('.dp-problem').innerText()).includes('\\%') && (await preamble(page)).includes('\\author{[Author]}'));
-    await page.getByRole('textbox', { name: 'Author' }).fill('100\\% sure');
+    await page.getByRole('textbox', { name: 'Author', exact: true }).fill('100\\% sure');
     await page.waitForTimeout(100);
     check('written once it is \\%', (await preamble(page)).includes('\\author{100\\% sure}') && (await page.locator('.dp-problem').count()) === 0);
     // A backslash typed at the end would turn the closing brace into a printed
     // one, and the field would drop out of the panel (his report of 2026-12-05).
-    const author = page.getByRole('textbox', { name: 'Author' });
+    const author = page.getByRole('textbox', { name: 'Author', exact: true });
     await author.click();
     await page.keyboard.press('End');
     await page.keyboard.type(' \\');
@@ -145,15 +154,28 @@ try {
       (await author.count()) === 1 &&
         (await author.inputValue()) === '100\\% sure \\' &&
         (await page.locator('.dp-problem').innerText()).includes('starts a command') &&
-        (await preamble(page)).includes('\\author{100\\% sure }\n'), // the space before it is written
+        (await preamble(page)).includes('\\author{100\\% sure}\n'), // a name is written without the spaces around it
       await preamble(page),
     );
     await page.keyboard.type('\\');
     await page.waitForTimeout(100);
-    check('a second \\ (a new line in LaTeX) is written', (await preamble(page)).includes('\\author{100\\% sure \\\\}') && (await page.locator('.dp-problem').count()) === 0, await preamble(page));
+    // In a name, \\ would start a new line under it, which the list keeps as
+    // an affiliation line: held too.
+    check('a second \\ (a new line in LaTeX) is held as well, with the reason', (await preamble(page)).includes('\\author{100\\% sure}\n') && (await page.locator('.dp-problem').innerText()).includes('differently'), await preamble(page));
     for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
     await page.waitForTimeout(100);
     check('and deleting them gives the field back as it was', (await preamble(page)).includes('\\author{100\\% sure}') && (await author.count()) === 1, await preamble(page));
+    // Affiliation and email opens the author's other fields, at the first.
+    await page.getByRole('button', { name: 'Affiliation and email' }).click();
+    await page.waitForTimeout(100);
+    check('Affiliation and email opens the full list at the affiliation', (await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Author 1, affiliation' && (await page.getByRole('textbox', { name: 'Author 1, email' }).count()) === 1);
+    await page.keyboard.type('Analytical Engines');
+    await page.waitForTimeout(100);
+    check('and the affiliation goes under the name', (await preamble(page)).includes('\\author{100\\% sure \\\\ Analytical Engines}'), await preamble(page));
+    await page.keyboard.press('Meta+A');
+    await page.keyboard.press('Backspace');
+    await page.waitForTimeout(100);
+    check('emptied, the list stays open', (await preamble(page)).includes('\\author{100\\% sure}') && (await page.getByRole('textbox', { name: 'Author 1, name' }).count()) === 1, await preamble(page));
     await page.keyboard.press('Escape');
     await page.waitForTimeout(100);
     check('Esc closes the panel and goes back to the file name', (await page.locator('.doc-panel').count()) === 0 && (await page.evaluate(() => document.activeElement?.classList.contains('docname'))) === true);
@@ -248,7 +270,7 @@ try {
     check('Esc goes back to the page', (await page.evaluate(() => !!document.activeElement?.closest('.ProseMirror'))) === true);
     await page.locator('.b-title-view .a').dblclick();
     await page.waitForSelector('.doc-panel');
-    check('a double click on the author opens the panel at Author', (await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Author');
+    check('a double click on the author opens the panel at the Author field', (await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Author');
     await page.keyboard.press('Escape');
     // Look B in Three panes takes the right pane's place while open.
     await inPage(page, (q) => q.setLayout('panes'), null);
@@ -302,6 +324,161 @@ try {
     await page.waitForTimeout(100);
     check('ticked again, it saves on its own', !(await off()));
     await settings.close();
+  }
+
+  // ---- v0.4 step 3: IEEE, APS and arXiv from their tiles: Layout, the Authors
+  // list, and the title lines IEEE and APS set after \begin{document} ----
+  const body = async (page: Page) => {
+    const t = await tex(page);
+    return t.slice(t.indexOf('\\begin{document}'));
+  };
+  const focusedLabel = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+  {
+    await home(page);
+    const path = '/Users/sample/Documents/ieee.tex';
+    await answer(page, path);
+    await page.getByRole('button', { name: /^IEEE/ }).click();
+    await page.waitForSelector('.doc-panel .dp-authors');
+    check('the IEEE template is written as it is', (await onDisk(page, path)) === fixture('template-ieee.tex'));
+    check('IEEE opens with the panel at Title, read from after \\begin{document}', (await focusedLabel()) === 'Title', String(await focusedLabel()));
+    await page.keyboard.type('Search on two qubits');
+    await page.waitForTimeout(100);
+    check('the title is written where IEEE’s template has it', (await body(page)).includes('\\title{Search on two qubits}') && !(await preamble(page)).includes('\\title'), await body(page));
+    check('the title block draws it', (await titleShown(page)) === 'Search on two qubits', await titleShown(page));
+    check('IEEE’s look: no date, and the first section is I.', (await page.locator('.b-title-view .d').count()) === 0 && (await page.locator('.b-h1').first().getAttribute('data-num')) === 'I.');
+    check('Layout shows Conference', (await page.getByRole('radio', { name: 'Conference' }).getAttribute('aria-checked')) === 'true');
+    await page.getByRole('radio', { name: 'Journal' }).click();
+    await page.waitForTimeout(100);
+    check('Journal changes the class option, and the title block’s look', (await preamble(page)).startsWith('\\documentclass[journal]{IEEEtran}') && (await page.locator('.b-title-view .ieee-journal').count()) === 1, await preamble(page));
+    // The authors follow: IEEE's journal form (his pick of 2026-12-08).
+    check('and writes the authors in IEEE’s journal form', (await body(page)).includes('\\author{[Author]\\thanks{[Affiliation] (e-mail: [Email]).}}\n'), await body(page));
+    check(
+      'the title block shows the affiliation and email as a footnote without a mark',
+      (await page.locator('.b-title-view .fn.unmarked').innerText()) === '[Affiliation] (e-mail: [Email]).',
+      await page.locator('.b-title-view').innerText(),
+    );
+    check('in the journal form the affiliation is one line', (await page.getByRole('textbox', { name: 'Author 1, affiliation' }).evaluate((e) => e.tagName)) === 'INPUT');
+    await page.getByRole('radio', { name: 'Conference' }).click();
+    await page.waitForTimeout(100);
+    check(
+      'and Conference changes both back, to the template as it was',
+      (await tex(page)) === fixture('template-ieee.tex').replace('\\title{[Title]}', '\\title{Search on two qubits}'),
+      await tex(page),
+    );
+    await page.getByRole('textbox', { name: 'Author 1, name' }).fill('Ada Lovelace');
+    await page.getByRole('textbox', { name: 'Author 1, affiliation' }).fill('Analytical Engines\nLondon');
+    await page.waitForTimeout(100);
+    check(
+      'a name and affiliation lines are written as IEEE’s author block',
+      (await body(page)).includes('\\author{\\IEEEauthorblockN{Ada Lovelace}\n\\IEEEauthorblockA{Analytical Engines\\\\\nLondon\\\\\n{[Email]}}}'),
+      await body(page),
+    );
+    check('the title block shows them', (await page.locator('.b-title-view .a').innerText()).includes('Ada Lovelace'));
+    await page.getByRole('button', { name: 'Add author' }).click();
+    await page.waitForTimeout(100);
+    check('Add author adds a block, its name ready to type', (await body(page)).includes('\\and\n\\IEEEauthorblockN{}') && (await focusedLabel()) === 'Author 2, name', String(await focusedLabel()));
+    await page.keyboard.type('Charles Babbage');
+    await page.waitForTimeout(100);
+    check('and the name is written as typed', (await body(page)).includes('\\IEEEauthorblockN{Charles Babbage}}'), await body(page));
+    await page.getByRole('button', { name: 'Remove author 1' }).click();
+    await page.waitForTimeout(100);
+    check('Remove takes an author out', !(await body(page)).includes('Ada Lovelace') && (await body(page)).includes('\\author{\\IEEEauthorblockN{Charles Babbage}}'), await body(page));
+    check('and the focus goes to the name now in its place', (await focusedLabel()) === 'Author 1, name', String(await focusedLabel()));
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
+    check('so Esc still closes the panel', (await page.locator('.doc-panel').count()) === 0);
+    await page.locator('.b-h1').first().click();
+    await page.keyboard.press('Meta+KeyZ');
+    await page.waitForTimeout(100);
+    check(
+      '⌘Z on the page takes back the removal alone, a step of the document’s undo',
+      (await body(page)).includes('\\IEEEauthorblockN{Ada Lovelace}') && (await body(page)).includes('\\IEEEauthorblockN{Charles Babbage}') && (await body(page)).includes('\\title{Search on two qubits}'),
+      await body(page),
+    );
+    check('all of it saved', await untilOnDisk(page, path, (t) => t?.includes('Ada Lovelace') ?? false));
+    // Two authors to the journal form and back: the affiliation's lines are
+    // joined, as the footnote is one line.
+    await page.locator('.titlebar .docname').click();
+    await page.waitForSelector('.doc-panel');
+    await page.getByRole('radio', { name: 'Journal' }).click();
+    await page.waitForTimeout(100);
+    check(
+      'two authors in the journal form: "A and B", the first with its footnote',
+      (await body(page)).includes('\\author{Ada Lovelace\\thanks{Analytical Engines, London (e-mail: [Email]).} and Charles Babbage}'),
+      await body(page),
+    );
+    check('the title block joins the names', (await page.locator('.b-title-view .ieee-journal').innerText()) === 'Ada Lovelace and Charles Babbage', await page.locator('.b-title-view .ieee-journal').innerText());
+    await page.getByRole('textbox', { name: 'Author 2, email' }).fill('cb@example.org');
+    await page.waitForTimeout(100);
+    check('an email alone is "e-mail: …"', (await body(page)).includes('Charles Babbage\\thanks{e-mail: cb@example.org.}}'), await body(page));
+    await page.getByRole('radio', { name: 'Conference' }).click();
+    await page.waitForTimeout(100);
+    check(
+      'Conference writes author blocks again',
+      (await body(page)).includes('\\author{\\IEEEauthorblockN{Ada Lovelace}\n\\IEEEauthorblockA{Analytical Engines, London\\\\\n{[Email]}}\n\\and\n\\IEEEauthorblockN{Charles Babbage}\n\\IEEEauthorblockA{cb@example.org}}'),
+      await body(page),
+    );
+    await page.keyboard.press('Escape');
+  }
+  {
+    await home(page);
+    const path = '/Users/sample/Documents/aps.tex';
+    await answer(page, path);
+    await page.getByRole('button', { name: /^APS/ }).click();
+    await page.waitForSelector('.doc-panel .dp-authors');
+    check('APS opens at Title too', (await focusedLabel()) === 'Title', String(await focusedLabel()));
+    check('PRL numbers no sections', (await page.locator('.b-h1').first().getAttribute('data-num')) === null);
+    await page.getByRole('combobox', { name: 'Journal' }).selectOption('pra');
+    await page.waitForTimeout(100);
+    check(
+      'Journal changes the class option, and PRA numbers sections',
+      (await preamble(page)).startsWith('\\documentclass[aps,pra,reprint,amsmath,amssymb]{revtex4-2}') && (await page.locator('.b-h1').first().getAttribute('data-num')) === 'I.',
+      await preamble(page),
+    );
+    await page.getByRole('radio', { name: 'Preprint' }).click();
+    await page.waitForTimeout(100);
+    check('Preprint changes reprint to preprint', (await preamble(page)).startsWith('\\documentclass[aps,pra,preprint,amsmath,amssymb]{revtex4-2}'), await preamble(page));
+    await page.getByRole('textbox', { name: 'Author 1, email' }).fill('ada@example.org');
+    await page.getByRole('button', { name: 'Add author' }).click();
+    await page.keyboard.type('Charles Babbage');
+    await page.getByRole('textbox', { name: 'Author 2, affiliation' }).fill('[Affiliation]');
+    await page.waitForTimeout(100);
+    check(
+      'authors at the same place share one \\affiliation, as REVTeX groups them',
+      (await body(page)).includes('\\author{[Author]}\n\\email{ada@example.org}\n\\author{Charles Babbage}\n\\affiliation{[Affiliation]}\n\n\\date{\\today}'),
+      await body(page),
+    );
+    check('the title block joins them over it', (await page.locator('.b-title-view .group .n').first().innerText()).replace(/\s+/g, ' ') === '[Author]∗ and Charles Babbage', await page.locator('.b-title-view .group .n').first().innerText());
+    check('APS saved', await untilOnDisk(page, path, (t) => t?.includes('Charles Babbage') ?? false));
+  }
+  {
+    // A \ref to a section in PRL prints nothing; the editor says so (his
+    // pick of 2026-12-08), and an equation's \ref keeps its number.
+    await page.evaluate(([n, t]) => (window as unknown as Required<DevHooks>).showTex(n, t), ['prl.tex', fixture('revtex-prl-numbers.tex')]);
+    await page.waitForSelector('.ref[data-key="sec:circuit"]');
+    const ref = (key: string) => page.locator(`.ref[data-key="${key}"]`).first();
+    const shown = (key: string) => ref(key).evaluate((e) => getComputedStyle(e, '::after').content);
+    check('in PRL a \\ref to a section shows "no number"', (await ref('sec:circuit').getAttribute('data-empty')) === '' && (await shown('sec:circuit')) === '"no number"', String(await shown('sec:circuit')));
+    check('and says why when pointed at', ((await ref('sec:circuit').getAttribute('title')) ?? '').includes('prints nothing in the PDF'));
+    check('a \\ref to an equation shows its number', (await ref('eq:queries').getAttribute('data-empty')) === null && (await shown('eq:queries')) === '"1"', String(await shown('eq:queries')));
+  }
+  {
+    await home(page);
+    await answer(page, '/Users/sample/Documents/arxiv.tex');
+    await page.getByRole('button', { name: /^arXiv/ }).click();
+    await page.waitForSelector('.doc-panel .dp-authors');
+    const code = await page.locator('.doc-panel .cm-content').innerText();
+    check('arXiv: the code box leaves out the authors’ \\author and \\affil lines', !code.includes('\\author') && !code.includes('\\affil') && code.includes('authblk'), code);
+    check('no Email field, as authblk has none, and no Layout', (await page.getByRole('textbox', { name: 'Author 1, email' }).count()) === 0 && (await page.locator('.doc-panel').getByRole('radiogroup', { name: 'Layout' }).count()) === 0);
+    await page.getByRole('button', { name: 'Add author' }).click();
+    await page.keyboard.type('B');
+    await page.getByRole('textbox', { name: 'Author 2, affiliation' }).fill('Elsewhere');
+    await page.waitForTimeout(100);
+    check(
+      'two places number the affiliations',
+      (await preamble(page)).includes('\\author[1]{[Author]}\n\\author[2]{B}\n\\affil[1]{[Affiliation]}\n\\affil[2]{Elsewhere}\n\\date{\\today}'),
+      await preamble(page),
+    );
   }
 } finally {
   await browser.close();

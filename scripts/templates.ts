@@ -1,4 +1,4 @@
-// Compiles the Paper and Homework templates with the installed TeX (latexmk
+// Compiles the templates (Paper, Homework, arXiv, IEEE and APS) with the installed TeX (latexmk
 // -pdf, pdfLaTeX) into the PDFs the home screen's tiles show
 // (src/assets/templates/). Build files go to a temporary folder, deleted
 // unless something failed. Run it after changing a template:
@@ -18,7 +18,7 @@ const out = fileURLToPath(new URL('../src/assets/templates/', import.meta.url));
 mkdirSync(out, { recursive: true });
 const work = mkdtempSync(join(tmpdir(), 'qutex-templates-'));
 let failed = false;
-for (const name of ['paper', 'homework']) {
+for (const name of ['paper', 'homework', 'arxiv', 'ieee', 'aps']) {
   writeFileSync(join(work, `${name}.tex`), readFileSync(new URL(`../tests/fixtures/template-${name}.tex`, import.meta.url)));
   try {
     execFileSync(latexmk, ['-norc', '-pdf', '-interaction=nonstopmode', '-halt-on-error', `${name}.tex`], {

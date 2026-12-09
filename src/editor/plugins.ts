@@ -225,7 +225,10 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
       return;
     }
     const n = numbers.labels.get(label) ?? '??';
-    decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': command === 'eqref' ? `(${n})` : n }));
+    // A \ref to what has no number (a section in PRL) prints nothing; the
+    // editor marks the place (his pick of 2026-12-08).
+    const empty = n === '' && command === 'ref' ? { 'data-empty': '', title: `${label}: prints nothing in the PDF, as what this label marks has no number` } : {};
+    decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': command === 'eqref' ? `(${n})` : n, ...empty }));
   });
   return { numbers, printing: printed, decos: DecorationSet.create(doc, decos), ctx };
 }

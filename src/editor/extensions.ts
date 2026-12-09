@@ -24,7 +24,7 @@ import {
 import { EquationView } from './views/EquationView.tsx';
 import { MathView } from './views/MathView.tsx';
 import { RawView } from './views/RawView.tsx';
-import { TitleView } from './views/TitleView.tsx';
+import { FrontView, TitleView } from './views/TitleView.tsx';
 import { CircuitView } from './views/CircuitView.tsx';
 import { HistogramView } from './views/HistogramView.tsx';
 import { ImageView } from './views/ImageView.tsx';
@@ -57,6 +57,7 @@ const VIEWS: Record<string, () => ReturnType<typeof ReactNodeViewRenderer>> = {
   equation: () => blockView(EquationView, 'b-eqblock', 'equation'),
   raw: () => blockView(RawView, 'b-raw'),
   title: () => blockView(TitleView, 'b-title'),
+  front: () => blockView(FrontView, 'b-title'),
   circuit: () => blockView(CircuitView, 'b-circuit', 'figure'),
   histogram: () => blockView(HistogramView, 'b-histogram', 'figure'),
   image: () => blockView(ImageView, 'b-image', 'figure'),

@@ -51,7 +51,12 @@ export interface BlockBase {
 
 export type BlockData =
   | { kind: 'title' }
-  | { kind: 'abstract'; paragraphs: Inline[][] }
+  // The title, authors and date set after \begin{document} (front.ts), as
+  // IEEE's and APS's templates do, through \maketitle when it follows: kept
+  // as LaTeX, drawn as the title block.
+  | { kind: 'front'; latex: string }
+  // env: IEEEkeywords for IEEE's keywords, which print as the abstract does.
+  | { kind: 'abstract'; paragraphs: Inline[][]; env?: 'IEEEkeywords' }
   | { kind: 'heading'; level: 1 | 2 | 3; numbered: boolean; content: Inline[]; label?: string }
   // runIn: a \paragraph{…} title the paragraph starts with, printed in bold
   // at the start of its first line.

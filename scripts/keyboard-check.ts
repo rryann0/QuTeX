@@ -133,6 +133,28 @@ try {
     if (!inTitle || !back) failures++;
   }
 
+  // v0.4 step 3: an IEEE paper's panel has Layout, and with two authors each
+  // has Remove.
+  {
+    const two = readFileSync(new URL('../tests/fixtures/template-ieee.tex', import.meta.url), 'utf8').replace('{[Email]}}}', '{[Email]}}\n\\and\n\\IEEEauthorblockN{[Author 2]}}');
+    await page.evaluate(async (text) => {
+      const q = (window as unknown as Required<DevHooks>).qutex;
+      q.fake.put('/Users/sample/ieee.tex', text);
+      await q.open('/Users/sample/ieee.tex');
+    }, two);
+    await page.waitForSelector('.titlebar .docname:has-text("ieee.tex")');
+    await page.locator('.titlebar .docname').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.doc-panel .dp-remove');
+    await blur();
+    await pass('the Document panel of an IEEE paper');
+    await page.locator('.doc-panel input').first().focus();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => (window as unknown as Required<DevHooks>).qutex.showSample());
+    await page.waitForSelector('.titlebar .docname:has-text("grover-sample.tex")');
+    await page.waitForTimeout(300);
+  }
+
   // With the cursor in a paragraph the style menu, Bold and Italic work too.
   await page.locator('.ProseMirror > p').first().click();
   await blur();

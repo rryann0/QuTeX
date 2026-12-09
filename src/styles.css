@@ -500,6 +500,171 @@ button.docname[aria-expanded='true'] {
   content: attr(data-num);
 }
 
+/* ---- v0.4 step 3: the title block and headings as each class prints them
+   (front.ts, TitleView.tsx; compared with their PDFs on 2026-12-07). The page
+   carries the class: data-cls, data-ieee, data-layout, data-journal. ----- */
+
+/* A \maketitle after a front block draws nothing: the front block is the title. */
+.b-title:has(> .b-title-hidden) {
+  padding: 0;
+}
+.b-title .a .n,
+.b-title .a .l {
+  overflow-wrap: anywhere;
+}
+/* Authors side by side, each over their lines (article's \and, IEEE's blocks). */
+.b-title .a.cols {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 2.2em;
+}
+.b-title .a.cols .l {
+  font-size: 17px;
+}
+/* authblk: names (\large), then the affiliations under them. */
+.b-title .a.authblk .group + .group {
+  margin-top: 10px;
+}
+.b-title .a.authblk .l,
+.b-title .a.authblk .ls {
+  font-size: 17px;
+}
+.b-title .a.authblk .n {
+  margin-bottom: 4px;
+}
+
+/* IEEEtran: the title \Huge and not bold, names \large, no date. */
+[data-cls='ieee'] .b-title .t {
+  font-size: 40px;
+  line-height: 1.15;
+}
+[data-cls='ieee'] .b-title .a {
+  font-size: 20px;
+}
+[data-cls='ieee'] .b-title .ieee-journal {
+  font-size: 18px;
+}
+
+/* REVTeX: the title bold, each run of names over its affiliation in small
+   italics, "(Dated: …)", the email as a footnote. */
+[data-cls='revtex'] .b-title .t {
+  font-size: 20px;
+  font-weight: 700;
+}
+[data-cls='revtex'] .b-title .a {
+  margin-top: 10px;
+  font-size: 17px;
+}
+[data-cls='revtex'] .b-title .group + .group {
+  margin-top: 6px;
+}
+[data-cls='revtex'] .b-title .l {
+  font-size: 15px;
+  font-style: italic;
+}
+[data-cls='revtex'] .b-title .d {
+  margin-top: 4px;
+  font-size: 15px;
+}
+[data-cls='revtex'][data-layout='preprint'] .b-title .a .l,
+[data-cls='revtex'][data-layout='preprint'] .b-title .d {
+  margin-top: 8px;
+  font-size: 17px;
+}
+/* The email footnote: under the title block here, at the foot of the
+   column in the PDF. */
+.b-title .fn {
+  margin: 14px 0 0;
+  padding-top: 6px;
+  width: 8em;
+  border-top: 1px solid var(--text);
+  text-align: left;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+/* IEEE's journal footnotes: no mark and no rule, a line each. */
+.b-title .fn.unmarked {
+  width: auto;
+  border-top: 0;
+  white-space: normal;
+}
+
+/* The abstract and keywords. IEEE runs "Abstract—" and "Index Terms—" in,
+   bold italic, and sets the text bold; REVTeX's reprint prints no heading,
+   its preprint a plain "Abstract". */
+[data-cls='ieee'] .b-abstract {
+  margin: 0;
+  font-weight: 700;
+  font-size: 15px;
+}
+[data-cls='ieee'] .b-abstract .h {
+  float: left;
+  /* No taller than a line, so the text's second line starts at the margin. */
+  height: 1em;
+  margin: 0;
+  font-style: italic;
+}
+[data-cls='ieee'] .b-abstract .h::after {
+  content: '\2014';
+  font-style: normal;
+}
+[data-cls='revtex'][data-layout='reprint'] .b-abstract .h {
+  display: none;
+}
+[data-cls='revtex'][data-layout='preprint'] .b-abstract .h {
+  font-size: 20px;
+  font-weight: 400;
+}
+
+/* Headings. IEEE: "I. Introduction" centred in small capitals, "A. Setup"
+   in italics, "1) Detail:" in italics. */
+[data-cls='ieee'] .b-h1,
+[data-cls='ieee'] .b-h2,
+[data-cls='ieee'] .b-h3 {
+  font-size: 17px;
+  font-weight: 400;
+}
+[data-cls='ieee'] .b-h1 {
+  text-align: center;
+  font-variant: small-caps;
+}
+[data-cls='ieee'] .b-h2,
+[data-cls='ieee'] .b-h3 {
+  font-style: italic;
+}
+[data-cls='ieee'] .b-h3::after {
+  content: ':';
+}
+[data-cls='ieee'] .b-h1[data-num]::before,
+[data-cls='revtex'] .b-h1[data-num]::before {
+  min-width: 0;
+  margin-right: 0.6em;
+}
+[data-cls='ieee'] .b-h2[data-num]::before,
+[data-cls='ieee'] .b-h3[data-num]::before {
+  margin-right: 0.6em;
+}
+/* REVTeX: "I. INTRODUCTION" in bold capitals, "A. Setup" bold, "1. Detail"
+   in italics; centred in the reprint, at the left in the preprint. */
+[data-cls='revtex'] .b-h1 {
+  font-size: 15.5px;
+  text-transform: uppercase;
+}
+[data-cls='revtex'] .b-h2 {
+  font-size: 15.5px;
+}
+[data-cls='revtex'] .b-h3 {
+  font-size: 15.5px;
+  font-weight: 400;
+  font-style: italic;
+}
+[data-cls='revtex'][data-layout='reprint'] .b-h1,
+[data-cls='revtex'][data-layout='reprint'] .b-h2,
+[data-cls='revtex'][data-layout='reprint'] .b-h3 {
+  text-align: center;
+}
+
 /* Equations */
 .b-eq {
   display: flex;
@@ -1314,6 +1479,61 @@ kbd {
 .dp-code .cm-content {
   min-height: 120px;
 }
+/* v0.4 step 3: the Authors list and the class's layout. */
+.dp-label {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.dp-field textarea {
+  padding: 5px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  font: inherit;
+  line-height: 1.45;
+  resize: vertical;
+}
+.dp-field textarea:focus-visible {
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+.dp-authors {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dp-author {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0 10px;
+  border-top: 1px solid var(--line);
+}
+.dp-author-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 24px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dp-author-head .text-btn {
+  height: 24px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.dp-add {
+  align-self: flex-start;
+  margin-left: -9px;
+}
+/* One author with no affiliation or email: Add author, and Affiliation and
+   email, under the one field. */
+.dp-more {
+  display: flex;
+  gap: 4px;
+  margin-left: -9px;
+}
 /* The status bar's note about a \usepackage line added. */
 /* ---- Step 5: the home screen (mockups/src/styles.css) --------------------- */
 .home .titlebar {
@@ -1358,16 +1578,17 @@ kbd {
 }
 .tpls {
   display: flex;
-  gap: 20px;
+  flex-wrap: wrap;
+  gap: 12px;
   margin: 18px 0 40px;
 }
 .tpl {
-  width: 368px;
+  width: 190px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  padding: 12px;
+  padding: 8px;
   border: 0;
   border-radius: 10px;
   background: transparent;
@@ -1380,8 +1601,8 @@ kbd {
 .tpl-page {
   display: block;
   position: relative;
-  width: 340px;
-  height: 250px;
+  width: 174px;
+  height: 128px;
   overflow: hidden;
   background: #fff;
   border: 1px solid var(--line-strong);
@@ -1399,7 +1620,7 @@ kbd {
 }
 .tpl-about {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 .recent {
   list-style: none;
@@ -3023,6 +3244,20 @@ kbd {
   font-size: 11px;
   color: var(--muted);
   border: 1px dashed var(--line-strong);
+  border-radius: 4px;
+  padding: 0 4px;
+  margin: 0 2px;
+  white-space: nowrap;
+}
+/* A \ref that prints nothing (a section in PRL, which numbers none): a faint
+   tag in the editor only; the PDF has nothing there. */
+.ref[data-empty]::after {
+  content: 'no number';
+  font-family: var(--ui);
+  font-size: 11px;
+  font-style: italic;
+  color: var(--faint);
+  border: 1px solid var(--line);
   border-radius: 4px;
   padding: 0 4px;
   margin: 0 2px;

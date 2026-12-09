@@ -38,9 +38,12 @@ import groverSample from '../tests/fixtures/grover-sample.tex?raw';
 import homeworkSample from '../tests/fixtures/homework-sample.tex?raw';
 import paperTemplate from '../tests/fixtures/template-paper.tex?raw';
 import homeworkTemplate from '../tests/fixtures/template-homework.tex?raw';
+import arxivTemplate from '../tests/fixtures/template-arxiv.tex?raw';
+import ieeeTemplate from '../tests/fixtures/template-ieee.tex?raw';
+import apsTemplate from '../tests/fixtures/template-aps.tex?raw';
 
 const SAMPLES: Record<string, string> = { 'grover-sample.tex': groverSample, 'homework-sample.tex': homeworkSample };
-const TEMPLATES: Record<TemplateKind, string> = { paper: paperTemplate, homework: homeworkTemplate };
+const TEMPLATES: Record<TemplateKind, string> = { paper: paperTemplate, homework: homeworkTemplate, arxiv: arxivTemplate, ieee: ieeeTemplate, aps: apsTemplate };
 
 interface Shown {
   session: Session;
@@ -241,7 +244,7 @@ export function App() {
   // template there and opens it, with the Document panel at its title.
   const fromTemplate = useCallback(
     async (kind: TemplateKind) => {
-      const path = await dialogs.pickToSave(`${kind}.tex`);
+      const path = await dialogs.pickToSave(kind === 'homework' ? 'homework.tex' : 'paper.tex');
       if (!path) return;
       try {
         await disk.write(path, TEMPLATES[kind]);

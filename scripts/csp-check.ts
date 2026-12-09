@@ -99,11 +99,12 @@ try {
   // The home screen (step 5): the template tiles drawn by pdf.js from the
   // PDFs built into the page, and the wordmark.
   const home = await page
-    .waitForSelector('.tpl-canvas canvas[data-rendered="yes"]', { timeout: 10000 })
+    .waitForFunction(() => document.querySelectorAll('.tpl-canvas canvas[data-rendered="yes"]').length === 5, null, { timeout: 10000 })
     .then(() => page.evaluate(() => ({ tiles: document.querySelectorAll('.tpl-canvas canvas[data-rendered="yes"]').length, wordmark: (document.querySelector('img.wordmark') as HTMLImageElement | null)?.naturalWidth ?? 0 })))
     .catch(() => ({ tiles: 0, wordmark: 0 }));
   console.log(`home screen: ${JSON.stringify(home)}`);
-  if (home.tiles !== 2 || !home.wordmark) problems.push('the home screen did not draw');
+  // Five templates since v0.4 step 3.
+  if (home.tiles !== 5 || !home.wordmark) problems.push('the home screen did not draw');
   await page.getByRole('button', { name: /grover-sample\.tex/ }).click();
   await page.waitForSelector('.blocks', { timeout: 10000 });
   await page.evaluate(() => document.fonts.ready);

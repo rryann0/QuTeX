@@ -17,7 +17,9 @@
 //   4. \section{…} and the like, alone on a line: a heading block. A
 //      \paragraph{…} title starting a paragraph: that paragraph, with the
 //      title kept as its run-in title.
-//   5. \maketitle alone on a line: the title block. \bibliographystyle{…}
+//   5. \maketitle alone on a line: the title block. Lines of \title, \author
+//      and the commands that go with them (front.ts): a front block, which
+//      takes \maketitle in when it follows. \bibliographystyle{…}
 //      and \bibliography{…} lines, or a \bibliography line alone: the
 //      References block (references.ts), as a thebibliography is in rule 2.
 //   6. Other lines are grouped into paragraphs, ending at a blank line or at
@@ -32,6 +34,7 @@ import { readHistogram } from './histogram.ts';
 import { readImage } from './image.ts';
 import { readBloch } from './bloch.ts';
 import { readBibLines, readList } from './references.ts';
+import { frontRunEnd } from './front.ts';
 import {
   findEnvEnd,
   findToken,
@@ -120,7 +123,7 @@ function equationData(envName: string, inner: string): BlockData | null {
   return { kind: 'equation', env: kind.env, numbered: kind.numbered, latex, ...(label !== undefined && { label }) };
 }
 
-function abstractData(inner: string): BlockData | null {
+function abstractData(inner: string, env?: 'IEEEkeywords'): BlockData | null {
   const paragraphs = [];
   for (const part of inner.split(/\r?\n(?:[ \t]*\r?\n)+/)) {
     if (isBlank(part)) continue;
@@ -128,7 +131,7 @@ function abstractData(inner: string): BlockData | null {
     if (!content) return null;
     paragraphs.push(content);
   }
-  return { kind: 'abstract', paragraphs };
+  return { kind: 'abstract', paragraphs, ...(env && { env }) };
 }
 
 const LETTERED = '[label=(\\alph*)]';
@@ -304,6 +307,7 @@ class BodyReader {
       let data: BlockData | null = null;
       if (name in EQUATION_ENVS) data = equationData(name, this.s.slice(afterBegin, end.start));
       else if (name === 'abstract') data = abstractData(this.s.slice(afterBegin, end.start));
+      else if (name === 'IEEEkeywords') data = abstractData(this.s.slice(afterBegin, end.start), 'IEEEkeywords');
       else if (name === 'itemize' || name === 'enumerate') {
         const list = listData(name, this.s, afterBegin, end.start);
         if (list) data = { kind: 'list', list };
@@ -351,8 +355,17 @@ class BodyReader {
       };
     }
 
-    // 5. The title, and the References block of a .bib.
+    // 5. The title, and the References block of a .bib. Title and author
+    // lines after \begin{document}, with the date and affiliations that go
+    // with them, make one front block, through \maketitle when it follows.
     if (t.trimEnd() === '\\maketitle') return { last: i, data: { kind: 'title' } };
+    if (/^\\(title|author)(?![A-Za-z])/.test(t)) {
+      const end = frontRunEnd(this.s, at);
+      if (end !== null) {
+        const last = this.lineAt(end, i);
+        return { last, data: { kind: 'front', latex: this.s.slice(this.lines[i].start, this.lines[last].contentEnd) } };
+      }
+    }
     if (t.startsWith('\\bibliography')) {
       const next = i + 1 < this.lines.length ? this.text(i + 1).trimStart() : null;
       const refs = readBibLines(t, next);

@@ -9,7 +9,7 @@
 import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
 import { NEW_CIRCUIT_QASM } from '../latex/circuit.ts';
 
-export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram', 'image', 'bloch', 'references'] as const;
+export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'front', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram', 'image', 'bloch', 'references'] as const;
 
 // The blocks that are figures with a caption typed under their picture.
 export const FIGURES = new Set(['circuit', 'histogram', 'image', 'bloch']);
@@ -25,6 +25,10 @@ export function kindLabel(type: string, attrs: Record<string, unknown>): string 
       return 'Raw LaTeX';
     case 'bloch':
       return 'Bloch sphere';
+    case 'front':
+      return 'Title';
+    case 'abstract':
+      return attrs.env === 'IEEEkeywords' ? 'Keywords' : 'Abstract';
     default:
       return type[0].toUpperCase() + type.slice(1);
   }
@@ -117,16 +121,34 @@ const Title = Node.create({
   ],
 });
 
+// The title, authors and date set after \begin{document} (front.ts), kept as
+// their LaTeX and drawn as the title block; changed in the Document panel.
+const Front = Node.create({
+  name: 'front',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  addAttributes: () => ({
+    latex: { default: '', parseHTML: (el) => el.getAttribute('data-latex') ?? '', renderHTML: (a) => ({ 'data-latex': a.latex }) },
+  }),
+  parseHTML: () => [{ tag: 'div[data-type="front"]' }],
+  renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes({ class: 'block b-title', 'data-type': 'front', 'data-kind': 'Title' }, HTMLAttributes)],
+});
+
+// The abstract; with env IEEEkeywords, IEEE's keywords ("Index Terms").
 const Abstract = Node.create({
   name: 'abstract',
   group: 'block',
   content: 'paragraph+',
   isolating: true,
+  addAttributes: () => ({
+    env: { default: null, parseHTML: (el) => el.getAttribute('data-env'), renderHTML: (a) => (a.env ? { 'data-env': a.env } : {}) },
+  }),
   parseHTML: () => [{ tag: 'div[data-type="abstract"]', contentElement: '.ab-body' }],
-  renderHTML: ({ HTMLAttributes }) => [
+  renderHTML: ({ node, HTMLAttributes }) => [
     'div',
-    mergeAttributes({ class: 'block b-abstract', 'data-type': 'abstract', 'data-kind': 'Abstract' }, HTMLAttributes),
-    ['div', { class: 'h', contenteditable: 'false' }, 'Abstract'],
+    mergeAttributes({ class: 'block b-abstract', 'data-type': 'abstract', 'data-kind': node.attrs.env === 'IEEEkeywords' ? 'Keywords' : 'Abstract' }, HTMLAttributes),
+    ['div', { class: 'h', contenteditable: 'false' }, node.attrs.env === 'IEEEkeywords' ? 'Index Terms' : 'Abstract'],
     ['div', { class: 'ab-body' }, 0],
   ],
 });
@@ -447,6 +469,7 @@ export const schemaExtensions = [
   Paragraph,
   Heading,
   Title,
+  Front,
   Abstract,
   Equation,
   List,

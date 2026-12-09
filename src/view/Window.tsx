@@ -88,6 +88,8 @@ import { CitePopup } from './CitePopup.tsx';
 import { ReferencesInspector } from './ReferencesInspector.tsx';
 import { useBib } from './useBib.ts';
 import { counting } from '../latex/numbering.ts';
+import { bibStyleFor, lookOf } from '../latex/front.ts';
+import { frontNode, setFront } from '../editor/front.ts';
 import { appendEntries, plainBib, readBib, shown as shownEntry } from '../latex/bib.ts';
 import type { EntryShown } from '../latex/bib.ts';
 import { bibData, bibFileName, bibFilesText, bibNames, bibPath, natbibTwin, newBibName, setStyleIn, styleIn } from '../latex/references.ts';
@@ -835,7 +837,7 @@ export function Window(props: {
         return false;
       }
       if (!(await writeBib(appendEntries(existing ?? '', fresh.map((e) => e.text)), path))) return false;
-      if (!block && !editor.isDestroyed) insertReferences(editor.view, bibData(name, 'plain'));
+      if (!block && !editor.isDestroyed) insertReferences(editor.view, bibData(name, bibStyleFor(lookOf(preambleNow.current).cls)));
       const what = fresh.length === 1 ? fresh[0].key : `${fresh.length} references`;
       showNote(`Added ${what}${from ? ` from ${from}` : ''} to ${file}${leftOut}`);
       return true;
@@ -883,7 +885,7 @@ export function Window(props: {
     const path = bibPath(docPath, name);
     const existing = await actions.bib.read(path).catch(() => null);
     if (existing === null && !(await writeBib('', path))) return;
-    insertReferences(editor.view, bibData(name, 'plain'));
+    insertReferences(editor.view, bibData(name, bibStyleFor(lookOf(preambleNow.current).cls)));
     if (existing === null) showNote(`Made ${bibFileName(name)} beside the document for its references`);
     openReferences();
   }, [editor, folderFor, actions, writeBib, showNote, openReferences]);
@@ -898,6 +900,20 @@ export function Window(props: {
   // What numbering needs from outside the document: the preamble's
   // theorems and counters, and the .bbl of the last compile.
   const countingNow = useMemo(() => counting(preamble), [preamble]);
+  // How the class prints the paper, for the page's headings and title block.
+  const lookNow = useMemo(() => lookOf(preamble), [preamble]);
+  // The title, authors and date set after \begin{document}, for the panel.
+  const frontNow = useEditorState({ editor, selector: ({ editor: e }) => (e ? ((frontNode(e.state.doc)?.node.attrs.latex as string | undefined) ?? null) : null) });
+  // `what` names the field or action, so each starts its own step of undo.
+  const frontWhat = useRef<string | null>(null);
+  const changeFront = useCallback(
+    (latex: string, what: string) => {
+      if (!editor || editor.isDestroyed) return;
+      setFront(editor.view, latex, what !== frontWhat.current);
+      frontWhat.current = what;
+    },
+    [editor],
+  );
   const natbibNow = useMemo(() => natbibSetup(preamble), [preamble]);
   const bstNow = styleIn(preamble);
   useEffect(() => {
@@ -1233,7 +1249,14 @@ export function Window(props: {
           </aside>
         )}
         <main className={panes ? 'editor-scroll fill plain-bg' : 'editor-scroll fill page-bg'} ref={scroller}>
-          <article className={panes ? 'column' : 'sheet'} ref={setSheet}>
+          <article
+            className={panes ? 'column' : 'sheet'}
+            ref={setSheet}
+            data-cls={lookNow.cls}
+            data-ieee={lookNow.ieee}
+            data-layout={lookNow.layout}
+            data-journal={lookNow.journal}
+          >
             <PreambleContext.Provider value={preamble}>
               <EditorContent editor={editor} className="blocks" />
             </PreambleContext.Provider>
@@ -1244,7 +1267,9 @@ export function Window(props: {
           </article>
         </main>
         {/* The Document panel takes a column on the right, in place of the right pane. */}
-        {docPanel && <DocumentPanel preamble={preamble} onChange={setPreamble} field={docPanel.field} onClose={closeDocPanel} />}
+        {docPanel && (
+          <DocumentPanel preamble={preamble} onChange={setPreamble} front={frontNow} onFront={changeFront} field={docPanel.field} onClose={closeDocPanel} />
+        )}
         {refsPanel && !docPanel && (
           <ReferencesPanel
             editor={editor}

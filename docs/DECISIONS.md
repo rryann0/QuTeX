@@ -271,3 +271,14 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-07: The downloads go on the GitHub releases page; at release time the smaller copy's no-TeX note links the larger download beside MacTeX's page (his pick, as mine).
 - 2026-12-07: The two downloads are committed on `v0.4-step-2` (his yes).
 - 2026-12-07: v0.4 step 2 is merged into `main` and pushed, so step 3 starts from `main` (his yes, after "looks good").
+- 2026-12-07: v0.4 step 3 also teaches the editor to read the title and authors after `\begin{document}` (IEEE's and REVTeX's place for them): the title block shows the title and each author with affiliation and email as the class prints them, the Document panel gets an Authors list, and headings and `\ref` numbers follow the class (I, II for IEEE; none for PRL). Pictures of the title block and panel first (his pick, as mine).
+- 2026-12-07: The home screen shows the five templates in one row: Paper, arXiv, IEEE, APS, Homework (look A, his pick, as mine).
+- 2026-12-07: The arXiv template is a plain preprint: article at 11 pt, 1-inch margins, authblk for affiliations, hyperref for links (his pick, as mine; not Quantum's class).
+- 2026-12-07: IEEE's conference or journal form, and APS's reprint (two columns) or preprint (one column), are the person's choice, not fixed by the template (his answer: "you should be able to choose").
+- 2026-12-08: The Authors list shows every author open, one under the other (look A, his pick, as mine; look B, one line each, comes out).
+- 2026-12-08: IEEE's conference or journal and APS's reprint or preprint are chosen in the Document panel's Layout only; the tiles stay one click (his pick, as mine; the tile switch comes out).
+- 2026-12-08: Picking Journal in an IEEE paper rewrites its authors in IEEE's journal form (names in `\author`, each affiliation and email in a `\thanks` footnote), and Conference writes them back as author blocks (his pick, as mine).
+- 2026-12-08: A `\ref` LaTeX prints as nothing (a section in Physical Review Letters) shows in the editor as a faint "no number" chip; the PDF is unchanged (his pick, as mine).
+- 2026-12-08: One author with no affiliation or email shows as one Name field with Add author under it, which opens the full list (his pick, as mine).
+- 2026-12-08: Beside Add author, the one-field author has "Affiliation and email" ("Affiliation" in authblk), which opens the full list at Affiliation; once opened the list stays open (mine, building his pick, so one author can get those fields without adding a second).
+- 2026-12-08: Going to IEEE's journal form joins an affiliation's lines with commas, as the footnote is one line; going back to Conference keeps that one line (mine; splitting it again would be a guess).

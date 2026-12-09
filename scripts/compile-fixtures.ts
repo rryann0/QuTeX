@@ -78,7 +78,9 @@ const allEdited = (doc: TexDocument): TexDocument => {
 function auxNumbers(aux: string): { labels: Map<string, string>; cites: Map<string, string> } {
   const unbrace = (s: string) => (/^\{[^{}]*\}$/.test(s) ? s.slice(1, -1) : s);
   const labels = new Map<string, string>();
-  for (const m of aux.matchAll(/\\newlabel\{([^{}@]*)\}\{\{((?:[^{}]|\{[^{}]*\})*)\}/g)) labels.set(m[1], unbrace(m[2]));
+  // IEEEtran writes \mbox{I-A}1 and REVTeX I\,A (a thin space) for a section's number.
+  const plain = (s: string) => s.replace(/\\mbox\s*\{([^{}]*)\}/g, '$1').replace(/\\,/g, '\u2009');
+  for (const m of aux.matchAll(/\\newlabel\{([^{}@]*)\}\{\{((?:[^{}]|\{[^{}]*\})*)\}/g)) labels.set(m[1], plain(unbrace(m[2])));
   const cites = new Map<string, string>();
   // natbib's holds braces three deep and more: {{5}{1997{}}{{Bennett\ \emph
   // {et~al.}}}{{…}}} with REVTeX, so its argument is read to its closing brace.

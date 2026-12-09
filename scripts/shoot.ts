@@ -17,6 +17,7 @@
 //   node scripts/shoot.ts v0.3-step-5 cite             v0.3 step 5: citations: chips, the References block and panel, the picker, Style, a written list
 //   node scripts/shoot.ts v0.4-step-1 popup            v0.4 step 1: the cite chip's popup, Use natbib, natbib's other commands, REVTeX
 //   node scripts/shoot.ts v0.4-step-2 tectonic         v0.4 step 2: QuTeX's own TeX: its first download, a later one, no internet, Settings
+//   node scripts/shoot.ts v0.4-step-3-round-2 templates  v0.4 step 3, round 2: title blocks, headings and the Document panel by class
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -38,7 +39,7 @@ import { blochFrom } from '../src/sim/bloch.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
-const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation', 'narrow', 'histogram', 'image', 'bloch', 'cite', 'popup' or 'tectonic': one set of pictures alone
+const only = process.argv[3]; // 'compiling', 'home', 'circuits', 'editor', 'notices', 'reach', 'colour', 'notation', 'narrow', 'histogram', 'image', 'bloch', 'cite', 'popup', 'tectonic' or 'templates': one set of pictures alone
 const out = fileURLToPath(new URL(`../screens/${folder}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const paper = fileURLToPath(new URL('../assets-inbox/paper.tex', import.meta.url));
@@ -2383,9 +2384,230 @@ const tectonic: CompileShot[] = [
   },
 ];
 
+// v0.4 step 3: the title block, headings and \ref numbers as each class
+// prints them, and the Document panel's Layout and Authors. Round 3 (his
+// picks of 2026-12-08): IEEE's journal form, one author as one field, and the
+// "no number" tag for a \ref that prints nothing.
+const allTiles = (page: Page) =>
+  page.waitForFunction(() => document.querySelectorAll('.home .tpl-canvas canvas[data-rendered="yes"]').length === 5, null, { timeout: 10000 });
+async function fillRecent(page: Page) {
+  const files: [string, string, number][] = [
+    ['~/Documents/Papers/phase-estimation.tex', 'Notes on phase estimation', 0],
+    ['~/Documents/Courses/PHYS 470/hw3.tex', 'Homework 3', DAY],
+    ['~/Documents/Papers/harmony.tex', 'Harmony from Grover’s search', 7 * DAY],
+  ];
+  for (const [path, title] of [...files].reverse()) {
+    await inPage(page, (q, [p, t]: string[]) => {
+      q.fake.put(p, `\\documentclass{article}\n\\title{${t}}\n\\begin{document}\nx\n\\end{document}\n`);
+      return q.open(p);
+    }, [path, title]);
+    await page.waitForSelector(`.titlebar .docname:has-text("${path.slice(path.lastIndexOf('/') + 1)}")`);
+  }
+  await inPage(page, (q, f: [string, string, number][]) => {
+    for (const [path, , ago] of f) q.fake.changed.set(path, Date.now() - ago);
+    return q.home();
+  }, files);
+  await page.waitForSelector('.recent li:nth-child(5)');
+  await allTiles(page);
+}
+// A template's tile pressed and the Save dialog answered: the new document.
+async function fromTile(page: Page, name: string, path: string) {
+  await allTiles(page);
+  await inPage(page, (q, p: string) => void q.fake.answers.push(p), path);
+  await page.getByRole('button', { name: new RegExp(`^${name}:`) }).click();
+  await page.waitForSelector(`.titlebar .docname:has-text("${path.slice(path.lastIndexOf('/') + 1)}")`);
+  await compiledNow(page);
+}
+async function openIn(page: Page, path: string, text: string) {
+  await inPage(page, (q, [p, t]: string[]) => {
+    q.fake.put(p, t);
+    return q.open(p);
+  }, [path, text]);
+  await page.waitForSelector(`.titlebar .docname:has-text("${path.slice(path.lastIndexOf('/') + 1)}")`);
+  await compiledNow(page);
+}
+// Sample pages on a public topic, marked as samples; unknown names in brackets.
+const SAMPLE_BODY = String.raw`\section{Introduction}\label{sec:intro}
+Grover's search finds one marked item among $N$ in about $\frac{\pi}{4}\sqrt{N}$ queries. Section~\ref{sec:circuit} builds the circuit for two qubits, and Section~\ref{sec:oracle} its oracle.
+
+\section{The circuit}\label{sec:circuit}
+
+\subsection{Two qubits}\label{sec:two}
+With $N = 4$ one query finds the marked state.
+
+\subsubsection{The oracle}\label{sec:oracle}
+The oracle flips the sign of the marked state.
+
+\end{document}
+`;
+const SAMPLE_ABSTRACT = String.raw`\begin{abstract}
+A sample page: Grover's search on two qubits, which finds the marked state with one query.
+\end{abstract}`;
+const IEEE_SAMPLE = String.raw`\documentclass[conference]{IEEEtran}
+\usepackage{amsmath}
+
+\begin{document}
+
+\title{Grover's search on two qubits [sample]}
+\author{\IEEEauthorblockN{[Author 1]}
+\IEEEauthorblockA{[Affiliation 1]\\
+{[City, Country]}\\
+{[Email]}}
+\and
+\IEEEauthorblockN{[Author 2]}
+\IEEEauthorblockA{[Affiliation 2]\\
+{[Email]}}}
+
+\maketitle
+
+${SAMPLE_ABSTRACT}
+
+\begin{IEEEkeywords}
+quantum search, amplitude amplification
+\end{IEEEkeywords}
+
+${SAMPLE_BODY}`;
+const APS_SAMPLE = String.raw`\documentclass[aps,pra,reprint,amsmath,amssymb]{revtex4-2}
+
+\begin{document}
+
+\title{Grover's search on two qubits [sample]}
+\author{[Author 1]}
+\email{[Email]}
+\author{[Author 2]}
+\affiliation{[Affiliation 1]}
+\author{[Author 3]}
+\affiliation{[Affiliation 2]}
+\date{\today}
+
+${SAMPLE_ABSTRACT}
+
+\maketitle
+
+${SAMPLE_BODY}`;
+const ARXIV_SAMPLE = String.raw`\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage[margin=1in]{geometry}
+\usepackage{authblk}
+\usepackage{hyperref}
+
+\title{Grover's search on two qubits [sample]}
+\author[1]{[Author 1]}
+\author[1,2]{[Author 2]}
+\affil[1]{[Affiliation 1]}
+\affil[2]{[Affiliation 2]}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+${SAMPLE_ABSTRACT}
+
+${SAMPLE_BODY}`;
+const inPanesWithPdf = (path: string, text: string) => async (page: Page) => {
+  await openIn(page, path, text);
+  await toPanes(page);
+  await pdfDrawn(page);
+};
+const withPanel = (path: string, text: string) => async (page: Page) => {
+  await openIn(page, path, text);
+  await page.locator('.titlebar .docname').click();
+  await page.waitForSelector('.doc-panel .dp-authors');
+};
+// The IEEE sample, and Journal picked in the panel's Layout.
+async function toJournal(page: Page) {
+  await withPanel('~/Documents/Papers/ieee/sample.tex', IEEE_SAMPLE)(page);
+  await page.locator('.doc-panel').getByRole('radio', { name: 'Journal' }).click();
+  await page.waitForFunction(() => (window as unknown as { currentTex: () => string }).currentTex().includes('\\thanks'));
+  await page.waitForTimeout(200);
+}
+const templates: CompileShot[] = [
+  {
+    png: 'new-ieee.png',
+    about: 'IEEE pressed and saved: the title block draws the author block as IEEE prints it (name, affiliation, email; no date), “Abstract—” and “Index Terms—” run in, and “I. Introduction” in small capitals. The Document panel opens at Title, with Layout (Conference or Journal) above it and the Authors list under it.',
+    run: (page) => fromTile(page, 'IEEE', '~/Documents/Papers/ieee/paper.tex'),
+  },
+  {
+    png: 'new-aps.png',
+    about: 'APS pressed: REVTeX’s look, the title bold, the affiliation in italics, “(Dated: …)” and the email as a ∗ footnote; no “Abstract” heading in reprint, and no section number, as PRL prints none. The panel has Layout (Reprint or Preprint) and Journal, then Title, Authors with Email, and Date.',
+    run: (page) => fromTile(page, 'APS', '~/Documents/Papers/aps/paper.tex'),
+  },
+  {
+    png: 'new-arxiv.png',
+    about: 'arXiv pressed: the affiliation (authblk’s \\affil) now shows under the author. No Layout row: one layout. Authors has no Email field, as authblk has no email command.',
+    run: (page) => fromTile(page, 'arXiv', '~/Documents/Papers/arxiv/paper.tex'),
+  },
+  {
+    png: 'authors-ieee.png',
+    about: 'The Authors list with two authors (look A, his pick): each open, one under the other, with Name, Affiliation (a line per line under the name) and Email, Remove on the right, and Add author at the foot. Sample: an IEEE conference page.',
+    run: withPanel('~/Documents/Papers/ieee/sample.tex', IEEE_SAMPLE),
+  },
+  {
+    png: 'ieee-journal-panel.png',
+    about: 'The same page with Journal picked in Layout: the authors are rewritten in IEEE’s journal form, \\author{[Author 1]\\thanks{[Affiliation 1], [City, Country] (e-mail: [Email]).} and [Author 2]\\thanks{…}}. Affiliation is one line per author now, as it becomes one footnote, and the hint under the list says so. The title block shows the names in a line and the footnotes without marks.',
+    run: toJournal,
+  },
+  {
+    png: 'ieee-journal-panes.png',
+    about: 'That page beside its PDF, compiled by pdfLaTeX: “[Author 1] and [Author 2]” under the title, and each affiliation and email a footnote at the foot of the first column, unmarked, as IEEEtran prints them. Picking Conference writes the author blocks back (the affiliation stays one line).',
+    run: async (page) => {
+      await toJournal(page);
+      const text = await page.evaluate(() => (window as unknown as { currentTex: () => string }).currentTex());
+      await page.keyboard.press('Escape');
+      await inPanesWithPdf('~/Documents/Papers/ieee/journal.tex', text)(page);
+    },
+  },
+  {
+    png: 'ieee-panes.png',
+    about: 'The IEEE sample beside its PDF: two author blocks side by side; headings “I. Introduction”, “A. Two qubits” in italics, “1) The oracle:”; Section~\\ref shows I, II and II-A1 as the PDF does. The editor keeps one column.',
+    run: inPanesWithPdf('~/Documents/Papers/ieee/sample.tex', IEEE_SAMPLE),
+  },
+  {
+    png: 'aps-pra-panes.png',
+    about: 'An APS sample in Physical Review A, reprint, beside its PDF: authors with the same affiliation joined (“[Author 1] and [Author 2]”) over it, the email a ∗ footnote; headings “I. INTRODUCTION” centred in bold capitals, “A. Two qubits”, “1. The oracle” in italics; \\ref gives I, II and II A 1.',
+    run: inPanesWithPdf('~/Documents/Papers/aps/pra.tex', APS_SAMPLE),
+  },
+  {
+    png: 'prl-no-number.png',
+    about: 'The APS sample in Physical Review Letters (reprint), beside its PDF. PRL numbers no sections, so Section~\\ref prints nothing in the PDF (“Section builds the circuit”); the editor shows a faint “no number” tag in its place, which the PDF doesn’t have. Pointed at, it says why.',
+    run: inPanesWithPdf('~/Documents/Papers/aps/prl.tex', APS_SAMPLE.replace('aps,pra,reprint', 'aps,prl,reprint')),
+  },
+  {
+    png: 'arxiv-panes.png',
+    about: 'An arXiv sample with two authors at different places beside its PDF: authblk numbers the affiliations, and the editor does too.',
+    run: inPanesWithPdf('~/Documents/Papers/arxiv/sample.tex', ARXIV_SAMPLE),
+  },
+  {
+    png: 'new-paper.png',
+    about: 'Paper pressed: one author with no affiliation or email, so the panel shows one Author field (as before this step), with Add author and Affiliation and email under it.',
+    run: (page) => fromTile(page, 'Paper', '~/Documents/Papers/harmony.tex'),
+  },
+  {
+    png: 'paper-affiliation.png',
+    about: 'Affiliation and email pressed: the full list opens for the one author, at Affiliation. It stays open from then on, even if the fields are emptied again.',
+    run: async (page) => {
+      await fromTile(page, 'Paper', '~/Documents/Papers/harmony.tex');
+      await page.getByRole('button', { name: 'Affiliation and email' }).click();
+      await page.waitForTimeout(150);
+    },
+  },
+  {
+    png: 'new-homework.png',
+    about: 'Homework pressed: \\author{[Your name]} is one Author field too, with the same two buttons.',
+    run: (page) => fromTile(page, 'Homework', '~/Documents/Courses/hw4/homework.tex'),
+  },
+  {
+    png: 'home.png',
+    about: 'Home: the five tiles in one row, each one click, with no layout choice under IEEE or APS (his pick: the choice is in the Document panel only).',
+    run: fillRecent,
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const texTest = (r: object) =>

@@ -1,0 +1,40 @@
+% A sample page: REVTeX's section numbers in Physical Review Letters: none,
+% and \ref prints nothing for a section; checked against pdfLaTeX's .aux by
+% npm run test:tex.
+\documentclass[aps,prl,reprint,amsmath,amssymb]{revtex4-2}
+\usepackage{braket}
+
+\begin{document}
+
+\title{Grover's search on two qubits [sample]}
+\author{[Author]}
+\affiliation{[Affiliation]}
+
+\begin{abstract}
+A sample page.
+\end{abstract}
+
+\maketitle
+
+\section{Introduction}\label{sec:intro}
+Grover's search finds one marked item among $N$ in about $\frac{\pi}{4}\sqrt{N}$ queries, Eq.~(\ref{eq:queries}).
+\begin{equation}
+k \approx \frac{\pi}{4}\sqrt{N} \label{eq:queries}
+\end{equation}
+Section~\ref{sec:circuit} builds the circuit, Section~\ref{sec:two} for two qubits, and Section~\ref{sec:oracle} its oracle.
+
+\section{The circuit}\label{sec:circuit}
+
+\subsection{Two qubits}\label{sec:two}
+With $N = 4$ one query finds the marked state.
+
+\subsubsection{The oracle}\label{sec:oracle}
+The oracle flips the sign of the marked state:
+\begin{equation}
+O\ket{x} = (-1)^{f(x)}\ket{x}. \label{eq:oracle}
+\end{equation}
+
+\section{After}\label{sec:after}
+A label after a section, Section~\ref{sec:after}.
+
+\end{document}
