@@ -1,6 +1,8 @@
 // Step 5 in the real editor, in Playwright's WebKit, on the disk and dialogs
 // the page holds in memory (src/file/fake.ts): the home screen, a new
-// document from a template, Recent and the samples, ⌘N, the Document panel
+// document from a template, Recent and the samples, the Home button (a
+// window for each document since v0.4 step 4: npm run test:windows checks
+// the rest of that), the Document panel
 // (its fields, its code box, undo), the \usepackage lines added for a block,
 // the title block opening the panel, and Settings' "Layout for documents"
 // and Autosave.
@@ -182,11 +184,11 @@ try {
     check('all of it saved', await untilOnDisk(page, path, (t) => t?.includes('\\author{100\\% sure}') ?? false));
   }
 
-  // ---- Recent, ⌘N and the samples ----------------------------------------------
+  // ---- Recent, the Home button and the samples ------------------------------------
   {
     await home(page);
     const names = await recentNames(page);
-    check('⌘N shows the home screen, the document just closed first in Recent', names[0] === 'harmony.tex' && names.at(-1) === 'homework-sample.tex', String(names));
+    check('the home screen again, the document just closed first in Recent', names[0] === 'harmony.tex' && names.at(-1) === 'homework-sample.tex', String(names));
     const row = await page.locator('.recent li').first().innerText();
     check('Recent gives the folder and when it was edited', row.includes('/Users/sample/Documents') && row.includes('Edited today'), row);
     await inPage(page, (q) => q.fake.put('/Users/sample/gone.tex', '\\documentclass{article}\n\\begin{document}\nx\n\\end{document}\n'), null);
@@ -202,20 +204,21 @@ try {
     await page.locator('.recent button', { hasText: 'harmony.tex' }).click();
     await page.waitForSelector('.ProseMirror');
     check('a Recent row opens its file', (await titleShown(page)) === 'Harmony from Grover’s search');
-    // The Home button (his rule: a main feature has a button) goes home as ⌘N does.
+    // The Home button (his rule: a main feature has a button) asks for the
+    // home screen's window, as ⌘N does, and the document stays (v0.4 step 4).
+    await inPage(page, (q) => void q.fake.windows.splice(0), null);
     await page.getByRole('button', { name: 'Home' }).first().click();
-    await page.waitForSelector('.home');
-    check('the Home button goes to the home screen', (await page.locator('.home').count()) === 1 && (await page.locator('.ProseMirror').count()) === 0);
-    await page.locator('.recent button', { hasText: 'harmony.tex' }).click();
-    await page.waitForSelector('.ProseMirror');
-    // With autosave off, ⌘N asks first; Cancel stays.
+    await page.waitForTimeout(150);
+    const wanted = await inPage(page, (q) => q.fake.windows.splice(0), null);
+    check('the Home button asks for the home window and leaves the document open', wanted.join() === 'home' && (await page.locator('.ProseMirror').count()) === 1, wanted.join());
+    // With autosave off, closing asks first; Cancel stays.
     await inPage(page, (q) => q.setAutosave(false), null);
     await page.locator('.ProseMirror > p').first().click();
     await page.keyboard.type('x');
     await answer(page, 'cancel');
     await inPage(page, (q) => q.home(), null);
     await page.waitForTimeout(150);
-    check('⌘N with unsaved changes asks, and Cancel stays', (await asked(page)).some((a) => a.startsWith('Do you want to save')) && (await page.locator('.home').count()) === 0);
+    check('closing with unsaved changes asks, and Cancel stays', (await asked(page)).some((a) => a.startsWith('Do you want to save')) && (await page.locator('.home').count()) === 0);
     await answer(page, 'dont-save');
     await home(page);
     await inPage(page, (q) => q.setAutosave(true), null);

@@ -5,6 +5,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { listenHere } from '../file/windows.ts';
 
 // Which TeX compiles (v0.4 step 2): the installed one (latexmk and
 // pdfLaTeX) or the Tectonic inside the app (XeLaTeX).
@@ -84,7 +85,8 @@ export const tauriBuilder: Builder = {
   },
   placePdf: (pdf, tex) => invoke('place_pdf', { pdf, tex }),
   openMacTeXPage: () => invoke('open_mactex_page'),
-  onFetching: (listener) => unlistenLater(listen<{ key: string; files: number }>('tex-fetching', (e) => listener(e.payload.files))),
+  // Sent to the window whose compile it is (v0.4 step 4: a window for each document).
+  onFetching: (listener) => unlistenLater(listenHere<{ key: string; files: number }>('tex-fetching', (e) => listener(e.payload.files))),
   onTexChanged: (listener) => unlistenLater(listen('tex-changed', () => listener())),
 };
 

@@ -1,15 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the main window's page may ask of the back end",
+  "description": "What a document's window (or the home screen's) may ask of the back end",
   "windows": [
-    "main"
+    "doc-*"
   ],
   "permissions": [
     "core:default",
     "core:window:allow-set-title",
     "core:window:allow-start-dragging",
     "core:window:allow-close",
+    "core:window:allow-set-focus",
+    "core:window:allow-unminimize",
     "core:window:allow-destroy",
     "dialog:allow-open",
     "dialog:allow-save",

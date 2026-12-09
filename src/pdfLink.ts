@@ -1,12 +1,15 @@
-// Page's PDF window gets its PDF from the main window (docs/SPEC.md, "The
-// main window": the PDF opens in its own window, which can go on another
-// screen). The main window sends what the PDF window shows whenever it
-// changes, and again when the PDF window says it has opened. In the app this
-// goes through Tauri's events; in a plain browser (the checks in scripts/),
-// between two tabs.
+// Page's PDF window gets its PDF from its document's window (docs/SPEC.md,
+// "The main window": the PDF opens in its own window, which can go on
+// another screen). The document's window sends what the PDF window shows
+// whenever it changes, and again when the PDF window says it has opened. In
+// the app this goes through Tauri's events, from `doc-<n>` to `pdf-<n>` and
+// back (a window for each document, v0.4 step 4); in a plain browser (the
+// checks in scripts/), between two tabs.
 
 import { isTauri } from '@tauri-apps/api/core';
-import { emitTo, listen } from '@tauri-apps/api/event';
+import { emitTo } from '@tauri-apps/api/event';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { listenHere } from './file/windows.ts';
 import type { ShownPdf } from './compile/compiler.ts';
 import type { NoteState } from './view/PdfNote.tsx';
 
@@ -26,13 +29,29 @@ export interface PdfLink {
 const SHOWN = 'pdf-shown';
 const READY = 'pdf-window-ready';
 
+// This window's partner: `pdf-<n>` for `doc-<n>`, and back.
+function partner(): string | null {
+  try {
+    const label = getCurrentWebviewWindow().label;
+    if (label.startsWith('doc-')) return `pdf-${label.slice(4)}`;
+    if (label.startsWith('pdf-')) return `doc-${label.slice(4)}`;
+  } catch {
+    // no window to name (the security-policy check)
+  }
+  return null;
+}
+
 function tauriLink(): PdfLink {
   const off = (p: Promise<() => void>) => () => void p.then((stop) => stop());
+  const to = (event: string, payload?: unknown) => {
+    const label = partner();
+    if (label) void emitTo(label, event, payload).catch(() => {});
+  };
   return {
-    send: (shown) => void emitTo('pdf', SHOWN, shown).catch(() => {}),
-    onReady: (f) => off(listen(READY, () => f())),
-    onShown: (f) => off(listen<PdfShown>(SHOWN, (e) => f(e.payload))),
-    ready: () => void emitTo('main', READY).catch(() => {}),
+    send: (shown) => to(SHOWN, shown),
+    onReady: (f) => off(listenHere(READY, () => f())),
+    onShown: (f) => off(listenHere<PdfShown>(SHOWN, (e) => f(e.payload))),
+    ready: () => to(READY),
   };
 }
 

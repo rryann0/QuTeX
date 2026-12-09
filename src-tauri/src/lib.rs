@@ -1,7 +1,7 @@
 //! The app's back end: kept thin (docs/RESEARCH.md). It reads and writes
 //! `.tex` files, keeps recovery copies and the app's settings, runs latexmk
-//! or the bundled Tectonic,
-//! opens the PDF window, makes the menus and copies text to the pasteboard. Everything about LaTeX, about
+//! or the bundled Tectonic, keeps a window for each document (windows.rs),
+//! opens the PDF windows, makes the menus and copies text to the pasteboard. Everything about LaTeX, about
 //! when to save and when to compile lives in the TypeScript front end
 //! (src/latex/, src/file/, src/compile/).
 
@@ -17,10 +17,11 @@ mod quit;
 mod recovery;
 mod settings;
 mod tectonic;
+mod windows;
 
 use std::path::{Path, PathBuf};
 use tauri::menu::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 /// The text of a UTF-8 file, exactly as stored, and its stamp.
 #[tauri::command]
@@ -202,13 +203,15 @@ struct Fetching {
 
 /// Compiles the document's text as the window shows it. `key` names its
 /// build folder (the file's path, or "sample"); `folder` is the document's
-/// folder, where TeX looks for the files it reads.
+/// folder, where TeX looks for the files it reads. How many files Tectonic
+/// has fetched goes to the window that asked.
 #[tauri::command]
-async fn compile<R: Runtime>(app: AppHandle<R>, key: String, name: String, folder: Option<String>, text: String) -> Result<compile::Compiled, String> {
+async fn compile<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, key: String, name: String, folder: Option<String>, text: String) -> Result<compile::Compiled, String> {
     let build = compile::build_dir(&cache_dir(&app)?, &key, &name);
     let engine = engine_now(&app)?;
+    let label = window.label().to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        let fetching = |files: usize| drop(app.emit("tex-fetching", Fetching { key: key.clone(), files }));
+        let fetching = |files: usize| drop(app.emit_to(label.as_str(), "tex-fetching", Fetching { key: key.clone(), files }));
         compile::compile(&engine, &build, &name, folder.as_deref().map(Path::new), &text, compile::TIME_LIMIT, &fetching)
     })
     .await
@@ -432,34 +435,26 @@ fn open_mactex_page() -> Result<(), String> {
     Ok(())
 }
 
-const PDF_WINDOW: &str = "pdf";
 const SETTINGS_WINDOW: &str = "settings";
 
-/// Page's PDF window (docs/SPEC.md: it can go on another screen). The page in
-/// it knows it is the PDF window by its label, and gets the PDF from the main
-/// window.
+/// Page's PDF window for the document in `window` (docs/SPEC.md: it can go
+/// on another screen), `pdf-<n>` for `doc-<n>`. The page in it knows it is a
+/// PDF window by its label, and gets the PDF from its document's window.
 #[tauri::command]
-fn open_pdf_window<R: Runtime>(app: AppHandle<R>, title: String) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window(PDF_WINDOW) {
+async fn open_pdf_window<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, title: String) -> Result<(), String> {
+    let label = windows::pdf_of(window.label()).ok_or("Only a document's window has a PDF window.")?;
+    if let Some(w) = app.get_webview_window(&label) {
         let _ = w.set_title(&title);
         let _ = w.unminimize();
         return w.set_focus().map_err(|e| e.to_string());
     }
-    WebviewWindowBuilder::new(&app, PDF_WINDOW, WebviewUrl::App("index.html".into()))
+    WebviewWindowBuilder::new(&app, label, WebviewUrl::App("index.html".into()))
         .title(title)
         .inner_size(720.0, 900.0)
         .min_inner_size(360.0, 320.0)
         .build()
         .map(|_| ())
         .map_err(|e| e.to_string())
-}
-
-/// Closes Page's PDF window (the home screen shows no document).
-#[tauri::command]
-fn close_pdf_window<R: Runtime>(app: AppHandle<R>) {
-    if let Some(w) = app.get_webview_window(PDF_WINDOW) {
-        let _ = w.destroy();
-    }
 }
 
 /// The Settings window (QuTeX > Settings…, ⌘,). The page in it knows it is
@@ -491,29 +486,59 @@ fn open_settings_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
 /// A `.tex` file named when the app was started (`qutex paper.tex`), as an
 /// absolute path.
-#[tauri::command]
 fn launch_path() -> Option<String> {
     let arg = std::env::args().skip(1).find(|a| !a.starts_with('-'))?;
     let path = std::fs::canonicalize(arg).ok()?;
     path.is_file().then(|| path.to_string_lossy().into_owned())
 }
 
-/// The page listens for quit requests from now on (src/quit.rs).
+// ---- A window for each document (windows.rs; v0.4 step 4) ----
+
+/// What the window's page shows first.
 #[tauri::command]
-fn quit_ready() {
-    #[cfg(target_os = "macos")]
-    quit::ready();
+fn window_start<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) -> windows::Start {
+    windows::registry(&app).start(window.label())
 }
 
-/// The page's answer to a quit request: quit, or stay.
+/// The window shows `key` from now on (a file's path, `sample:<name>`, or
+/// nothing for the home screen). False when another window shows it: that
+/// one comes forward instead.
 #[tauri::command]
-fn quit_reply<R: Runtime>(app: AppHandle<R>, quit: bool) {
-    #[cfg(target_os = "macos")]
-    let _ = app.run_on_main_thread(move || quit::reply(quit));
-    #[cfg(not(target_os = "macos"))]
-    if quit {
-        app.exit(0);
+fn window_shows<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, key: Option<String>) -> bool {
+    let shown = windows::registry(&app).shows(window.label(), key.as_deref().map(windows::key_of));
+    match shown {
+        Ok(()) => true,
+        Err(other) => {
+            windows::bring(&app, &other);
+            false
+        }
     }
+}
+
+/// Opens a `.tex` file in a window of its own, or brings forward the one
+/// that shows it.
+#[tauri::command]
+async fn open_document<R: Runtime>(app: AppHandle<R>, path: String) -> Result<(), String> {
+    windows::open_document(&app, &path)
+}
+
+/// ⌘N and the Home button: the home screen's window, made or brought forward.
+#[tauri::command]
+async fn open_home<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    windows::open_home(&app)
+}
+
+/// The window's page listens for the quit question from now on (src/quit.rs).
+#[tauri::command]
+fn quit_ready<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) {
+    windows::registry(&app).ready(window.label());
+}
+
+/// A window's answer to the quit question: quit, or stay.
+#[tauri::command]
+fn quit_reply<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, quit: bool) {
+    let answer = windows::registry(&app).answered(window.label(), quit);
+    windows::quit_next(&app, answer, Some(window.label()));
 }
 
 const NEW: &str = "new";
@@ -532,7 +557,8 @@ struct AutosaveItem<R: Runtime>(CheckMenuItem<R>);
 /// app's menu, and New… (⌘N, the home screen), Open… (⌘O), Save (⌘S),
 /// Autosave and Compile (⌘↩) in File. Quitting asks about unsaved changes
 /// (src/quit.rs). The menu takes ⌘↩ before the page sees it, so it compiles
-/// even while an equation or a raw LaTeX block has the keyboard.
+/// even while an equation or a raw LaTeX block has the keyboard. The Window
+/// menu is macOS's, which lists the open windows (v0.4 step 4).
 fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let info = app.package_info();
     let about = AboutMetadata {
@@ -594,8 +620,11 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         ],
     )?;
     let view = Submenu::with_items(app, "View", true, &[&PredefinedMenuItem::fullscreen(app, None)?])?;
-    let window = Submenu::with_items(
+    // Tauri gives macOS the menu with this id as the Window menu, which then
+    // lists the open windows.
+    let window = Submenu::with_id_and_items(
         app,
+        tauri::menu::WINDOW_SUBMENU_ID,
         "Window",
         true,
         &[
@@ -609,16 +638,34 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window, &help])
 }
 
+/// Makes or brings forward the home screen's window, away from the menu's
+/// own call (a window made inside it can wait on the main thread); with
+/// `pick`, the Open dialog over it.
+fn home_later<R: Runtime>(app: &AppHandle<R>, pick: bool) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let made = if pick { windows::open_picking(&handle) } else { windows::open_home(&handle) };
+        if let Err(e) = made {
+            eprintln!("QuTeX couldn't open the home screen: {e}");
+        }
+    });
+}
+
 fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
     match id {
-        // The front end shows the dialogs and does the reading and saving.
-        NEW => drop(app.emit("menu-new", ())),
+        // The page in front shows the dialogs and does the reading and
+        // saving; the menu's commands go to it alone (windows.rs).
+        NEW => home_later(app, false),
         SETTINGS => drop(open_settings_window(app)),
-        OPEN => drop(app.emit("menu-open", ())),
-        SAVE => drop(app.emit("menu-save", ())),
-        COMPILE => drop(app.emit("menu-compile", ())),
-        UNDO => drop(app.emit("menu-undo", ())),
-        REDO => drop(app.emit("menu-redo", ())),
+        OPEN => {
+            if !windows::send(app, "menu-open") {
+                home_later(app, true);
+            }
+        }
+        SAVE => drop(windows::send(app, "menu-save")),
+        COMPILE => drop(windows::send(app, "menu-compile")),
+        UNDO => drop(windows::send(app, "menu-undo")),
+        REDO => drop(windows::send(app, "menu-redo")),
         AUTOSAVE => {
             // The menu has already ticked or unticked the item.
             let on = app.state::<AutosaveItem<R>>().0.is_checked().unwrap_or(true);
@@ -637,23 +684,33 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .menu(menu)
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
-        // The PDF window belongs to the document in the main window, and
-        // Settings to the app, which goes when the main window does.
+        .manage(windows::Windows::new())
+        // Which document window is in front; a PDF window belongs to its
+        // document's and goes with it.
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
-                for label in [PDF_WINDOW, SETTINGS_WINDOW] {
-                    if let Some(w) = window.app_handle().get_webview_window(label) {
+            let app = window.app_handle();
+            match event {
+                WindowEvent::Focused(true) => {
+                    if let Some(doc) = windows::owner(window.label()) {
+                        windows::registry(app).front(&doc);
+                    }
+                }
+                WindowEvent::Destroyed if window.label().starts_with(windows::DOC) => {
+                    let answer = windows::registry(app).removed(window.label());
+                    windows::quit_next(app, answer, None);
+                    if let Some(w) = windows::pdf_of(window.label()).and_then(|l| app.get_webview_window(&l)) {
                         let _ = w.destroy();
                     }
                 }
+                _ => {}
             }
         })
         .setup(|app| {
             #[cfg(target_os = "macos")]
             {
                 let handle = app.handle().clone();
-                // Only the main window's page answers; with it gone, quit at once.
-                quit::install(move || handle.get_webview_window("main").is_some() && handle.emit("quit-requested", ()).is_ok());
+                // Each window's page answers in turn; with none, quit at once.
+                quit::install(move || windows::ask_quit(&handle));
             }
             #[cfg(not(target_os = "macos"))]
             let _ = app;
@@ -696,17 +753,42 @@ pub fn run() {
             free_figure,
             open_qiskit_page,
             open_pdf_window,
-            close_pdf_window,
-            launch_path,
+            window_start,
+            window_shows,
+            open_document,
+            open_home,
             quit_ready,
             quit_reply
         ])
         .build(tauri::generate_context!())
         .expect("the app failed to start")
-        .run(|_app, event| {
-            if let tauri::RunEvent::Exit = event {
+        .run(|app, event| match event {
+            // The first window: the files the app was given, or else the
+            // home screen (or unsaved changes kept from last time).
+            tauri::RunEvent::Ready => windows::launch(app, launch_path()),
+            // Open With > QuTeX in Finder, or files dropped on the Dock's icon.
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            tauri::RunEvent::Opened { urls } => {
+                windows::from_finder(app, urls.iter().filter_map(|u| u.to_file_path().ok()).map(|p| p.to_string_lossy().into_owned()).collect());
+            }
+            // A click on the Dock's icon with no document window open, or
+            // all of them in the Dock.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { has_visible_windows, .. } => {
+                let front = windows::registry(app).in_front();
+                match front {
+                    None => home_later(app, false),
+                    Some(label) if !has_visible_windows => windows::bring(app, &label),
+                    Some(_) => {}
+                }
+            }
+            // The last window closed: QuTeX stays, in the Dock with its
+            // menu bar, as Pages does (his pick of 2026-12-08).
+            tauri::RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            tauri::RunEvent::Exit => {
                 compile::stop_all();
                 python::stop_all();
             }
+            _ => {}
         });
 }

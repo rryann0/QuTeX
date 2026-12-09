@@ -1,15 +1,19 @@
-// The app's window: the home screen when no document is open, or a document.
-// At start it opens a .tex file named on the command line, or offers back
-// unsaved changes kept from last time, or shows the home screen. File > New…
-// (⌘N) closes the document shown (asking about unsaved changes, as closing
-// does) and shows the home screen; File > Open… (⌘O) opens any .tex file.
+// A window of the app: the home screen, or one document (v0.4 step 4: a
+// window for each document; the back end keeps them, src-tauri/src/windows.rs,
+// and src/file/windows.ts asks it). A window starts as the back end says: the
+// app's first window offers back unsaved changes kept from last time or shows
+// the home screen, and a window made for a file opens it. File > New… (⌘N)
+// and the Home button bring the home screen's window forward, or make one;
+// the document stays open. Picking a template, a Recent file or a sample on
+// the home screen turns its window into that document; File > Open… (⌘O)
+// does the same there, and from a document opens the file in a window of its
+// own. A file already open in a window brings that window forward instead.
 // The saving rules are in src/file/session.ts, the compiling rules in
 // src/compile/compiler.ts. Each document opens in the layout Settings says
 // (src/settings.ts).
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { TexDocument } from './latex/model.ts';
 import type { FieldName } from './latex/preamble.ts';
@@ -22,6 +26,8 @@ import { devBib, tauriBib } from './file/bib.ts';
 import { devOpened } from './file/python.ts';
 import { refreshPython } from './view/pythonStatus.ts';
 import { Session } from './file/session.ts';
+import { fakeWindows, listenHere, sampleKey, tauriWindows } from './file/windows.ts';
+import type { Windows } from './file/windows.ts';
 import { Compiler } from './compile/compiler.ts';
 import { devBuilder, tauriBuilder } from './compile/backend.ts';
 import type { Builder } from './compile/backend.ts';
@@ -62,6 +68,7 @@ const fake = import.meta.env.DEV && !tauri ? makeFake() : null;
 const disk: Disk = fake ? fake.disk : tauriDisk;
 const dialogs: Dialogs = fake ? fake.dialogs : tauriDialogs;
 const builder: Builder = fake ? devBuilder(fake.placed) : tauriBuilder;
+const windows: Windows = fake ? fakeWindows(fake.windows, fake.elsewhere) : tauriWindows;
 const readPdf = (path: string) => builder.readPdf(path);
 // Circuits' pictures, kept while the app runs, whichever document shows them.
 const pictures = new Pictures((text) => builder.circuitPdf(text));
@@ -119,11 +126,29 @@ const shownFor = (session: Session, text: string, layout: LayoutName, panel: Fie
 // false when the person chose to stay.
 const closeShown = async () => !latest || (await latest.session.close());
 
+// What the back end keeps this window as showing.
+function shownKey(): string | null {
+  if (!latest) return null;
+  const { path, name } = latest.session.getStatus();
+  return path ?? sampleKey(name);
+}
+
+// Shows `key` in this window, once the document shown now is closed. False
+// when another window shows it (that one came forward) or the person chose
+// to stay.
+async function takeOver(key: string): Promise<boolean> {
+  if (!(await windows.shows(key))) return false;
+  if (await closeShown()) return true;
+  void windows.shows(shownKey());
+  return false;
+}
+
 const discard = (path: string) => disk.discardRecovery(path).catch(() => {});
 
 export function App() {
   const [shown, setShown] = useState<Shown | null>(() => latest);
   const [recent, setRecent] = useState<RecentFile[] | null>(null);
+  const [looked, setLooked] = useState(0); // the home window came forward: read Recent again
 
   useEffect(() => {
     show = (next) => {
@@ -133,7 +158,8 @@ export function App() {
     };
   }, []);
 
-  // The home screen's Recent, read each time it shows.
+  // The home screen's Recent, read each time it shows or its window comes
+  // forward (other windows may have opened files since).
   useEffect(() => {
     if (shown) return;
     let stale = false;
@@ -144,16 +170,18 @@ export function App() {
     return () => {
       stale = true;
     };
-  }, [shown]);
+  }, [shown, looked]);
 
   // Recent puts a document first when it opens, and when the sample is
-  // saved somewhere.
+  // saved somewhere; the back end then keeps the window as showing that file.
   useEffect(() => {
     if (!shown) return;
     let remembered: string | null = null;
     const note = () => {
       const { path } = shown.session.getStatus();
-      if (path !== null && path !== remembered) void disk.remember((remembered = path)).catch(() => {});
+      if (path === null || path === remembered) return;
+      void disk.remember((remembered = path)).catch(() => {});
+      void windows.shows(path);
     };
     note();
     return shown.session.subscribe(note);
@@ -196,9 +224,10 @@ export function App() {
     return () => removeEventListener('keydown', keys, true);
   }, []);
 
-  // Opens the file at `path` once the document shown now is closed (which
-  // may ask about its unsaved changes), offering back unsaved changes kept
-  // for it. `panel`: the Document panel opens at this field.
+  // Opens the file at `path` in this window once the document shown now is
+  // closed (which may ask about its unsaved changes), offering back unsaved
+  // changes kept for it; when another window shows it, that one comes
+  // forward instead. `panel`: the Document panel opens at this field.
   const openPath = useCallback(async (path: string, panel: FieldName | null = null) => {
     const read = () => disk.read(path);
     let opened: Opened;
@@ -209,7 +238,7 @@ export function App() {
       return;
     }
     const samePath = latest?.session.getStatus().path === path;
-    if (!(await closeShown())) return;
+    if (!(await takeOver(path))) return;
     if (samePath) opened = await read().catch(() => opened); // closing may have saved it
     let text = opened.text;
     const copy = (await disk.recoveries().catch(() => [] as Recovery[])).find((r) => r.path === path);
@@ -222,16 +251,24 @@ export function App() {
     show(shownFor(newSession(path, name, opened.text, opened.stamp), text, await layoutFor(path, name), panel));
   }, []);
 
-  // ⌘N: the home screen, once the document shown is closed.
+  // ⌘N and the Home button: the home screen's window, brought forward or
+  // made (the back end does ⌘N itself; this is the button's way).
   const goHome = useCallback(async () => {
+    await windows.home().catch((e) => dialogs.problem('Couldn’t open the home screen', String(e)));
+  }, []);
+
+  // For the checks in a plain browser, where the page is one window: the
+  // home screen here, once the document shown is closed, as ⌘N did before
+  // v0.4 step 4.
+  const homeHere = useCallback(async () => {
     if (!latest || !(await closeShown())) return;
     show(null);
-    if (tauri) void invoke('close_pdf_window').catch(() => {});
+    void windows.shows(null);
   }, []);
 
   const openSample = useCallback(async (name: string) => {
     const text = SAMPLES[name];
-    if (text === undefined || !(await closeShown())) return;
+    if (text === undefined || !(await takeOver(sampleKey(name)))) return;
     show(shownFor(newSession(null, name, text, null), text, await layoutFor(null, name)));
   }, []);
 
@@ -239,6 +276,15 @@ export function App() {
     const path = await dialogs.pickToOpen();
     if (path) await openPath(path);
   }, [openPath]);
+
+  // File > Open… (⌘O): on the home screen, here; from a document, in a
+  // window of its own.
+  const openFromMenu = useCallback(async () => {
+    if (!latest) return pickAndOpen();
+    const path = await dialogs.pickToOpen();
+    if (!path) return;
+    await windows.open(path).catch((e) => dialogs.problem('Couldn’t open the file', String(e)));
+  }, [pickAndOpen]);
 
   // A new document from a template: asks for a name and a place, writes the
   // template there and opens it, with the Document panel at its title.
@@ -257,26 +303,29 @@ export function App() {
     [openPath],
   );
 
-  // At start: the file named on the command line, or the newest unsaved
-  // changes kept from last time, if the person wants them back.
+  // At start, as the back end says: the file this window was made for; or,
+  // in the app's first window, the newest unsaved changes kept from last
+  // time, if the person wants them back.
   useEffect(() => {
     if (started) return;
     started = true;
     void (async () => {
       settings.autosave = await autosaveSetting();
-      const named = tauri ? await invoke<string | null>('launch_path').catch(() => null) : null;
-      if (named) return openPath(named);
+      const start = await windows.start();
+      if (start.kind === 'open') return openPath(start.path);
+      if (start.kind === 'pick') return pickAndOpen();
+      if (start.kind === 'home') return;
       const [copy] = await disk.recoveries().catch(() => [] as Recovery[]);
       if (!copy) return;
       const opened = await disk.read(copy.path).catch(() => null); // null: moved, deleted or unreadable
       if (opened?.text === copy.text) return discard(copy.path);
       const choice = await dialogs.restore(fileName(copy.path), copy.saved, opened !== null && copy.base !== textHash(opened.text));
       if (choice === 'discard') return discard(copy.path);
-      if (!(await closeShown())) return;
+      if (!(await takeOver(copy.path))) return;
       const name = fileName(copy.path);
       show(shownFor(newSession(copy.path, name, opened?.text ?? null, opened?.stamp ?? null), copy.text, await layoutFor(copy.path, name)));
     })();
-  }, [openPath]);
+  }, [openPath, pickAndOpen]);
 
   // Autosave changed in the File menu or the Settings window.
   useEffect(
@@ -288,18 +337,19 @@ export function App() {
     [],
   );
 
-  // The menus (src-tauri/src/lib.rs), closing the window, and focus.
+  // The menus (src-tauri/src/lib.rs; the back end sends their commands to
+  // the window in front alone), closing the window, and focus.
   useEffect(() => {
     if (!tauri) return;
     const win = getCurrentWindow();
     const stops = [
-      listen('menu-new', () => void goHome()),
-      listen('menu-open', () => void pickAndOpen()),
-      listen('menu-save', () => void latest?.session.save('user')),
-      listen('menu-compile', () => latest?.compiler.compileNow()),
-      // macOS wants to quit (⌘Q, the Dock, logging out): ask as closing does,
-      // then answer (src-tauri/src/quit.rs).
-      listen('quit-requested', async () => {
+      listenHere('menu-open', () => void openFromMenu()),
+      listenHere('menu-save', () => void latest?.session.save('user')),
+      listenHere('menu-compile', () => latest?.compiler.compileNow()),
+      // macOS wants to quit (⌘Q, the Dock, logging out): the back end asks
+      // each window in turn; ask as closing does, then answer
+      // (src-tauri/src/quit.rs, windows.rs).
+      listenHere('quit-requested', async () => {
         let quit = false;
         try {
           quit = await closeShown();
@@ -311,19 +361,23 @@ export function App() {
         if (!(await closeShown())) e.preventDefault();
       }),
       win.onFocusChanged(({ payload: focused }) => {
+        if (focused && !latest) setLooked((n) => n + 1);
         if (focused) void latest?.session.look();
         else latest?.session.blurred();
       }),
     ];
     void Promise.all(stops).then(() => invoke('quit_ready'));
     return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
-  }, [goHome, pickAndOpen]);
+  }, [openFromMenu]);
 
   // In a plain browser, for the checks in scripts/.
   useEffect(() => {
     if (!fake) return;
     const blurred = () => latest?.session.blurred();
-    const focused = () => void latest?.session.look();
+    const focused = () => {
+      if (!latest) setLooked((n) => n + 1);
+      void latest?.session.look();
+    };
     addEventListener('blur', blurred);
     addEventListener('focus', focused);
     const w = window as unknown as DevHooks;
@@ -339,7 +393,9 @@ export function App() {
       compiler: () => latest!.compiler,
       setLayout: onLayout,
       open: openPath,
-      home: goHome,
+      home: homeHere,
+      homeWindow: goHome,
+      openMenu: openFromMenu,
       showSample: (name = 'grover-sample.tex') => openSample(name),
       setAutosave: (on) => {
         settings.autosave = on;
@@ -354,7 +410,7 @@ export function App() {
       delete w.showTex;
       delete w.qutex;
     };
-  }, [openPath, onLayout, goHome, openSample]);
+  }, [openPath, onLayout, goHome, homeHere, openFromMenu, openSample]);
 
   if (!shown) return <HomeView recent={recent} onTemplate={fromTemplate} onOpen={pickAndOpen} onRecent={openPath} onSample={openSample} />;
   return <DocumentView shown={shown} onLayout={onLayout} onHome={() => void goHome()} />;
@@ -437,8 +493,10 @@ export interface DevHooks {
   qutex?: {
     fake: NonNullable<typeof fake>;
     session: () => Session;
-    open: (path: string) => Promise<void>;
-    home: () => Promise<void>;
+    open: (path: string) => Promise<void>; // here, as from the home screen
+    home: () => Promise<void>; // the home screen here, once the document is closed (as ⌘N did before v0.4 step 4)
+    homeWindow: () => Promise<void>; // ⌘N and the Home button: the home window, logged in fake.windows
+    openMenu: () => Promise<void>; // File > Open…
     showSample: (name?: string) => Promise<void>;
     setAutosave: (on: boolean) => void;
     compiler: () => Compiler;

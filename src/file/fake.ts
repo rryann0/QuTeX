@@ -22,6 +22,8 @@ export interface Fake {
   recent: string[]; // Recent, newest first
   changed: Map<string, number>; // when each file last changed
   copied: string[]; // text put on the pasteboard (Copy as quantikz)
+  windows: string[]; // what the page asked of other windows: "home", "open <path>", "front <key>" (src/file/windows.ts)
+  elsewhere: Set<string>; // files (and sample:<name>) the check says other windows show
 }
 
 export function makeFake(): Fake {
@@ -134,5 +136,7 @@ export function makeFake(): Fake {
     recent,
     changed,
     copied: [],
+    windows: [],
+    elsewhere: new Set(),
   };
 }

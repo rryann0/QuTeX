@@ -47,13 +47,13 @@ function fakeTauri([pdfBase64, circuitBase64]: [string, string]) {
   const circuit = Uint8Array.from(atob(circuitBase64), (c) => c.charCodeAt(0));
   const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
     autosave_setting: () => true,
-    launch_path: () => null,
+    window_start: () => ({ kind: 'first' }),
+    window_shows: () => true,
     recoveries: () => [],
     recent_files: () => [],
     remember_recent: () => null,
     layout_setting: () => 'document',
     layout_for: () => null,
-    close_pdf_window: () => null,
     tex_info: () => ({ found: true, distribution: 'TeX Live 2026' }),
     compile: () => ({ exit: 0, timed_out: false, log: '', output: '', pdf: '/cache/builds/sample/view.pdf', source: '/cache/builds/sample/grover-sample.tex', seconds: 0.5, bbl: null }),
     read_pdf: () => bytes.slice().buffer,
@@ -63,7 +63,7 @@ function fakeTauri([pdfBase64, circuitBase64]: [string, string]) {
   const w = window as unknown as Record<string, unknown>;
   w.isTauri = true;
   w.__TAURI_INTERNALS__ = {
-    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main', windowLabel: 'main' } },
+    metadata: { currentWindow: { label: 'doc-1' }, currentWebview: { label: 'doc-1', windowLabel: 'doc-1' } },
     transformCallback: (cb: (data: unknown) => void) => {
       const id = next++;
       callbacks.set(id, cb);

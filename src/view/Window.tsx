@@ -16,7 +16,7 @@ import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { Save, Settings } from 'lucide-react';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { isTauri } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { listenHere } from '../file/windows.ts';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { mapPosition } from '../editor/place.ts';
@@ -296,7 +296,7 @@ export function Window(props: {
   layout: LayoutName;
   panel: FieldName | null; // open the Document panel at this field (a document new from a template)
   onLayout: (l: LayoutName) => void;
-  onHome: () => void; // the home screen, once this document is closed
+  onHome: () => void; // the home screen's window, brought forward or made; this document stays open
   actions: WindowActions;
 }) {
   const { session, compiler, doc, place, layout, actions } = props;
@@ -1106,7 +1106,7 @@ export function Window(props: {
       w.qutexEditMenu = (action) => editMenu(editor, action);
       return () => void delete w.qutexEditMenu;
     }
-    const stops = [listen('menu-undo', () => act('undo')), listen('menu-redo', () => act('redo'))];
+    const stops = [listenHere('menu-undo', () => act('undo')), listenHere('menu-redo', () => act('redo'))];
     return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
   }, [editor]);
 

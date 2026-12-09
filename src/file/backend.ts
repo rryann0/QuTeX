@@ -4,6 +4,7 @@
 // in memory (fake.ts).
 
 import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { message, open, save } from '@tauri-apps/plugin-dialog';
 import { NO_TEX } from '../compile/status.ts';
 import { pickImageFile } from './images.ts';
@@ -115,6 +116,11 @@ export const tauriDisk: Disk = {
 
 export const tauriDialogs: Dialogs = {
   async saveBeforeClosing(name) {
+    // Quitting asks each window in turn (v0.4 step 4): the one asking comes
+    // forward, so its question shows over it.
+    const win = getCurrentWindow();
+    await win.unminimize().catch(() => {});
+    await win.setFocus().catch(() => {});
     const w = wording.saveBeforeClosing(name);
     // macOS puts the first button on the right: Save, then Cancel, then
     // Don't Save on the left, as in every Mac app.

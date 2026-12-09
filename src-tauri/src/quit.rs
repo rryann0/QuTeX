@@ -2,8 +2,9 @@
 //! Dock's menu or logging out (decision of 2026-12-05). macOS asks the app's
 //! delegate whether it may quit; tao, the window layer under Tauri, doesn't
 //! answer, so macOS would quit at once. This gives tao's delegate the answer:
-//! "later", while the page asks about unsaved changes as closing the window
-//! does, then the page's yes or no. Logging out waits for it too.
+//! "later", while each window's page asks about unsaved changes in turn as
+//! closing the window does (src/windows.rs), then the yes or no. Logging out
+//! waits for it too.
 
 use objc2::ffi::class_addMethod;
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
@@ -12,11 +13,9 @@ use objc2_app_kit::{NSApplication, NSApplicationTerminateReply};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
-/// Tells the page that macOS wants to quit; false when there is no page to
-/// ask (its window already closed).
+/// Asks the windows that macOS wants to quit; false when there is no window
+/// to ask (none open, or none whose page listens yet).
 static ASK: OnceLock<Box<dyn Fn() -> bool + Send + Sync>> = OnceLock::new();
-/// The page listens for the question; until it does, the app quits at once.
-static READY: AtomicBool = AtomicBool::new(false);
 /// A question is out, waiting for the page's reply.
 static ASKING: AtomicBool = AtomicBool::new(false);
 
@@ -27,9 +26,6 @@ extern "C-unwind" fn should_terminate(_this: *mut AnyObject, _cmd: Sel, _sender:
     let Some(ask) = ASK.get() else {
         return NSApplicationTerminateReply::TerminateNow;
     };
-    if !READY.load(SeqCst) {
-        return NSApplicationTerminateReply::TerminateNow;
-    }
     if ASKING.swap(true, SeqCst) {
         // Already asked; that question's answer decides.
         return NSApplicationTerminateReply::TerminateCancel;
@@ -63,12 +59,7 @@ pub fn install(ask: impl Fn() -> bool + Send + Sync + 'static) {
     }
 }
 
-/// The page listens for the question from now on.
-pub fn ready() {
-    READY.store(true, SeqCst);
-}
-
-/// The page's answer: quit, or stay. Must run on the main thread.
+/// The windows' answer: quit, or stay. Must run on the main thread.
 pub fn reply(quit: bool) {
     if !ASKING.swap(false, SeqCst) {
         return;

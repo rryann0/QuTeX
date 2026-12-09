@@ -23,6 +23,7 @@
     "test:image": "node scripts/image-check.ts",
     "test:bloch": "node scripts/bloch-check.ts",
     "test:cite": "node scripts/cite-check.ts",
+    "test:windows": "node scripts/windows-check.ts",
     "test:sim-speed": "node scripts/sim-speed.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
