@@ -175,6 +175,31 @@ export const outdentItem = (view: EditorView): boolean => liftListItem(itemType(
 export const splitItem = (view: EditorView): boolean => splitListItem(itemType(view.state))(view.state, view.dispatch);
 export const inList = (state: EditorState) => listAt(state) !== null;
 
+// ↩ on an empty last line of a theorem or an abstract leaves it, as ↩ on an
+// empty item ends a list: the line goes after the block, or the cursor onto
+// the empty line already there. An abstract's line goes past what LaTeX
+// keeps with it, REVTeX's \maketitle after it and IEEE's keywords: text
+// before REVTeX's \maketitle prints above the title. A block's only line
+// stays in it (each holds a line at least), and the cursor just goes below.
+export function leaveBlock(view: EditorView): boolean {
+  const { state } = view;
+  const { $from, empty } = state.selection;
+  if (!empty || $from.depth !== 2) return false;
+  const block = $from.node(1);
+  if (block.type.name !== 'theorem' && block.type.name !== 'abstract') return false;
+  if ($from.parent.type.name !== 'paragraph' || $from.parent.content.size > 0 || $from.index(1) !== block.childCount - 1) return false;
+  const tr = state.tr;
+  if (block.childCount > 1) tr.delete($from.before(2), $from.after(2));
+  let after = tr.mapping.map($from.after(1));
+  const keptWith = (n: PMNode | null | undefined) => n?.type.name === 'title' || (n?.type.name === 'abstract' && n.attrs.env === 'IEEEkeywords');
+  if (block.type.name === 'abstract') for (let n = tr.doc.resolve(after).nodeAfter; keptWith(n); n = tr.doc.resolve(after).nodeAfter) after += n!.nodeSize;
+  const next = tr.doc.resolve(after).nodeAfter;
+  if (next?.type.name !== 'paragraph' || next.content.size > 0) tr.insert(after, state.schema.nodes.paragraph.create({ id: newId() }));
+  tr.setSelection(TextSelection.create(tr.doc, after + 1));
+  view.dispatch(tr.scrollIntoView());
+  return true;
+}
+
 // Backspace at the start of an item's text outdents it.
 export function backspaceInItem(view: EditorView): boolean {
   const { $from, empty } = view.state.selection;

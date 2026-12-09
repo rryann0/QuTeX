@@ -17,6 +17,7 @@ import {
   inList,
   indentItem,
   insertBlock,
+  leaveBlock,
   outdentItem,
   splitItem,
   toggleItalic,
@@ -32,7 +33,6 @@ import { BlochView } from './views/BlochView.tsx';
 import { ReferencesView } from './views/ReferencesView.tsx';
 import { TheoremView } from './views/TheoremView.tsx';
 import { leaveCaption, selectFigure } from './circuits.ts';
-import { leaveTheorem } from './theorems.ts';
 import { LabelRenames } from './labels.ts';
 
 // A block view's outer element carries what the CSS and the outline need:
@@ -92,11 +92,11 @@ const Keys = Extension.create({
       // In a list: Enter makes the next item (or, on an empty item, ends the
       // list); Tab and Shift-Tab indent and outdent.
       // In a figure's caption: Enter goes to the line after it, Esc selects it.
-      // On an empty last line of a theorem: Enter leaves the theorem.
+      // On an empty last line of a theorem or an abstract: Enter leaves it.
       Enter: () =>
         leaveCaption(this.editor.view) ||
         (inList(this.editor.state) && (splitItem(this.editor.view) || outdentItem(this.editor.view))) ||
-        leaveTheorem(this.editor.view),
+        leaveBlock(this.editor.view),
       Escape: () => selectFigure(this.editor.view),
       Tab: () => inList(this.editor.state) && (indentItem(this.editor.view), true),
       'Shift-Tab': () => inList(this.editor.state) && (outdentItem(this.editor.view), true),

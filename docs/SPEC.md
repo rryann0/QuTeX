@@ -116,7 +116,7 @@ Keyboard:
 | In the circuit editor: ⌫, ↩, Esc | Remove the selected gate; go to its settings; deselect, then close the editor |
 | Tab, ⇧Tab in a list | Indent, outdent the item |
 | ↩ on an empty list item | Outdent it; at the outer level, end the list |
-| ↩ on an empty last line of a theorem | Leave the theorem: the line goes after it (onto the empty line there, if one is); a theorem's only line stays in it, and the cursor goes below |
+| ↩ on an empty last line of a theorem or an abstract | Leave it: the line goes after it (onto the empty line there, if one is); its only line stays in it, and the cursor goes below. An abstract's line goes past REVTeX's `\maketitle` after it and IEEE's keywords |
 
 Every button is reachable with Tab and shows a visible focus ring. (WebKit's Tab skips a button unless the Mac's keyboard navigation setting is on, so every button carries `tabindex="0"`.)
 
@@ -256,6 +256,8 @@ Inline text, one or more paragraphs.
 This sample page shows Grover's search on two qubits: …
 \end{abstract}
 ```
+
+↩ on an empty last line leaves the abstract, as a theorem's does (his word, 2026-12-09): the line goes after it, past what LaTeX keeps with it, REVTeX's `\maketitle` (REVTeX's abstract comes before it, and text there would print above the title) and IEEE's keywords. On its only line, the line stays and the cursor goes below.
 
 ### Heading (v0.1)
 

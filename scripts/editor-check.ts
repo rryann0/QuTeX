@@ -450,6 +450,40 @@ const cases: Case[] = [
     },
     expect: (t) => t.replace('\\begin{claim}\nTwo qubits need one iteration.\n\\end{claim}\n', '\\begin{claim}\nTwo.\n\\end{claim}\n\nThen.\n'),
   },
+  // ↩ ↩ at the end of an abstract leaves it, past what LaTeX keeps with it.
+  {
+    name: '↩ on an empty last line of an abstract leaves it, for a new paragraph after',
+    file: 'grover-sample.tex',
+    run: async (page) => {
+      await cursorAt(page, 'marked state with certainty.');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Then.');
+    },
+    expect: (t) => t.replace('with certainty.\n\\end{abstract}\n', 'with certainty.\n\\end{abstract}\n\nThen.\n'),
+  },
+  {
+    name: '↩ ↩ in a REVTeX abstract goes past its \\maketitle, as text before it prints above the title',
+    file: 'template-aps.tex',
+    run: async (page) => {
+      await cursorAt(page, '[Abstract]');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Then.');
+    },
+    expect: (t) => t.replace('\\maketitle\n', '\\maketitle\n\nThen.\n'),
+  },
+  {
+    name: '↩ ↩ in an IEEE abstract goes past its keywords',
+    file: 'template-ieee.tex',
+    run: async (page) => {
+      await cursorAt(page, '[Abstract]');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Then.');
+    },
+    expect: (t) => t.replace('\\end{IEEEkeywords}\n', '\\end{IEEEkeywords}\n\nThen.\n'),
+  },
   {
     name: 'Esc in a raw LaTeX block selects it; Backspace removes it',
     file: 'homework-sample.tex',

@@ -111,25 +111,6 @@ export function unmakeTheorem(editor: Editor) {
   view.focus();
 }
 
-// ↩ on an empty last line of a theorem leaves it, as ↩ on an empty item ends
-// a list: the line goes after the theorem, or onto the empty line already
-// there. A theorem's only line stays in it, so the cursor just goes below.
-export function leaveTheorem(view: EditorView): boolean {
-  const { state } = view;
-  const { $from, empty } = state.selection;
-  if (!empty || $from.depth !== 2 || $from.node(1).type.name !== 'theorem') return false;
-  const thm = $from.node(1);
-  if ($from.parent.type.name !== 'paragraph' || $from.parent.content.size > 0 || $from.index(1) !== thm.childCount - 1) return false;
-  const tr = state.tr;
-  if (thm.childCount > 1) tr.delete($from.before(2), $from.after(2));
-  const after = tr.mapping.map($from.after(1));
-  const next = tr.doc.resolve(after).nodeAfter;
-  if (next?.type.name !== 'paragraph' || next.content.size > 0) tr.insert(after, state.schema.nodes.paragraph.create({ id: newId() }));
-  tr.setSelection(TextSelection.create(tr.doc, after + 1));
-  view.dispatch(tr.scrollIntoView());
-  return true;
-}
-
 export interface TheoremChange {
   env?: string;
   note?: string | null;
