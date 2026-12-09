@@ -35,11 +35,11 @@ fn ext_of(path: &Path) -> Option<String> {
 }
 
 fn read_limited(path: &Path) -> Result<Vec<u8>, String> {
-    let meta = fs::metadata(path).map_err(|e| format!("Couldn't read {}: {e}.", files::name(path)))?;
+    let meta = fs::metadata(path).map_err(|e| format!("Couldn’t read {}: {e}.", files::name(path)))?;
     if meta.len() > MAX_BYTES {
         return Err(format!("{} is over 64 MB, too big for a figure.", files::name(path)));
     }
-    fs::read(path).map_err(|e| format!("Couldn't read {}: {e}.", files::name(path)))
+    fs::read(path).map_err(|e| format!("Couldn’t read {}: {e}.", files::name(path)))
 }
 
 /// The file `name` stands for in `base`: itself when it has an image's
@@ -123,11 +123,11 @@ fn convert(input: &Path, work: &Path) -> Result<Vec<u8>, String> {
         .arg("--out")
         .arg(&out)
         .output()
-        .map_err(|e| format!("Couldn't start macOS's sips to convert the image: {e}."));
+        .map_err(|e| format!("Couldn’t start macOS’s sips to convert the image: {e}."));
     let bytes = match result {
         Ok(r) if r.status.success() && out.is_file() => fs::read(&out).map_err(|e| e.to_string()),
         Ok(r) => Err(format!(
-            "macOS couldn't make {} into a PNG: {}",
+            "macOS couldn’t make {} into a PNG: {}",
             files::name(input),
             String::from_utf8_lossy(&r.stderr).trim().lines().last().unwrap_or("sips stopped without saying why.")
         )),
@@ -157,7 +157,7 @@ fn imported(path: String, existing: bool) -> Result<Imported, String> {
 pub fn import(doc: &Path, source: Source, stem: &str, ext: &str, numbered: bool) -> Result<Imported, String> {
     let folder = doc.parent().ok_or("The document has no folder.")?;
     if !tidy(stem) || !AS_IS.contains(&ext) {
-        return Err(format!("Not a name for a figure's file: {stem}.{ext}"));
+        return Err(format!("Not a name for a figure’s file: {stem}.{ext}"));
     }
     let source_ext = match &source {
         Source::File(p) => ext_of(p).unwrap_or_default(),
@@ -165,7 +165,7 @@ pub fn import(doc: &Path, source: Source, stem: &str, ext: &str, numbered: bool)
     };
     let converting = CONVERTED.contains(&source_ext.as_str());
     if !converting && !AS_IS.contains(&source_ext.as_str()) {
-        return Err(format!("QuTeX can't put a .{source_ext} file in a figure."));
+        return Err(format!("QuTeX can’t put a .{source_ext} file in a figure."));
     }
     if let Source::File(p) = &source
         && !converting
@@ -174,14 +174,14 @@ pub fn import(doc: &Path, source: Source, stem: &str, ext: &str, numbered: bool)
         return imported(rel, true);
     }
     let figures = folder.join("figures");
-    fs::create_dir_all(&figures).map_err(|e| format!("Couldn't make the figures folder: {e}."))?;
+    fs::create_dir_all(&figures).map_err(|e| format!("Couldn’t make the figures folder: {e}."))?;
     let bytes = match (&source, converting) {
         (Source::File(p), false) => read_limited(p)?,
         (Source::File(p), true) => convert(p, &figures)?,
         (Source::Bytes(b, _), false) => b.to_vec(),
         (Source::Bytes(b, e), true) => {
             let input = figures.join(format!(".qutex-pasted-{}.{e}", std::process::id()));
-            fs::write(&input, b).map_err(|e| format!("Couldn't keep the pasted image: {e}."))?;
+            fs::write(&input, b).map_err(|e| format!("Couldn’t keep the pasted image: {e}."))?;
             let made = convert(&input, &figures);
             let _ = fs::remove_file(&input);
             made?
@@ -360,6 +360,6 @@ mod tests {
         let bad = dir.join("bad.heic");
         fs::write(&bad, b"not a photo").unwrap();
         let e = import(&doc, Source::File(&bad), "bad", "png", false).unwrap_err();
-        assert!(e.contains("couldn't make bad.heic into a PNG"), "{e}");
+        assert!(e.contains("couldn’t make bad.heic into a PNG"), "{e}");
     }
 }

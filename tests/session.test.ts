@@ -363,3 +363,38 @@ describe('a text restored from a recovery copy', () => {
     expect(fake.files.get(PATH)?.text).toBe('Restored.\n');
   });
 });
+
+describe('renamed from the home screen while shown (v0.4 step 4’s follow-up)', () => {
+  it('waits for a save under way, then saves and looks under the new name only', async () => {
+    const t = setup();
+    t.type('One. Two.\n');
+    const saving = t.session.save('user');
+    const renamed = t.session.rename(async (path) => {
+      const f = t.fake.files.get(path)!;
+      t.fake.files.delete(path);
+      t.fake.files.set('/papers/notes.tex', f);
+      return '/papers/notes.tex';
+    });
+    await saving;
+    await renamed;
+    expect(t.fake.files.get('/papers/notes.tex')?.text).toBe('One. Two.\n');
+    expect(t.fake.files.has(PATH)).toBe(false);
+    expect(t.status().path).toBe('/papers/notes.tex');
+    expect(t.status().name).toBe('notes.tex');
+    t.type('One. Two. Three.\n');
+    await t.wait(DELAYS.autosave + 100);
+    await t.wait(DELAYS.look + 100);
+    expect(t.fake.files.get('/papers/notes.tex')?.text).toBe('One. Two. Three.\n');
+    expect(t.fake.files.has(PATH)).toBe(false);
+    expect(t.status().problem).toBe(null);
+  });
+
+  it('keeps its name when the rename fails', async () => {
+    const t = setup();
+    await expect(t.session.rename(async () => Promise.reject('There’s already a file called notes.tex in that folder.'))).rejects.toMatch('already');
+    expect(t.status().path).toBe(PATH);
+    t.type('Two.\n');
+    await t.wait(DELAYS.autosave + 100);
+    expect(t.onDisk()).toBe('Two.\n');
+  });
+});

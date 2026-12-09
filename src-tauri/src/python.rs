@@ -133,7 +133,7 @@ fn folder(work: &Path) -> Result<Folder, String> {
     static N: AtomicUsize = AtomicUsize::new(0);
     let dir = work.join(format!("run-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).map_err(|e| format!("Couldn't make a folder to run Python in: {e}."))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("Couldn’t make a folder to run Python in: {e}."))?;
     Ok(Folder(dir))
 }
 
@@ -176,7 +176,7 @@ fn run(python: &Path, args: &[&str], dir: &Path, limit: Duration) -> Result<Ran,
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let start = Instant::now();
-    let mut child = command.spawn().map_err(|e| format!("Couldn't start {}: {e}.", python.display()))?;
+    let mut child = command.spawn().map_err(|e| format!("Couldn’t start {}: {e}.", python.display()))?;
     let group = i32::try_from(child.id()).unwrap_or(0);
     if let Ok(mut running) = RUNNING.lock() {
         running.push(group);
@@ -224,7 +224,7 @@ fn why_not(said: &str) -> String {
     if said.contains("Traceback (most recent call last)") {
         return last.to_string();
     }
-    "it didn't run as Python does, so it may not be one.".to_string()
+    "it didn’t run as Python does, so it may not be one.".to_string()
 }
 
 const CHECK: &str = "import json, platform, qiskit, matplotlib; print(json.dumps({'version': platform.python_version(), 'qiskit': qiskit.__version__, 'matplotlib': matplotlib.__version__}))";
@@ -232,7 +232,7 @@ const CHECK: &str = "import json, platform, qiskit, matplotlib; print(json.dumps
 /// Runs `python` to see that it has qiskit and matplotlib, and which.
 pub fn check(python: &Path, work: &Path) -> Result<Python, String> {
     if !python.is_file() {
-        return Err("it isn't there.".to_string());
+        return Err("it isn’t there.".to_string());
     }
     let dir = folder(work)?;
     let ran = run(python, &["-c", CHECK], &dir.0, TIME_LIMIT)?;
@@ -274,7 +274,7 @@ pub fn current(picked: Option<&str>, home: &Path, work: &Path, again: bool) -> R
         if let Some(k) = known.as_ref().filter(|k| !again && k.path == p && Path::new(p).is_file()) {
             return Ok(Some(k.clone()));
         }
-        let found = check(Path::new(p), work).map_err(|e| format!("The Python picked in Settings, {p}, can't be used: {e}"))?;
+        let found = check(Path::new(p), work).map_err(|e| format!("The Python picked in Settings, {p}, can’t be used: {e}"))?;
         *known = Some(found.clone());
         return Ok(Some(found));
     }
@@ -298,7 +298,7 @@ fn inside(doc: &Path, figure: &str) -> Result<PathBuf, String> {
     let rel = Path::new(figure);
     let plain = rel.components().all(|c| matches!(c, Component::Normal(_)));
     if !plain || !figure.ends_with(".pdf") {
-        return Err(format!("QuTeX draws a Bloch sphere only as a PDF in the document's folder, not as {figure}."));
+        return Err(format!("QuTeX draws a Bloch sphere only as a PDF in the document’s folder, not as {figure}."));
     }
     Ok(folder.join(rel))
 }
@@ -322,7 +322,7 @@ pub fn draw_bloch(python: &Path, doc: &Path, figure: &str, v: [f64; 3], work: &P
     }
     let bytes = fs::read(&out).map_err(|e| format!("Qiskit made no PDF: {e}."))?;
     if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Couldn't make the folder for {figure}: {e}."))?;
+        fs::create_dir_all(parent).map_err(|e| format!("Couldn’t make the folder for {figure}: {e}."))?;
     }
     files::write_bytes(&target, &bytes).map(|_| ())
 }
@@ -332,7 +332,7 @@ pub fn draw_bloch(python: &Path, doc: &Path, figure: &str, v: [f64; 3], work: &P
 pub fn free_figure(doc: &Path, stem: &str, taken: &[String]) -> Result<String, String> {
     let folder = doc.parent().ok_or("The document has no folder.")?;
     if stem.is_empty() || !stem.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
-        return Err(format!("Not a name for a figure's file: {stem}"));
+        return Err(format!("Not a name for a figure’s file: {stem}"));
     }
     for n in 1..10_000 {
         let name = if n == 1 { format!("figures/{stem}.pdf") } else { format!("figures/{stem}-{n}.pdf") };
@@ -403,7 +403,7 @@ mod tests {
     #[test]
     fn a_python_that_isnt_there_or_lacks_qiskit_is_refused() {
         let work = scratch("check");
-        assert_eq!(check(Path::new("/nowhere/bin/python"), &work).unwrap_err(), "it isn't there.");
+        assert_eq!(check(Path::new("/nowhere/bin/python"), &work).unwrap_err(), "it isn’t there.");
         // A script that runs but prints no answer.
         let fake = work.join("python");
         fs::write(&fake, "#!/bin/sh\necho \"ModuleNotFoundError: No module named 'qiskit'\" >&2\nexit 1\n").unwrap();
@@ -414,7 +414,7 @@ mod tests {
             assert_eq!(check(&fake, &work).unwrap_err(), "it has no qiskit package.");
             // A program that isn't Python (python3.10-config, picked by mistake).
             fs::write(&fake, "#!/bin/sh\necho \"Usage: python3.10-config --prefix|--libs\" >&2\nexit 1\n").unwrap();
-            assert_eq!(check(&fake, &work).unwrap_err(), "it didn't run as Python does, so it may not be one.");
+            assert_eq!(check(&fake, &work).unwrap_err(), "it didn’t run as Python does, so it may not be one.");
         }
     }
 

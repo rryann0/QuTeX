@@ -23,14 +23,14 @@ pub struct Opened {
 
 /// The file's text, exactly as stored (a byte order mark stays as U+FEFF).
 pub fn read_tex(path: &Path) -> Result<Opened, String> {
-    let fail = |e: std::io::Error| format!("Couldn't open {}: {e}.", name(path));
+    let fail = |e: std::io::Error| format!("Couldn’t open {}: {e}.", name(path));
     let mut f = File::open(path).map_err(fail)?;
     let stamp = stamp_of(&f.metadata().map_err(fail)?);
     let mut bytes = Vec::new();
     f.read_to_end(&mut bytes).map_err(fail)?;
     let text = String::from_utf8(bytes).map_err(|_| {
         format!(
-            "{} isn't saved as UTF-8 text, so it can't be opened here. \
+            "{} isn’t saved as UTF-8 text, so it can’t be opened here. \
              Save it as UTF-8 in another editor, then open it again.",
             name(path)
         )
@@ -46,7 +46,7 @@ pub fn write_tex(path: &Path, contents: &str) -> Result<String, String> {
 
 /// The same for any file: the PDF placed next to the document, say.
 pub fn write_bytes(path: &Path, contents: &[u8]) -> Result<String, String> {
-    let fail = |e: std::io::Error| format!("Couldn't save {}: {e}.", name(path));
+    let fail = |e: std::io::Error| format!("Couldn’t save {}: {e}.", name(path));
     let temp = temp_path(path);
     let result = (|| {
         let mut f = File::create(&temp)?;
@@ -72,7 +72,7 @@ pub fn stamp(path: &Path) -> Result<Option<String>, String> {
     match fs::metadata(path) {
         Ok(meta) => Ok(Some(stamp_of(&meta))),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("Couldn't look at {}: {e}.", name(path))),
+        Err(e) => Err(format!("Couldn’t look at {}: {e}.", name(path))),
     }
 }
 
@@ -125,13 +125,13 @@ mod tests {
         let p = dir.join("latin1.tex");
         fs::write(&p, b"Schr\xf6dinger").unwrap(); // ö in Latin-1
         let err = read_tex(&p).err().unwrap();
-        assert!(err.contains("latin1.tex isn't saved as UTF-8"), "{err}");
+        assert!(err.contains("latin1.tex isn’t saved as UTF-8"), "{err}");
     }
 
     #[test]
     fn says_which_file_is_missing() {
         let err = read_tex(Path::new("/no/such/folder/paper.tex")).err().unwrap();
-        assert!(err.starts_with("Couldn't open paper.tex"), "{err}");
+        assert!(err.starts_with("Couldn’t open paper.tex"), "{err}");
     }
 
     #[test]
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn reports_a_failed_save() {
         let err = write_tex(Path::new("/no/such/folder/paper.tex"), "x").unwrap_err();
-        assert!(err.starts_with("Couldn't save paper.tex"), "{err}");
+        assert!(err.starts_with("Couldn’t save paper.tex"), "{err}");
     }
 
     #[test]

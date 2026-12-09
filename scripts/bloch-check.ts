@@ -397,12 +397,12 @@ try {
   writeFileSync(notPython, '#!/bin/sh\necho "Usage: python3.10-config --prefix" >&2\nexit 1\n', { mode: 0o755 });
   await queue(page, notPython);
   await box.getByRole('button', { name: 'Choose Python…' }).click();
-  check('a pick that isn’t Python is refused in plain words', await noted(page, `Couldn’t use ${notPython}: it didn't run as Python does, so it may not be one.`), JSON.stringify(await notes(page)));
+  check('a pick that isn’t Python is refused in plain words', await noted(page, `Couldn’t use ${notPython}: it didn’t run as Python does, so it may not be one.`), JSON.stringify(await notes(page)));
   const missing = join(homedir(), 'qutex-check-no-such-python');
   if (!existsSync(missing)) {
     await queue(page, missing);
     await box.getByRole('button', { name: 'Choose Python…' }).click();
-    check('a path in the home folder is shown from ~', await noted(page, "Couldn’t use ~/qutex-check-no-such-python: it isn't there."), JSON.stringify(await notes(page)));
+    check('a path in the home folder is shown from ~', await noted(page, "Couldn’t use ~/qutex-check-no-such-python: it isn’t there."), JSON.stringify(await notes(page)));
   }
   await queue(page, pythonPath);
   await box.getByRole('button', { name: 'Choose Python…' }).click();

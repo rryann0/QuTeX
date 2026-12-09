@@ -1536,6 +1536,14 @@ kbd {
 }
 /* The status bar's note about a \usepackage line added. */
 /* ---- Step 5: the home screen (mockups/src/styles.css) --------------------- */
+/* Nothing on the home screen is text to select (his ask, 2026-12-08): a
+   drag or a double-click there selects nothing, as in Pages' document
+   chooser. */
+.home {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
 .home .titlebar {
   gap: 0;
 }
@@ -1629,25 +1637,62 @@ kbd {
   border-top: 1px solid var(--line);
 }
 .recent li {
+  position: relative;
   border-bottom: 1px solid var(--line);
 }
-.recent button {
+/* The row is a button; its ⋯ button sits over its right end, in room kept
+   for it, and shows while the pointer is on the row or the keyboard is on
+   the button. */
+.recent .r-row {
   width: 100%;
   height: 44px;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 10px;
+  padding: 0 48px 0 10px;
   border: 0;
   background: transparent;
   text-align: left;
   cursor: default;
 }
-.recent button:hover {
+.recent li:hover .r-row {
   background: var(--chrome);
 }
-.recent button:focus-visible {
+.recent .r-row:focus-visible {
   outline-offset: -2px;
+}
+.recent .r-more {
+  position: absolute;
+  right: 10px;
+  top: 8px;
+  color: var(--muted);
+  opacity: 0;
+}
+.recent li:hover .r-more,
+.recent .r-more:focus-visible {
+  opacity: 1;
+}
+.recent .r-more:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.r-empty {
+  margin: 12px 10px;
+  color: var(--muted);
+}
+/* Rename…: the name as a field, as in Finder. */
+.recent .r-rename {
+  width: 220px;
+  height: 26px;
+  padding: 0 6px;
+  margin-left: -7px;
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--bg);
+  user-select: text;
+  -webkit-user-select: text;
 }
 .r-name {
   font-weight: 600;
@@ -1666,6 +1711,8 @@ kbd {
 
 /* ---- Step 5: the Settings window ------------------------------------------ */
 .settings-window {
+  /* Scrolls when the screen has no room for all of it (fitWindow). */
+  overflow-y: auto;
   padding: 20px 24px;
   gap: 12px;
   background: var(--chrome);

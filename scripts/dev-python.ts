@@ -75,7 +75,7 @@ function run(python: string, args: string[], files: Record<string, string>): Pro
         }
         if (error && (error as { code?: string }).code === 'ENOENT') {
           done();
-          return reject(new Error(`Couldn't start ${python}.`));
+          return reject(new Error(`Couldn’t start ${python}.`));
         }
         const answer = stdout.split('\n').reverse().find((l) => l.trim()) ?? '';
         resolve({ answer, said: stderr.trim(), dir, done });
@@ -96,11 +96,11 @@ function whyNot(said: string): string {
   const missing = /^ModuleNotFoundError: No module named ['"]?([\w.]+)/.exec(last);
   if (missing) return `it has no ${missing[1]} package.`;
   if (said.includes('Traceback (most recent call last)')) return last;
-  return "it didn't run as Python does, so it may not be one.";
+  return "it didn’t run as Python does, so it may not be one.";
 }
 
 export async function check(python: string): Promise<Python> {
-  if (!isFile(python)) throw new Error("it isn't there.");
+  if (!isFile(python)) throw new Error("it isn’t there.");
   const r = await run(python, ['-c', CHECK], {});
   r.done();
   try {
@@ -123,7 +123,7 @@ export async function status(again: boolean): Promise<{ python: Python | null; p
       if (again || checked?.path !== picked || !isFile(picked)) checked = await check(picked);
       return { python: checked, picked, problem: null, home: HOME };
     } catch (e) {
-      return { python: null, picked, problem: `The Python picked in Settings, ${picked}, can't be used: ${(e as Error).message}`, home: HOME };
+      return { python: null, picked, problem: `The Python picked in Settings, ${picked}, can’t be used: ${(e as Error).message}`, home: HOME };
     }
   }
   if (again || found === undefined) {

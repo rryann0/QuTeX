@@ -43,7 +43,7 @@ fn file_for(dir: &Path, path: &str) -> PathBuf {
 /// Keeps `text` as the unsaved text of the document at `path`, replacing any
 /// copy kept before.
 pub fn keep(dir: &Path, path: &str, base: &str, text: &str) -> Result<(), String> {
-    let fail = |e: String| format!("Couldn't keep a recovery copy: {e}");
+    let fail = |e: String| format!("Couldn’t keep a recovery copy: {e}");
     fs::create_dir_all(dir).map_err(|e| fail(e.to_string()))?;
     let saved = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -58,7 +58,7 @@ pub fn discard(dir: &Path, path: &str) -> Result<(), String> {
     match fs::remove_file(file_for(dir, path)) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("Couldn't remove a recovery copy: {e}.")),
+        Err(e) => Err(format!("Couldn’t remove a recovery copy: {e}.")),
     }
 }
 

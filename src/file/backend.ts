@@ -52,6 +52,9 @@ export interface Dialogs {
   pickToSave(name: string): Promise<string | null>;
   problem(title: string, text: string): Promise<void>;
   noTex(): Promise<boolean>; // true: open MacTeX's page
+  // Move to Trash… in a Recent row's menu; `pdf`, the PDF beside the file:
+  // both go, the .tex alone, or nothing.
+  confirmTrash(name: string, pdf: string | null): Promise<'both' | 'tex' | 'cancel'>;
 }
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
@@ -98,6 +101,15 @@ export const wording = {
       (changedSince ? ' The file has changed since then; restoring replaces that.' : ''),
     restore: 'Restore Changes',
     discard: 'Throw Away',
+  }),
+  trash: (name: string, pdf: string | null) => ({
+    title: `Move ${name} to the Trash?`,
+    text: pdf
+      ? `${pdf}, the PDF made from it, is beside it. You can take them back out of the Trash in Finder.`
+      : 'You can take it back out of the Trash in Finder.',
+    both: 'Move Both',
+    tex: `Move ${name} Only`,
+    one: 'Move to Trash',
   }),
 };
 
@@ -151,5 +163,16 @@ export const tauriDialogs: Dialogs = {
   async noTex() {
     const answer = await message(NO_TEX.text, { title: NO_TEX.title, kind: 'info', buttons: { ok: NO_TEX.open, cancel: NO_TEX.later } });
     return answer === NO_TEX.open;
+  },
+  async confirmTrash(name, pdf) {
+    const w = wording.trash(name, pdf);
+    if (pdf === null) {
+      const answer = await message(w.text, { title: w.title, kind: 'warning', buttons: { ok: w.one, cancel: 'Cancel' } });
+      return answer === w.one ? 'tex' : 'cancel';
+    }
+    // As the save question: the first button on the right, Cancel beside
+    // it, the third on the left.
+    const answer = await message(w.text, { title: w.title, kind: 'warning', buttons: { yes: w.both, no: 'Cancel', cancel: w.tex } });
+    return answer === w.both ? 'both' : answer === w.tex ? 'tex' : 'cancel';
   },
 };

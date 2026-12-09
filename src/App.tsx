@@ -12,7 +12,7 @@
 // src/compile/compiler.ts. Each document opens in the layout Settings says
 // (src/settings.ts).
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { TexDocument } from './latex/model.ts';
@@ -34,12 +34,16 @@ import type { Builder } from './compile/backend.ts';
 import { compileState } from './compile/status.ts';
 import { Pictures } from './circuit/picture.ts';
 import { pdfLink } from './pdfLink.ts';
-import { autosaveSetting, layoutMode, onAutosaveChange, openingLayout } from './settings.ts';
+import { autosaveSetting, hiddenSamples, hideSample, layoutMode, onAutosaveChange, onRecentChange, openingLayout } from './settings.ts';
+import { fakeFiles, tauriFiles } from './file/manage.ts';
+import type { FileActions } from './file/manage.ts';
+import { fakeMenu, macMenu } from './view/RecentMenu.tsx';
+import type { ShowMenu } from './view/RecentMenu.tsx';
 import { Window, currentPlace } from './view/Window.tsx';
 import type { Place, WindowActions } from './view/Window.tsx';
 import type { LayoutName } from './view/TitleBar.tsx';
 import { Home } from './view/Home.tsx';
-import type { TemplateKind } from './view/Home.tsx';
+import type { RowFileActions, TemplateKind } from './view/Home.tsx';
 import groverSample from '../tests/fixtures/grover-sample.tex?raw';
 import homeworkSample from '../tests/fixtures/homework-sample.tex?raw';
 import paperTemplate from '../tests/fixtures/template-paper.tex?raw';
@@ -69,6 +73,8 @@ const disk: Disk = fake ? fake.disk : tauriDisk;
 const dialogs: Dialogs = fake ? fake.dialogs : tauriDialogs;
 const builder: Builder = fake ? devBuilder(fake.placed) : tauriBuilder;
 const windows: Windows = fake ? fakeWindows(fake.windows, fake.elsewhere) : tauriWindows;
+const files: FileActions = fake ? fakeFiles(fake) : tauriFiles;
+const showMenu: ShowMenu = fake ? fakeMenu(fake) : macMenu;
 const readPdf = (path: string) => builder.readPdf(path);
 // Circuits' pictures, kept while the app runs, whichever document shows them.
 const pictures = new Pictures((text) => builder.circuitPdf(text));
@@ -145,10 +151,52 @@ async function takeOver(key: string): Promise<boolean> {
 
 const discard = (path: string) => disk.discardRecovery(path).catch(() => {});
 
+// ---- The home screen's Recent menu (v0.4 step 4's follow-up) ----------------
+
+// Move to Trash… from the home screen: asked first, the PDF beside the file
+// offered too. A window that shows the file closes first (trashHere).
+async function trashFromHome(path: string) {
+  const pdf = await files.pdfBeside(path).catch(() => null);
+  const choice = await dialogs.confirmTrash(fileName(path), pdf);
+  if (choice === 'cancel') return;
+  await files.trash(path, choice === 'both').catch((e) => dialogs.problem('Couldn’t move the file to the Trash', String(e)));
+}
+
+// Rename… from the home screen, for the file this window shows: this window
+// renames it, so nothing it saves or looks at goes to the old name.
+async function renameHere(name: string) {
+  const session = latest?.session;
+  if (!session) return;
+  try {
+    await session.rename(async (path) => {
+      const done = await files.rename(path, name);
+      if (done.kind !== 'done') throw 'Another window shows the file.';
+      return done.path;
+    });
+  } catch (e) {
+    await dialogs.problem('Couldn’t rename the file', String(e));
+  }
+}
+
+// Move to Trash… from the home screen, for the file this window shows: the
+// window closes, asking about unsaved changes as closing does, then the file
+// goes. Cancel keeps both.
+async function trashHere(withPdf: boolean) {
+  const path = latest?.session.getStatus().path;
+  if (!path || !(await closeShown())) return;
+  await files.trash(path, withPdf).catch((e) => dialogs.problem('Couldn’t move the file to the Trash', String(e)));
+  if (tauri) await getCurrentWindow().destroy();
+  else {
+    show(null);
+    void windows.shows(null);
+  }
+}
+
 export function App() {
   const [shown, setShown] = useState<Shown | null>(() => latest);
   const [recent, setRecent] = useState<RecentFile[] | null>(null);
   const [looked, setLooked] = useState(0); // the home window came forward: read Recent again
+  const [hidden, setHidden] = useState<string[]>([]); // samples taken off the home screen
 
   useEffect(() => {
     show = (next) => {
@@ -167,10 +215,35 @@ export function App() {
       (r) => !stale && setRecent(r),
       () => !stale && setRecent([]),
     );
+    void hiddenSamples().then((h) => !stale && setHidden(h));
     return () => {
       stale = true;
     };
   }, [shown, looked]);
+
+  // Recent changed in any window (a file renamed or moved to the Trash, a
+  // sample hidden or shown in Settings): read it again.
+  useEffect(() => onRecentChange(() => setLooked((n) => n + 1)), []);
+
+  // What a Recent row's menu does; Recent is read again after each.
+  const rowFiles = useMemo<RowFileActions>(() => {
+    const again = () => setLooked((n) => n + 1);
+    const failed = (title: string) => (e: unknown) => void dialogs.problem(title, String(e));
+    return {
+      newWindow: (path) => void windows.open(path).catch(failed('Couldn’t open the file')),
+      reveal: (path) => void files.reveal(path).catch(failed('Couldn’t show the file in Finder')),
+      rename: (path, name) =>
+        files.rename(path, name).then(
+          () => (again(), true),
+          async (e: unknown) => (await dialogs.problem('Couldn’t rename the file', String(e)), false),
+        ),
+      duplicate: (path) => void files.duplicate(path).then(again, failed('Couldn’t duplicate the file')),
+      forget: (path) => void files.forget(path).then(again, failed('Couldn’t change Recent')),
+      trash: (path) => void trashFromHome(path).then(again),
+      sampleNewWindow: (name) => void windows.openSample(name).catch(failed('Couldn’t open the sample')),
+      hideSample: (name) => void hideSample(name).then(again, failed('Couldn’t change Recent')),
+    };
+  }, []);
 
   // Recent puts a document first when it opens, and when the sample is
   // saved somewhere; the back end then keeps the window as showing that file.
@@ -303,9 +376,10 @@ export function App() {
     [openPath],
   );
 
-  // At start, as the back end says: the file this window was made for; or,
-  // in the app's first window, the newest unsaved changes kept from last
-  // time, if the person wants them back.
+  // At start, as the back end says: the file or sample this window was made
+  // for (or reopened with, when QuTeX last quit with it open); or, in the
+  // app's first window, the newest unsaved changes kept from last time, if
+  // the person wants them back.
   useEffect(() => {
     if (started) return;
     started = true;
@@ -313,6 +387,7 @@ export function App() {
       settings.autosave = await autosaveSetting();
       const start = await windows.start();
       if (start.kind === 'open') return openPath(start.path);
+      if (start.kind === 'sample') return openSample(start.name);
       if (start.kind === 'pick') return pickAndOpen();
       if (start.kind === 'home') return;
       const [copy] = await disk.recoveries().catch(() => [] as Recovery[]);
@@ -325,7 +400,7 @@ export function App() {
       const name = fileName(copy.path);
       show(shownFor(newSession(copy.path, name, opened?.text ?? null, opened?.stamp ?? null), copy.text, await layoutFor(copy.path, name)));
     })();
-  }, [openPath, pickAndOpen]);
+  }, [openPath, openSample, pickAndOpen]);
 
   // Autosave changed in the File menu or the Settings window.
   useEffect(
@@ -346,6 +421,9 @@ export function App() {
       listenHere('menu-open', () => void openFromMenu()),
       listenHere('menu-save', () => void latest?.session.save('user')),
       listenHere('menu-compile', () => latest?.compiler.compileNow()),
+      // From the home window's Recent menu, for the file this window shows.
+      listenHere<string>('rename-asked', (e) => void renameHere(e.payload)),
+      listenHere<boolean>('trash-asked', (e) => void trashHere(e.payload)),
       // macOS wants to quit (⌘Q, the Dock, logging out): the back end asks
       // each window in turn; ask as closing does, then answer
       // (src-tauri/src/quit.rs, windows.rs).
@@ -403,6 +481,8 @@ export function App() {
       },
       opened: () => [...devOpened],
       refreshPython,
+      renameAsked: renameHere,
+      trashAsked: trashHere,
     };
     return () => {
       removeEventListener('blur', blurred);
@@ -412,7 +492,19 @@ export function App() {
     };
   }, [openPath, onLayout, goHome, homeHere, openFromMenu, openSample]);
 
-  if (!shown) return <HomeView recent={recent} onTemplate={fromTemplate} onOpen={pickAndOpen} onRecent={openPath} onSample={openSample} />;
+  if (!shown)
+    return (
+      <HomeView
+        recent={recent}
+        hiddenSamples={hidden}
+        onTemplate={fromTemplate}
+        onOpen={pickAndOpen}
+        onRecent={openPath}
+        onSample={openSample}
+        files={rowFiles}
+        showMenu={showMenu}
+      />
+    );
   return <DocumentView shown={shown} onLayout={onLayout} onHome={() => void goHome()} />;
 }
 
@@ -503,5 +595,7 @@ export interface DevHooks {
     setLayout: (layout: LayoutName) => void;
     opened: () => string[]; // pages the app would have opened in the browser
     refreshPython: (again: boolean) => Promise<void>; // asks which Python again, as the window coming forward does
+    renameAsked: (name: string) => Promise<void>; // the home window's Rename… for the file shown here (the back end's "rename-asked")
+    trashAsked: (withPdf: boolean) => Promise<void>; // and its Move to Trash… ("trash-asked")
   };
 }

@@ -10,6 +10,7 @@ mod compile;
 mod scratch;
 mod files;
 mod images;
+mod manage;
 mod pasteboard;
 mod python;
 #[cfg(target_os = "macos")]
@@ -150,6 +151,133 @@ fn remember_recent<R: Runtime>(app: AppHandle<R>, path: String) -> Result<(), St
     settings::change(&settings_dir(&app)?, |s| s.remember(&path, now))
 }
 
+// ---- The home screen's Recent menu (manage.rs; v0.4 step 4's follow-up) ----
+
+/// What became of a file action: done (the file's path now), or asked of the
+/// window that shows the file, which does it once it has the file in hand.
+#[derive(serde::Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum Done {
+    Done { path: String },
+    Elsewhere,
+}
+
+/// The window other than `window` that shows the file at `path`.
+fn shown_elsewhere<R: Runtime>(app: &AppHandle<R>, window: &str, path: &str) -> Option<String> {
+    let key = windows::key_of(path);
+    windows::registry(app).showing(&key).filter(|l| l != window)
+}
+
+/// Recent changed: the home window reads it again, and Settings its samples.
+fn recent_changed<R: Runtime>(app: &AppHandle<R>) {
+    let _ = app.emit("recent-changed", ());
+}
+
+/// Show in Finder.
+#[tauri::command]
+async fn reveal_file(path: String) -> Result<(), String> {
+    manage::reveal(Path::new(&path))
+}
+
+/// The name of the PDF Compile put beside the document, if there is one.
+#[tauri::command]
+fn pdf_beside(path: String) -> Option<String> {
+    let pdf = manage::pdf_beside(Path::new(&path));
+    pdf.is_file().then(|| files::name(&pdf))
+}
+
+/// Rename…: the document (and the PDF beside it) gets the name `name`, and
+/// Recent, its layout and a window that shows it follow. A window that shows
+/// it does the renaming itself, so nothing it saves or looks at goes to the
+/// old name meanwhile; a name that can't be used is refused first, here.
+#[tauri::command]
+async fn rename_file<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, path: String, name: String) -> Result<Done, String> {
+    manage::rename_target(Path::new(&path), &name)?;
+    if let Some(other) = shown_elsewhere(&app, window.label(), &path) {
+        app.emit_to(other.as_str(), "rename-asked", name).map_err(|e| e.to_string())?;
+        return Ok(Done::Elsewhere);
+    }
+    let from = windows::key_of(&path);
+    let to = manage::rename(Path::new(&path), &name)?.to_string_lossy().into_owned();
+    settings::change(&settings_dir(&app)?, |s| s.moved(&path, &to))?;
+    windows::registry(&app).rekey(&from, windows::key_of(&to));
+    recent_changed(&app);
+    Ok(Done::Done { path: to })
+}
+
+/// Duplicate: a copy beside it, first in Recent.
+#[tauri::command]
+async fn duplicate_file<R: Runtime>(app: AppHandle<R>, path: String) -> Result<String, String> {
+    let copy = manage::duplicate(Path::new(&path))?.to_string_lossy().into_owned();
+    let now = millis(std::time::SystemTime::now()).unwrap_or(0);
+    settings::change(&settings_dir(&app)?, |s| s.remember(&copy, now))?;
+    recent_changed(&app);
+    Ok(copy)
+}
+
+/// Move to Trash…, asked first by the page: the document, and with `with_pdf`
+/// the PDF beside it. A window that shows it closes first, asking about its
+/// unsaved changes as closing does, then does this itself.
+#[tauri::command]
+async fn trash_file<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, path: String, with_pdf: bool) -> Result<Done, String> {
+    if let Some(other) = shown_elsewhere(&app, window.label(), &path) {
+        windows::bring(&app, &other);
+        app.emit_to(other.as_str(), "trash-asked", with_pdf).map_err(|e| e.to_string())?;
+        return Ok(Done::Elsewhere);
+    }
+    manage::trash(Path::new(&path))?;
+    let pdf = manage::pdf_beside(Path::new(&path));
+    if with_pdf && pdf.is_file() {
+        manage::trash(&pdf)?;
+    }
+    settings::change(&settings_dir(&app)?, |s| {
+        s.forget(&path);
+        s.layouts.remove(&path);
+    })?;
+    recent_changed(&app);
+    Ok(Done::Done { path })
+}
+
+/// Remove from Recent.
+#[tauri::command]
+fn forget_recent<R: Runtime>(app: AppHandle<R>, path: String) -> Result<(), String> {
+    settings::change(&settings_dir(&app)?, |s| s.forget(&path))?;
+    recent_changed(&app);
+    Ok(())
+}
+
+/// The samples taken off the home screen.
+#[tauri::command]
+fn hidden_samples<R: Runtime>(app: AppHandle<R>) -> Vec<String> {
+    settings_dir(&app).map(|d| settings::load(&d).hidden_samples).unwrap_or_default()
+}
+
+/// Remove from Recent, for a sample.
+#[tauri::command]
+fn hide_sample<R: Runtime>(app: AppHandle<R>, name: String) -> Result<(), String> {
+    settings::change(&settings_dir(&app)?, |s| {
+        if !s.hidden_samples.contains(&name) {
+            s.hidden_samples.push(name);
+        }
+    })?;
+    recent_changed(&app);
+    Ok(())
+}
+
+/// Settings' "Show the samples": both, or neither.
+#[tauri::command]
+fn show_samples<R: Runtime>(app: AppHandle<R>, on: bool, all: Vec<String>) -> Result<(), String> {
+    settings::change(&settings_dir(&app)?, |s| s.hidden_samples = if on { Vec::new() } else { all })?;
+    recent_changed(&app);
+    Ok(())
+}
+
+/// Open in New Window, for a sample.
+#[tauri::command]
+async fn open_sample_window<R: Runtime>(app: AppHandle<R>, name: String) -> Result<(), String> {
+    windows::open_sample(&app, &name)
+}
+
 /// The layout the document at `path` was last switched to, if it was.
 #[tauri::command]
 fn layout_for<R: Runtime>(app: AppHandle<R>, path: String) -> Option<String> {
@@ -190,7 +318,7 @@ fn set_tex_setting<R: Runtime>(app: AppHandle<R>, choice: String) -> Result<(), 
 }
 
 fn engine_now<R: Runtime>(app: &AppHandle<R>) -> Result<compile::Engine, String> {
-    compile::engine(&tex_choice(app), &cache_dir(app)?).ok_or_else(|| "TeX isn't installed.".into())
+    compile::engine(&tex_choice(app), &cache_dir(app)?).ok_or_else(|| "TeX isn’t installed.".into())
 }
 
 /// How many TeX files Tectonic has fetched in the compile running now, for
@@ -228,7 +356,7 @@ async fn read_pdf<R: Runtime>(app: AppHandle<R>, path: String) -> Result<tauri::
     let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(path))
         .await
         .map_err(|e| e.to_string())?
-        .map_err(|e| format!("Couldn't read the PDF: {e}."))?;
+        .map_err(|e| format!("Couldn’t read the PDF: {e}."))?;
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -279,7 +407,7 @@ fn percent_decode(s: &str) -> Result<String, String> {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' {
-            let hex = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok()).ok_or("A header isn't encoded right.")?;
+            let hex = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok()).ok_or("A header isn’t encoded right.")?;
             out.push(hex);
             i += 3;
         } else {
@@ -287,7 +415,7 @@ fn percent_decode(s: &str) -> Result<String, String> {
             i += 1;
         }
     }
-    String::from_utf8(out).map_err(|_| "A header isn't UTF-8.".into())
+    String::from_utf8(out).map_err(|_| "A header isn’t UTF-8.".into())
 }
 
 /// A circuit's picture for its block: `text` is the circuit on a page of its
@@ -437,24 +565,12 @@ fn open_mactex_page() -> Result<(), String> {
 
 const SETTINGS_WINDOW: &str = "settings";
 
-/// Page's PDF window for the document in `window` (docs/SPEC.md: it can go
-/// on another screen), `pdf-<n>` for `doc-<n>`. The page in it knows it is a
-/// PDF window by its label, and gets the PDF from its document's window.
+/// Page's PDF window for the document in `window` (windows.rs). The page in
+/// it knows it is a PDF window by its label, and gets the PDF from its
+/// document's window.
 #[tauri::command]
 async fn open_pdf_window<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, title: String) -> Result<(), String> {
-    let label = windows::pdf_of(window.label()).ok_or("Only a document's window has a PDF window.")?;
-    if let Some(w) = app.get_webview_window(&label) {
-        let _ = w.set_title(&title);
-        let _ = w.unminimize();
-        return w.set_focus().map_err(|e| e.to_string());
-    }
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::App("index.html".into()))
-        .title(title)
-        .inner_size(720.0, 900.0)
-        .min_inner_size(360.0, 320.0)
-        .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    windows::open_pdf(&app, window.label(), &title, None)
 }
 
 /// The Settings window (QuTeX > Settings…, ⌘,). The page in it knows it is
@@ -757,6 +873,16 @@ pub fn run() {
             window_shows,
             open_document,
             open_home,
+            reveal_file,
+            pdf_beside,
+            rename_file,
+            duplicate_file,
+            trash_file,
+            forget_recent,
+            hidden_samples,
+            hide_sample,
+            show_samples,
+            open_sample_window,
             quit_ready,
             quit_reply
         ])
@@ -765,7 +891,16 @@ pub fn run() {
         .run(|app, event| match event {
             // The first window: the files the app was given, or else the
             // home screen (or unsaved changes kept from last time).
-            tauri::RunEvent::Ready => windows::launch(app, launch_path()),
+            // The windows open when it last quit are kept until then.
+            tauri::RunEvent::Ready => {
+                let kept = settings_dir(app).map(|dir| settings::load(&dir).reopen).unwrap_or_default();
+                if !kept.is_empty()
+                    && let Ok(dir) = settings_dir(app)
+                {
+                    let _ = settings::change(&dir, |s| s.reopen.clear());
+                }
+                windows::launch(app, launch_path(), kept);
+            }
             // Open With > QuTeX in Finder, or files dropped on the Dock's icon.
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             tauri::RunEvent::Opened { urls } => {
@@ -786,6 +921,13 @@ pub fn run() {
             // menu bar, as Pages does (his pick of 2026-12-08).
             tauri::RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
             tauri::RunEvent::Exit => {
+                // Quitting, not crashing: the windows open when the quit
+                // began open again at the next start (windows.rs).
+                if let Some(open) = windows::registry(app).closed()
+                    && let Ok(dir) = settings_dir(app)
+                {
+                    let _ = settings::change(&dir, |s| s.reopen = open);
+                }
                 compile::stop_all();
                 python::stop_all();
             }

@@ -14,7 +14,7 @@ fn put(board: &NSPasteboard, text: &str) -> Result<(), String> {
     if board.setString_forType(&NSString::from_str(text), kind) {
         Ok(())
     } else {
-        Err("Couldn't put the text on the pasteboard.".into())
+        Err("Couldn’t put the text on the pasteboard.".into())
     }
 }
 
@@ -25,7 +25,7 @@ pub fn copy(text: &str) -> Result<(), String> {
     #[cfg(not(target_os = "macos"))]
     {
         let _ = text;
-        Err("Copying isn't built for this system yet.".into())
+        Err("Copying isn’t built for this system yet.".into())
     }
 }
 

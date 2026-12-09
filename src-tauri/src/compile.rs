@@ -259,11 +259,11 @@ pub fn compile(engine: &Engine, build: &Path, name: &str, folder: Option<&Path>,
 }
 
 fn compile_latexmk(build: &Path, name: &str, folder: Option<&Path>, text: &str, limit: Duration) -> Result<Compiled, String> {
-    let latexmk = find("latexmk").ok_or("TeX isn't installed.")?;
+    let latexmk = find("latexmk").ok_or("TeX isn’t installed.")?;
     let _claim = Claim::take(build);
-    fs::create_dir_all(build).map_err(|e| format!("Couldn't make the build folder: {e}."))?;
+    fs::create_dir_all(build).map_err(|e| format!("Couldn’t make the build folder: {e}."))?;
     let tex = build.join(name);
-    fs::write(&tex, text).map_err(|e| format!("Couldn't write the build copy: {e}."))?;
+    fs::write(&tex, text).map_err(|e| format!("Couldn’t write the build copy: {e}."))?;
     let stem = name.strip_suffix(".tex").unwrap_or(name);
     let printed = build.join("latexmk-output.txt");
     let out = fs::File::create(&printed).map_err(|e| e.to_string())?;
@@ -288,7 +288,7 @@ fn compile_latexmk(build: &Path, name: &str, folder: Option<&Path>, text: &str, 
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
 
     let start = Instant::now();
-    let mut child = command.spawn().map_err(|e| format!("Couldn't start latexmk: {e}."))?;
+    let mut child = command.spawn().map_err(|e| format!("Couldn’t start latexmk: {e}."))?;
     let group = i32::try_from(child.id()).unwrap_or(0);
     track(group);
     let mut timed_out = false;
@@ -340,9 +340,9 @@ fn compile_tectonic(
     fetching: &(dyn Fn(usize) + Sync),
 ) -> Result<Compiled, String> {
     let _claim = Claim::take(build);
-    fs::create_dir_all(build).map_err(|e| format!("Couldn't make the build folder: {e}."))?;
+    fs::create_dir_all(build).map_err(|e| format!("Couldn’t make the build folder: {e}."))?;
     let tex = build.join(name);
-    fs::write(&tex, text).map_err(|e| format!("Couldn't write the build copy: {e}."))?;
+    fs::write(&tex, text).map_err(|e| format!("Couldn’t write the build copy: {e}."))?;
     let stem = name.strip_suffix(".tex").unwrap_or(name);
     // What the last run left mustn't pass for this one's.
     for ext in ["log", "pdf", "bbl"] {
@@ -432,7 +432,7 @@ pub fn circuit_picture(engine: &Engine, cache: &Path, text: &str, limit: Duratio
             first_error(&done.log, &done.output)
         });
     };
-    let bytes = fs::read(pdf).map_err(|e| format!("Couldn't read the picture: {e}."))?;
+    let bytes = fs::read(pdf).map_err(|e| format!("Couldn’t read the picture: {e}."))?;
     prune(&folder, &build, PICTURES_KEPT);
     Ok(bytes)
 }
@@ -490,7 +490,7 @@ pub fn is_shown_pdf(cache: &Path, path: &Path) -> bool {
 
 /// Copies the PDF shown to `tex`'s folder, named after it (`paper.pdf`).
 pub fn place(shown: &Path, tex: &Path) -> Result<(), String> {
-    let bytes = fs::read(shown).map_err(|e| format!("Couldn't read the PDF: {e}."))?;
+    let bytes = fs::read(shown).map_err(|e| format!("Couldn’t read the PDF: {e}."))?;
     files::write_bytes(&tex.with_extension("pdf"), &bytes).map(|_| ())
 }
 

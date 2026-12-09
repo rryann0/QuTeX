@@ -18,6 +18,7 @@
 //   node scripts/shoot.ts v0.4-step-1 popup            v0.4 step 1: the cite chip's popup, Use natbib, natbib's other commands, REVTeX
 //   node scripts/shoot.ts v0.4-step-2 tectonic         v0.4 step 2: QuTeX's own TeX: its first download, a later one, no internet, Settings
 //   node scripts/shoot.ts v0.4-step-3-round-2 templates  v0.4 step 3, round 2: title blocks, headings and the Document panel by class
+//   node scripts/shoot.ts v0.4-step-4-menu rowmenu  v0.4 step 4's follow-up: a Recent row's menu (the page around macOS's menu)
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -2605,9 +2606,64 @@ const templates: CompileShot[] = [
   },
 ];
 
+// v0.4 step 4's follow-up (his ask and picks of 2026-12-08): a Recent row's
+// menu, from its ⋯ button (shown while the pointer is on the row) or a
+// right-click. The menu is macOS's own, pictured in the real app; here the
+// page around it, with the menu the page would show picked from `fake.menu`.
+const rowOf = (page: Page, name: string) => page.locator('.recent li', { hasText: name });
+const pickInMenu = (page: Page, label: string) =>
+  inPage(page, (q, l: string) => {
+    if (!q.fake.menu) throw new Error('no menu');
+    q.fake.menu.pick(l);
+  }, label);
+const rowMenu: CompileShot[] = [
+  {
+    png: 'row-hover.png',
+    about: 'The pointer on a Recent row: its ⋯ button shows at the row’s right end, in room kept for it, so the date doesn’t move. Tab reaches the button too. The home screen’s words can’t be selected, as in a Mac app’s window.',
+    run: async (page) => {
+      await fillRecent(page);
+      await rowOf(page, 'hw3.tex').hover();
+    },
+  },
+  {
+    png: 'row-rename.png',
+    about: 'Rename… picked: the name becomes a field with the part before .tex selected, as in Finder. Return renames the file, and the PDF beside it; Esc or a click elsewhere keeps the old name. A name in use is refused, with why.',
+    run: async (page) => {
+      await fillRecent(page);
+      await rowOf(page, 'hw3.tex').click({ button: 'right', position: { x: 420, y: 22 } });
+      await pickInMenu(page, 'Rename…');
+      await page.mouse.move(1400, 600);
+    },
+  },
+  {
+    png: 'recent-empty.png',
+    about: 'Both samples taken off with Remove from Recent, and nothing opened yet: one line says what will show there. Settings brings the samples back.',
+    run: async (page) => {
+      for (const name of ['grover-sample.tex', 'homework-sample.tex']) {
+        await rowOf(page, name).click({ button: 'right', position: { x: 420, y: 22 } });
+        await pickInMenu(page, 'Remove from Recent');
+        await page.waitForTimeout(100);
+      }
+      await page.waitForSelector('.r-empty');
+      await allTiles(page);
+    },
+  },
+  {
+    png: 'settings-home-screen.png',
+    width: 460,
+    height: 800,
+    url: '?window=settings',
+    about: 'The Settings window (460×800, as before): a new group, Home screen, with Show the samples. Off once both samples are removed; ticked, both come back under Recent.',
+    run: async (page) => {
+      await page.waitForSelector('.settings-window input:checked');
+      await page.getByText('Show the samples').scrollIntoViewIfNeeded();
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const texTest = (r: object) =>

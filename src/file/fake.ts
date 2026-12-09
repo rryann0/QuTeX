@@ -24,6 +24,8 @@ export interface Fake {
   copied: string[]; // text put on the pasteboard (Copy as quantikz)
   windows: string[]; // what the page asked of other windows: "home", "open <path>", "front <key>" (src/file/windows.ts)
   elsewhere: Set<string>; // files (and sample:<name>) the check says other windows show
+  actions: string[]; // what the Recent menu asked of Finder and the Trash: "reveal <path>", "trash <path>" (manage.ts)
+  menu: { items: string[]; pick: (label: string) => void } | null; // the Recent menu macOS would show now (RecentMenu.tsx)
 }
 
 export function makeFake(): Fake {
@@ -41,12 +43,12 @@ export function makeFake(): Fake {
   const disk: Disk = {
     async read(path) {
       const f = files.get(path);
-      if (!f) throw `Couldn't open ${fileName(path)}: No such file or directory (os error 2).`;
-      if (unreadable.has(path)) throw `${fileName(path)} isn't saved as UTF-8 text, so it can't be opened here.`;
+      if (!f) throw `Couldn’t open ${fileName(path)}: No such file or directory (os error 2).`;
+      if (unreadable.has(path)) throw `${fileName(path)} isn’t saved as UTF-8 text, so it can’t be opened here.`;
       return { ...f };
     },
     async write(path, text) {
-      if (failing.has(path)) throw `Couldn't save ${fileName(path)}: Permission denied (os error 13).`;
+      if (failing.has(path)) throw `Couldn’t save ${fileName(path)}: Permission denied (os error 13).`;
       const stamp = `s${++n}`;
       files.set(path, { text, stamp });
       changed.set(path, Date.now());
@@ -116,6 +118,10 @@ export function makeFake(): Fake {
       asked.push(NO_TEX.title);
       return answer<'open' | 'later'>('later') === 'open';
     },
+    async confirmTrash(name, pdf) {
+      asked.push(wording.trash(name, pdf).title);
+      return answer<'both' | 'tex' | 'cancel'>('cancel');
+    },
   };
 
   return {
@@ -138,5 +144,7 @@ export function makeFake(): Fake {
     copied: [],
     windows: [],
     elsewhere: new Set(),
+    actions: [],
+    menu: null,
   };
 }

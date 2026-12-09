@@ -10,10 +10,14 @@
 //   click (his pick of 2026-12-08).
 // - Open… (⌘O), for any .tex file.
 // - Recent: the documents opened last, with their folder and when they were
-//   edited, then the two samples, which are saved nowhere.
+//   edited, then the two samples, which are saved nowhere. Each row has a
+//   menu (src/view/RecentMenu.tsx): right-click it, or click its ⋯ button.
+//   A sample taken off with it comes back with Settings' "Show the samples".
+// - No text on it can be selected (styles.css).
 
-import { useEffect, useRef } from 'react';
-import { FileText, FolderOpen, Settings } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Ellipsis, FileText, FolderOpen, Settings } from 'lucide-react';
+import type { RowAction, ShowMenu } from './RecentMenu.tsx';
 import { openSettings } from '../settings.ts';
 import type { RecentFile } from '../file/backend.ts';
 import { fileName } from '../file/backend.ts';
@@ -87,14 +91,83 @@ function TemplatePage({ pdf, crop: full, label }: { pdf: string; crop: Crop; lab
 
 export const SAMPLES = ['grover-sample.tex', 'homework-sample.tex'];
 
+// What a Recent row's menu does (App.tsx).
+export interface RowFileActions {
+  newWindow: (path: string) => void;
+  reveal: (path: string) => void;
+  rename: (path: string, name: string) => Promise<boolean>; // false: refused, once the person has read why
+  duplicate: (path: string) => void;
+  forget: (path: string) => void;
+  trash: (path: string) => void;
+  sampleNewWindow: (name: string) => void;
+  hideSample: (name: string) => void;
+}
+
+type Row = { path: string; name: string } | { sample: string; name: string };
+
 export function Home(props: {
   recent: RecentFile[] | null; // null while it loads
+  hiddenSamples: string[]; // taken off with Remove from Recent
   onTemplate: (kind: TemplateKind) => void;
   onOpen: () => void;
   onRecent: (path: string) => void;
   onSample: (name: string) => void;
+  files: RowFileActions;
+  showMenu: ShowMenu;
 }) {
   const now = new Date();
+  // The row being renamed, and the name typed before a refusal, to fix.
+  const [renaming, setRenaming] = useState<{ path: string; draft?: string } | null>(null);
+  const f = props.files;
+  // For a file: Open, Open in New Window; Show in Finder, Rename…,
+  // Duplicate; Remove from Recent, Move to Trash…. A sample has no file to
+  // show, rename or move (his picks of 2026-12-08, and his ask that a sample
+  // can be removed too).
+  const actions = (row: Row): RowAction[] => {
+    if ('sample' in row) {
+      const n = row.sample;
+      return [
+        { label: 'Open', pick: () => props.onSample(n) },
+        { label: 'Open in New Window', pick: () => f.sampleNewWindow(n) },
+        { label: 'Remove from Recent', pick: () => f.hideSample(n), group: true },
+      ];
+    }
+    const p = row.path;
+    return [
+      { label: 'Open', pick: () => props.onRecent(p) },
+      { label: 'Open in New Window', pick: () => f.newWindow(p) },
+      { label: 'Show in Finder', pick: () => f.reveal(p), group: true },
+      { label: 'Rename…', pick: () => setRenaming({ path: p }) },
+      { label: 'Duplicate', pick: () => f.duplicate(p) },
+      { label: 'Remove from Recent', pick: () => f.forget(p), group: true },
+      { label: 'Move to Trash…', pick: () => f.trash(p) },
+    ];
+  };
+  const rowProps = (row: Row) => ({
+    onContextMenu: (e: React.MouseEvent<HTMLLIElement>) => {
+      e.preventDefault();
+      props.showMenu(actions(row), e.clientX, e.clientY);
+    },
+  });
+  // ⋯: the menu under the button, its left edge at the button's.
+  const more = (row: Row) => (
+    <button
+      type="button"
+      tabIndex={0}
+      className="icon-btn r-more"
+      aria-label={`More for ${row.name}`}
+      aria-haspopup="menu"
+      title="More"
+      onClick={(e) => {
+        const b = e.currentTarget.getBoundingClientRect();
+        props.showMenu(actions(row), b.left, b.bottom + 4);
+      }}
+    >
+      <Ellipsis size={16} aria-hidden />
+    </button>
+  );
+  const samples = SAMPLES.filter((name) => !props.hiddenSamples.includes(name));
+  const empty = props.recent !== null && props.recent.length === 0 && samples.length === 0;
   const tile = (t: Template) => (
     <button key={t.kind} type="button" tabIndex={0} className="tpl" aria-label={`${t.name}: ${t.about}`} onClick={() => props.onTemplate(t.kind)}>
       <span className="tpl-page">
@@ -127,29 +200,89 @@ export function Home(props: {
           <div className="tpls">{(['paper', 'arxiv', 'ieee', 'aps', 'homework'] as const).map((k) => tile(byKind(k)))}</div>
           <h2>Recent</h2>
           <ul className="recent">
-            {(props.recent ?? []).map((r) => (
-              <li key={r.path}>
-                <button type="button" tabIndex={0} onClick={() => props.onRecent(r.path)} title={r.path}>
-                  <FileText size={16} aria-hidden />
-                  <span className="r-name">{fileName(r.path)}</span>
-                  <span className="r-path">{r.folder}</span>
-                  <span className="r-when">{editedLine(r.modified, now)}</span>
-                </button>
-              </li>
-            ))}
-            {SAMPLES.map((name) => (
-              <li key={name}>
-                <button type="button" tabIndex={0} onClick={() => props.onSample(name)}>
-                  <FileText size={16} aria-hidden />
-                  <span className="r-name">{name}</span>
-                  <span className="tag">Sample</span>
-                  <span className="r-path">Built into QuTeX, saved nowhere</span>
-                </button>
-              </li>
-            ))}
+            {(props.recent ?? []).map((r) => {
+              const row = { path: r.path, name: fileName(r.path) };
+              if (renaming?.path === r.path)
+                return (
+                  <li key={r.path} className="renaming">
+                    <div className="r-row">
+                      <FileText size={16} aria-hidden />
+                      <Rename
+                        name={row.name}
+                        draft={renaming.draft}
+                        onDone={(name) => {
+                          setRenaming(null);
+                          // Refused (a name in use, say): the field again,
+                          // with what was typed, as Finder does.
+                          if (name !== null && name !== row.name)
+                            void f.rename(r.path, name).then((done) => {
+                              if (!done) setRenaming({ path: r.path, draft: name });
+                            });
+                        }}
+                      />
+                      <span className="r-path">{r.folder}</span>
+                      <span className="r-when">{editedLine(r.modified, now)}</span>
+                    </div>
+                  </li>
+                );
+              return (
+                <li key={r.path} {...rowProps(row)}>
+                  <button type="button" tabIndex={0} className="r-row" onClick={() => props.onRecent(r.path)} title={r.path}>
+                    <FileText size={16} aria-hidden />
+                    <span className="r-name">{row.name}</span>
+                    <span className="r-path">{r.folder}</span>
+                    <span className="r-when">{editedLine(r.modified, now)}</span>
+                  </button>
+                  {more(row)}
+                </li>
+              );
+            })}
+            {samples.map((name) => {
+              const row = { sample: name, name };
+              return (
+                <li key={name} {...rowProps(row)}>
+                  <button type="button" tabIndex={0} className="r-row" onClick={() => props.onSample(name)}>
+                    <FileText size={16} aria-hidden />
+                    <span className="r-name">{name}</span>
+                    <span className="tag">Sample</span>
+                    <span className="r-path">Built into QuTeX, saved nowhere</span>
+                  </button>
+                  {more(row)}
+                </li>
+              );
+            })}
           </ul>
+          {empty && <p className="r-empty">The documents you open show here.</p>}
         </div>
       </main>
     </div>
+  );
+}
+
+// Rename… in a row's menu: the name becomes a field with the part before
+// .tex selected, as in Finder. Return renames, Esc or a click elsewhere
+// keeps the old name. After a refusal it comes back with `draft`, the name
+// typed, to fix.
+function Rename({ name, draft, onDone }: { name: string; draft?: string; onDone: (name: string | null) => void }) {
+  const field = useRef<HTMLInputElement>(null);
+  const shown = draft ?? name;
+  useEffect(() => {
+    const f = field.current!;
+    f.focus();
+    f.setSelectionRange(0, shown.toLowerCase().endsWith('.tex') ? shown.length - 4 : shown.length);
+  }, [shown]);
+  return (
+    <input
+      ref={field}
+      className="r-rename"
+      defaultValue={shown}
+      aria-label={`New name for ${name}`}
+      spellCheck={false}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') onDone(e.currentTarget.value.trim() || null);
+        if (e.key === 'Escape') onDone(null);
+      }}
+      onBlur={() => onDone(null)}
+    />
   );
 }

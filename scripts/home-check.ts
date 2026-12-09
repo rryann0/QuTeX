@@ -196,7 +196,7 @@ try {
     await home(page);
     await inPage(page, (q) => q.fake.remove('/Users/sample/gone.tex'), null);
     await home(page);
-    await page.getByRole('button', { name: /homework-sample/ }).click(); // leave and come back, so Recent is read again
+    await page.getByRole('button', { name: /^homework-sample/ }).click(); // leave and come back, so Recent is read again
     await page.waitForSelector('.ProseMirror');
     check('a sample opens, tagged as one', (await page.locator('.titlebar .docname').innerText()).includes('Sample'));
     await home(page);

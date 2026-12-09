@@ -89,7 +89,7 @@ type Request = { key: string; name: string; folder: string | null; text: string;
 
 function compile(req: Request, build = buildDir(req.key, req.name)): Promise<object> {
   const engine = engineFor(req.choice);
-  if (!engine) return Promise.reject(new Error("TeX isn't installed."));
+  if (!engine) return Promise.reject(new Error("TeX isn’t installed."));
   const turn = (turns.get(build) ?? Promise.resolve()).then(() => (engine === 'tectonic' ? compileTectonic(req, build) : compileNow(req, build)));
   turns.set(build, turn.catch(() => {}));
   return turn;
@@ -200,7 +200,7 @@ function tectonicRun(req: Request, build: string, root: string): Promise<object>
 
 function compileNow(req: { name: string; folder: string | null; text: string }, build: string): Promise<object> {
   const latexmk = find('latexmk');
-  if (!latexmk) return Promise.reject(new Error("TeX isn't installed."));
+  if (!latexmk) return Promise.reject(new Error("TeX isn’t installed."));
   mkdirSync(build, { recursive: true });
   const tex = join(build, req.name);
   writeFileSync(tex, req.text);

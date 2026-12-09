@@ -139,14 +139,14 @@ try {
     await page.locator('.recent button', { hasText: 'a.tex' }).click();
     await page.waitForTimeout(200);
     check('a Recent file shown in another window brings it forward; the home screen stays', (await wanted(page)).join() === 'front /Users/sample/a.tex' && (await onHome(page)));
-    await page.getByRole('button', { name: /grover-sample\.tex/ }).click();
+    await page.getByRole('button', { name: /^grover-sample\.tex/ }).click();
     await page.waitForTimeout(200);
     check('a sample shown in another window brings it forward too', (await wanted(page)).join() === 'front sample:grover-sample.tex' && (await onHome(page)));
     await answer(page, '/Users/sample/a.tex');
     await page.getByRole('button', { name: /^Open/ }).first().click();
     await page.waitForTimeout(200);
     check('so does Open… on the home screen', (await wanted(page)).join() === 'front /Users/sample/a.tex' && (await onHome(page)));
-    await page.getByRole('button', { name: /homework-sample\.tex/ }).click();
+    await page.getByRole('button', { name: /^homework-sample\.tex/ }).click();
     await page.waitForSelector('.ProseMirror');
     check('another sample opens here', (await docName(page)).includes('homework-sample') && (await wanted(page)).length === 0);
     await answer(page, '/Users/sample/a.tex');
@@ -168,12 +168,174 @@ try {
     check('the home window reads Recent again when it comes forward', !before.includes('c.tex') && after[0] === 'c.tex', `${before} → ${after}`);
   }
 
+  // ---- Nothing on the home screen can be selected (his ask, 2026-12-08) -------------
+  {
+    await page.locator('.home h1').dblclick();
+    await page.locator('.home h2').click({ clickCount: 3 });
+    const box = (await page.locator('.home-col').boundingBox())!;
+    await page.mouse.move(box.x + 5, box.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 5, box.y + box.height - 5, { steps: 5 });
+    await page.mouse.up();
+    const selected = await page.evaluate(() => getSelection()?.toString() ?? '');
+    check('a double click, a triple click or a drag on the home screen selects no text', selected === '', JSON.stringify(selected));
+  }
+
+  // ---- A Recent row's menu: ⋯ or a right-click (his picks of 2026-12-08) ----------
+  // In the app it is macOS's own menu; here the menu macOS would show is
+  // kept in fake.menu, and the check picks from it.
+  {
+    const rowOf = (name: string) => page.locator('.recent li', { hasText: name }).first();
+    const names = () => page.locator('.recent .r-name').allInnerTexts();
+    const menuNow = () => inPage(page, (q) => q.fake.menu?.items ?? null, null);
+    const pick = async (label: string) => {
+      await inPage(page, (q, l: string) => q.fake.menu!.pick(l), label);
+      await page.waitForTimeout(150);
+    };
+    const menuOf = async (name: string) => {
+      await rowOf(name).click({ button: 'right' });
+      return menuNow();
+    };
+    await asked(page);
+    const more = rowOf('a.tex').locator('.r-more');
+    const opacity = () => more.evaluate((b) => getComputedStyle(b).opacity);
+    await page.mouse.move(5, 5);
+    const hidden = await opacity();
+    await rowOf('a.tex').hover();
+    check('a row’s ⋯ button shows only while the pointer is on the row', hidden === '0' && (await opacity()) === '1', `${hidden} → ${await opacity()}`);
+    await more.click();
+    const items = (await menuNow())?.join('|');
+    check('⋯ shows the row’s menu', items === 'Open|Open in New Window|— Show in Finder|Rename…|Duplicate|— Remove from Recent|Move to Trash…', items);
+    await pick('Open in New Window');
+    check('Open in New Window asks for a window, and the home screen stays', (await wanted(page)).join() === 'open /Users/sample/a.tex' && (await onHome(page)));
+    check('a right-click shows the same menu', (await menuOf('a.tex'))?.join('|') === items);
+    await pick('Show in Finder');
+    check('Show in Finder asks Finder', (await inPage(page, (q) => q.fake.actions.splice(0), null)).join() === 'reveal /Users/sample/a.tex');
+
+    await menuOf('a.tex');
+    await pick('Duplicate');
+    check('Duplicate makes “a copy.tex” beside it, first in Recent', (await names())[0] === 'a copy.tex' && (await inPage(page, (q) => q.fake.files.has('/Users/sample/a copy.tex'), null)), String(await names()));
+
+    await menuOf('a copy.tex');
+    await pick('Rename…');
+    const field = page.getByRole('textbox', { name: 'New name for a copy.tex' });
+    const picked = await field.evaluate((f: HTMLInputElement) => f.value.slice(f.selectionStart ?? 0, f.selectionEnd ?? 0));
+    await page.keyboard.press('Escape');
+    check('Rename… makes the name a field with the part before .tex selected; Esc keeps the name', picked === 'a copy' && (await field.count()) === 0 && (await names()).includes('a copy.tex'), picked);
+    await menuOf('a copy.tex');
+    await pick('Rename…');
+    await page.keyboard.type('c');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(150);
+    const refused = (await asked(page)).join();
+    check('a name already taken is refused, and the file keeps its name', refused === 'Couldn’t rename the file' && (await inPage(page, (q) => q.fake.files.has('/Users/sample/a copy.tex'), null)), refused);
+    const again = await field.evaluate((f: HTMLInputElement) => [f.value, f.value.slice(f.selectionStart ?? 0, f.selectionEnd ?? 0), document.activeElement === f]).catch(() => null);
+    check('after a refusal the field comes back with the name typed, to fix, as in Finder', again?.join() === 'c.tex,c,true', String(again));
+    await page.keyboard.type('draft');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(150);
+    const renamed = await inPage(page, (q) => [q.fake.files.has('/Users/sample/draft.tex'), q.fake.files.has('/Users/sample/a copy.tex')], null);
+    check('Return renames it (.tex added), in Recent too', (await names()).includes('draft.tex') && !(await names()).includes('a copy.tex') && renamed.join() === 'true,false', `${await names()} ${renamed}`);
+    await elsewhere(page, ['/Users/sample/draft.tex']);
+    await menuOf('draft.tex');
+    await pick('Rename…');
+    await page.keyboard.type('notes');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(150);
+    check('a file another window shows is renamed by that window', (await wanted(page)).join() === 'rename-asked /Users/sample/draft.tex');
+    await elsewhere(page, []);
+
+    await menuOf('draft.tex');
+    await pick('Remove from Recent');
+    check('Remove from Recent takes it off the list and leaves the file', !(await names()).includes('draft.tex') && (await inPage(page, (q) => q.fake.files.has('/Users/sample/draft.tex'), null)));
+
+    await put(page, '/Users/sample/c.pdf', 'PDF');
+    await menuOf('c.tex');
+    await pick('Move to Trash…');
+    const question = (await asked(page)).join();
+    check('Move to Trash… asks first; Cancel keeps the file', question === 'Move c.tex to the Trash?' && (await names()).includes('c.tex') && (await inPage(page, (q) => q.fake.actions.length, null)) === 0, question);
+    await answer(page, 'both');
+    await menuOf('c.tex');
+    await pick('Move to Trash…');
+    const trashed = (await inPage(page, (q) => q.fake.actions.splice(0), null)).join();
+    check('Move Both moves the file and the PDF beside it to the Trash, and off Recent', trashed === 'trash /Users/sample/c.tex,trash /Users/sample/c.pdf' && !(await names()).includes('c.tex'), trashed);
+    await asked(page);
+
+    const sampleItems = (await menuOf('grover-sample.tex'))?.join('|');
+    check('a sample’s menu: Open, Open in New Window and Remove from Recent', sampleItems === 'Open|Open in New Window|— Remove from Recent', sampleItems);
+    await pick('Open in New Window');
+    check('a sample opens in a window of its own', (await wanted(page)).join() === 'open sample:grover-sample.tex' && (await onHome(page)));
+    await menuOf('grover-sample.tex');
+    await pick('Remove from Recent');
+    check('Remove from Recent takes a sample off the home screen', !(await names()).includes('grover-sample.tex') && (await names()).includes('homework-sample.tex'));
+    const settings = await context.newPage();
+    await settings.goto('http://localhost:1436/?window=settings');
+    const tick = settings.getByRole('checkbox', { name: /Show the samples/ });
+    await tick.waitFor();
+    const before = await tick.isChecked();
+    await tick.check();
+    await page.waitForTimeout(200);
+    check('Settings’ “Show the samples” is unticked while one is off, and brings it back', !before && (await names()).includes('grover-sample.tex'), String(await names()));
+    await settings.close();
+  }
+
+  // ---- The window that shows a file renames it, or closes for the Trash ----------
+  {
+    await put(page, '/Users/sample/shown.tex', 'Shown');
+    await inPage(page, (q) => q.open('/Users/sample/shown.tex'), null);
+    await page.waitForSelector('.ProseMirror');
+    await inPage(page, (q) => q.renameAsked('kept'), null);
+    const files = await inPage(page, (q) => [q.fake.files.has('/Users/sample/kept.tex'), q.fake.files.has('/Users/sample/shown.tex')], null);
+    check('asked by the home window, it renames its file and goes on under the new name', (await docName(page)).includes('kept.tex') && files.join() === 'true,false', `${await docName(page)} ${files}`);
+    await page.locator('.ProseMirror > p').first().click();
+    await page.keyboard.type(' More.');
+    await page.waitForTimeout(1600);
+    const saved = await inPage(page, (q) => [q.fake.files.get('/Users/sample/kept.tex')?.text.includes('More.'), q.fake.files.has('/Users/sample/shown.tex')], null);
+    check('and autosaves to the new name only', saved.join() === 'true,false', String(saved));
+    await inPage(page, (q) => q.setAutosave(false), null);
+    await page.keyboard.type(' Unsaved.');
+    await answer(page, 'cancel');
+    await inPage(page, (q) => q.trashAsked(false), null);
+    check('for the Trash it closes first, asking about unsaved changes; Cancel keeps it all', (await asked(page)).join() === 'Do you want to save the changes to kept.tex?' && (await page.locator('.ProseMirror').count()) === 1 && (await inPage(page, (q) => q.fake.actions.length, null)) === 0);
+    await answer(page, 'dont-save');
+    await inPage(page, (q) => q.trashAsked(false), null);
+    await page.waitForSelector('.home');
+    check('Don’t Save closes it and the file goes to the Trash', (await inPage(page, (q) => q.fake.actions.splice(0), null)).join() === 'trash /Users/sample/kept.tex' && (await onHome(page)));
+    await inPage(page, (q) => q.setAutosave(true), null);
+    await asked(page);
+    await tilesDrawn(page);
+  }
+
+  // ---- With nothing in Recent and both samples off, the list says so ---------------
+  {
+    await inPage(page, (q) => void q.fake.recent.splice(0), null);
+    const settings = await context.newPage();
+    await settings.goto('http://localhost:1436/?window=settings');
+    const tick = settings.getByRole('checkbox', { name: /Show the samples/ });
+    await tick.waitFor();
+    await tick.uncheck();
+    await page.waitForTimeout(200);
+    check('Settings can take both samples off; an empty list says what goes there', (await page.locator('.recent li').count()) === 0 && (await page.locator('.r-empty').innerText()).includes('documents you open'));
+    await tick.check();
+    await page.waitForTimeout(200);
+    check('and bring them back', (await page.locator('.recent li').count()) === 2);
+    await settings.close();
+  }
+
   // ---- A new document from a template stays in this window ------------------------
   {
     await answer(page, '/Users/sample/new.tex');
     await page.locator('.tpl').first().click();
     await page.waitForSelector('.ProseMirror');
     check('a template turns the home window into the new document', (await docName(page)).includes('new.tex') && (await wanted(page)).length === 0);
+  }
+  // ---- A window reopened at start with a sample (QuTeX quit with it open) -----------
+  {
+    const again = await (await browser.newContext({ viewport: { width: 1470, height: 956 } })).newPage();
+    again.on('pageerror', (e) => check('no page errors', false, e.message));
+    await again.goto('http://localhost:1436/?sample=grover-sample.tex');
+    await again.waitForSelector('.ProseMirror');
+    check('a window reopened with a sample shows it', (await docName(again)).includes('grover-sample'));
   }
 } finally {
   await browser.close();

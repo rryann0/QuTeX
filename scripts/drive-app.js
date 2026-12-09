@@ -6,6 +6,8 @@
 //   keys <text>           type text as real keystrokes
 //   key <code> [mods]     one key code, mods like "command,shift"
 //   clickat <x,y>         click at a point on the screen
+//   rclickat <x,y>        right-click at a point on the screen
+//   moveat <x,y>          move the pointer to a point on the screen
 //   click <name>          click the first element whose description or name is <name>
 //   find <name>           say whether such an element exists, and its role
 //   pos <name>            the element's position and size on the screen
@@ -44,6 +46,21 @@ function run(argv) {
       $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, type, pt, $.kCGMouseButtonLeft));
       delay(0.05);
     }
+    return 'ok';
+  }
+  if (action === 'rclickat') {
+    const [x, y] = arg.split(',').map(Number);
+    p.frontmost = true;
+    const pt = $.CGPointMake(x, y);
+    for (const type of [$.kCGEventRightMouseDown, $.kCGEventRightMouseUp]) {
+      $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, type, pt, $.kCGMouseButtonRight));
+      delay(0.05);
+    }
+    return 'ok';
+  }
+  if (action === 'moveat') {
+    const [x, y] = arg.split(',').map(Number);
+    $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, $.kCGEventMouseMoved, $.CGPointMake(x, y), $.kCGMouseButtonLeft));
     return 'ok';
   }
   if (action === 'front') {

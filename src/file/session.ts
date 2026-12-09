@@ -159,6 +159,20 @@ export class Session {
     });
   }
 
+  // The file was renamed from the home screen's Recent menu while this window
+  // shows it (v0.4 step 4's follow-up): `rename` renames it on disk and gives
+  // its new path. Nothing saves or looks at the file meanwhile, so nothing
+  // goes to the old name or finds it gone. Throws why it couldn't.
+  rename(rename: (path: string) => Promise<string>): Promise<void> {
+    return this.run(async () => {
+      if (this.closed || this.path === null) return;
+      const to = await rename(this.path);
+      this.path = to;
+      this.name = fileName(to);
+      this.update();
+    });
+  }
+
   // Looks at the file now (every second, and when the window gets focus).
   look(): Promise<void> {
     if (this.closed || this.path === null || this.looking) return Promise.resolve();

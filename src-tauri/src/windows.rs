@@ -6,6 +6,8 @@
 //! twice; it sends the menu's commands to the window in front, and asks each
 //! window in turn when the app quits (src/quit.rs). The page in each window
 //! asks once what to show first (`Start`) and says what it shows from then on.
+//! The windows open when QuTeX quits open again at its next start, each at
+//! its place (`Kept`; his ask of 2026-12-08).
 
 use crate::files;
 use std::collections::HashMap;
@@ -33,6 +35,8 @@ pub enum Start {
     /// document window in front.
     Pick,
     Open { path: String },
+    /// A sample, as it is built into QuTeX (a window reopened at start).
+    Sample { name: String },
 }
 
 /// What a window shows: `key` is the document's path, `sample:<name>` for a
@@ -69,6 +73,22 @@ pub struct Registry {
     launched: bool,
     /// Files from Finder that came before the app finished launching.
     waiting: Vec<String>,
+    /// While quitting: the windows open when the quit began, to open again
+    /// at the next start once the app has quit.
+    closing: Option<Vec<Kept>>,
+}
+
+/// A window open when QuTeX quit, opened again at its next start.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Kept {
+    /// What it showed: a document's path, `sample:<name>`, or nothing for
+    /// the home screen.
+    pub key: Option<String>,
+    /// Its place and size: the frame's top left and the inside's size.
+    pub frame: Rect,
+    /// Its PDF window's, when it had one open.
+    #[serde(default)]
+    pub pdf: Option<Rect>,
 }
 
 impl Registry {
@@ -110,6 +130,14 @@ impl Registry {
         Ok(())
     }
 
+    /// The file a window shows was renamed: the window shows it under its
+    /// new key.
+    pub fn rekey(&mut self, from: &str, to: String) {
+        if let Some(w) = self.windows.values_mut().find(|w| w.key.as_deref() == Some(from)) {
+            w.key = Some(to);
+        }
+    }
+
     /// The window came in front.
     pub fn front(&mut self, label: &str) {
         if let Some(at) = self.order.iter().position(|l| l == label) {
@@ -121,6 +149,17 @@ impl Registry {
     /// The document window most recently in front.
     pub fn in_front(&self) -> Option<String> {
         self.order.first().cloned()
+    }
+
+    /// The document windows, the one most recently in front first.
+    pub fn documents(&self) -> Vec<String> {
+        self.order.clone()
+    }
+
+    /// The document windows with what each shows, the one most recently in
+    /// front first.
+    pub fn shown(&self) -> Vec<(String, Option<String>)> {
+        self.order.iter().map(|l| (l.clone(), self.windows.get(l).and_then(|w| w.key.clone()))).collect()
     }
 
     pub fn ready(&mut self, label: &str) {
@@ -144,7 +183,8 @@ impl Registry {
     /// macOS wants to quit: the window to ask first, the one in front, then
     /// the others from the most recently in front. Windows whose page doesn't
     /// listen yet have nothing to lose. None: nobody to ask.
-    pub fn ask_quit(&mut self) -> Option<String> {
+    pub fn ask_quit(&mut self, open: Vec<Kept>) -> Option<String> {
+        self.closing = Some(open);
         self.quitting = self.order.iter().filter(|l| self.windows.get(*l).is_some_and(|w| w.ready)).cloned().collect();
         self.quitting.first().cloned()
     }
@@ -156,6 +196,7 @@ impl Registry {
         }
         if !quit {
             self.quitting.clear();
+            self.closing = None;
             return Answer::Stay;
         }
         self.quitting.remove(0);
@@ -163,6 +204,12 @@ impl Registry {
             Some(next) => Answer::Ask(next.clone()),
             None => Answer::Quit,
         }
+    }
+
+    /// The app is quitting: the windows that were open when the quit began.
+    /// None when no quit was asked, or one was cancelled.
+    pub fn closed(&mut self) -> Option<Vec<Kept>> {
+        self.closing.take()
     }
 
     /// RunEvent::Ready: the files to open now, the ones that came before it.
@@ -196,8 +243,8 @@ pub fn pdf_of(label: &str) -> Option<String> {
 }
 
 /// A rectangle in points.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Area {
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Rect {
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -205,18 +252,18 @@ pub struct Area {
 }
 
 /// Where a new window of `size` goes: one step below and to the right of the
-/// window in front at `from`, or, when that runs off the screen's free area,
-/// at the area's top left; then a step further for each window already at
-/// that place (`taken`), so no window hides another whole. With no room for
-/// a step down (a 1280 by 820 window on a 956-point screen has two), the
-/// step goes right, at the top.
-pub fn cascade(from: (f64, f64), size: (f64, f64), area: Area, taken: &[(f64, f64)]) -> (f64, f64) {
+/// window in front at `from`; when that runs off the foot of the screen's
+/// free area, a step right at its top, as macOS's own cascading does (a 1280
+/// by 820 window on a 956-point screen has room for two steps down); when
+/// that runs off its right side too, the area's top left. Then a step further
+/// for each window already at that place (`taken`), so no window hides
+/// another whole. A window taller or wider than the area is placed as if it
+/// fitted it, as macOS shrinks it to.
+pub fn cascade(from: (f64, f64), size: (f64, f64), area: Rect, taken: &[(f64, f64)]) -> (f64, f64) {
+    let size = (size.0.min(area.width), size.1.min(area.height));
     let fits = |(x, y): (f64, f64)| x >= area.x && y >= area.y && x + size.0 <= area.x + area.width && y + size.1 <= area.y + area.height;
     let used = |(x, y): (f64, f64)| taken.iter().any(|t| (t.0 - x).abs() < 2.0 && (t.1 - y).abs() < 2.0);
-    let mut at = (from.0 + STEP, from.1 + STEP);
-    if !fits(at) {
-        at = (area.x, area.y);
-    }
+    let mut at = [(from.0 + STEP, from.1 + STEP), (from.0 + STEP, area.y)].into_iter().find(|p| fits(*p)).unwrap_or((area.x, area.y));
     while used(at) {
         let next = [(at.0 + STEP, at.1 + STEP), (at.0 + STEP, area.y)].into_iter().find(|p| fits(*p));
         match next {
@@ -225,6 +272,18 @@ pub fn cascade(from: (f64, f64), size: (f64, f64), area: Area, taken: &[(f64, f6
         }
     }
     at
+}
+
+/// Whether a window at `frame` can be seen and moved on one of the screens
+/// now attached (their free `areas`): its title bar's whole height and at
+/// least 80 points of its width are on one. A window kept from another
+/// screen, since unplugged, is placed afresh instead.
+pub fn on_screen(frame: Rect, areas: &[Rect]) -> bool {
+    const BAR: f64 = 28.0;
+    areas.iter().any(|a| {
+        let wide = (frame.x + frame.width).min(a.x + a.width) - frame.x.max(a.x);
+        wide >= 80.0 && frame.y >= a.y && frame.y + BAR <= a.y + a.height
+    })
 }
 
 /// The key a path is kept under: the file's real path, so two spellings of
@@ -267,49 +326,109 @@ fn top_left<R: Runtime>(w: &tauri::WebviewWindow<R>) -> Option<(f64, f64)> {
     Some((at.x, at.y))
 }
 
-/// Where a new window goes: cascaded from the window in front, or None to
-/// center it (there is none).
-fn place<R: Runtime>(app: &AppHandle<R>, size: (f64, f64)) -> Option<(f64, f64)> {
-    let front = registry(app).in_front()?;
-    let w = app.get_webview_window(&front)?;
-    let at = top_left(&w)?;
-    let taken: Vec<(f64, f64)> = app.webview_windows().iter().filter(|(l, _)| l.starts_with(DOC)).filter_map(|(_, w)| top_left(w)).collect();
-    let monitor = w.current_monitor().ok()??;
+/// A window's place, kept for the next start: its frame's top left and its
+/// inside's size, in points, as a window is made with.
+fn frame_of<R: Runtime>(w: &tauri::WebviewWindow<R>) -> Option<Rect> {
+    let scale = w.scale_factor().ok()?;
+    let at = w.outer_position().ok()?.to_logical::<f64>(scale);
+    let size = w.inner_size().ok()?.to_logical::<f64>(scale);
+    Some(Rect { x: at.x, y: at.y, width: size.width, height: size.height })
+}
+
+/// A screen's free area (without the menu bar and the Dock), in points.
+fn area_of(monitor: &tauri::Monitor) -> Rect {
     let (s, work) = (monitor.scale_factor(), monitor.work_area());
-    let area = Area {
+    Rect {
         x: work.position.x as f64 / s,
         y: work.position.y as f64 / s,
         width: work.size.width as f64 / s,
         height: work.size.height as f64 / s,
-    };
-    Some(cascade(at, size, area, &taken))
+    }
+}
+
+/// Where a new document window goes: cascaded from the window in front, or
+/// None to center it (there is none).
+fn place<R: Runtime>(app: &AppHandle<R>, size: (f64, f64)) -> Option<(f64, f64)> {
+    let front = registry(app).in_front()?;
+    place_after(app, &front, DOC, size)
+}
+
+/// Where a new PDF window goes: cascaded from the PDF window of the document
+/// most recently in front that has one (his pick of 2026-12-08), or None
+/// when no PDF window is open.
+pub fn place_pdf<R: Runtime>(app: &AppHandle<R>, size: (f64, f64)) -> Option<(f64, f64)> {
+    let documents = registry(app).documents();
+    let from = documents.iter().filter_map(|l| pdf_of(l)).find(|l| app.get_webview_window(l).is_some())?;
+    place_after(app, &from, PDF, size)
+}
+
+/// A step from the window `from`, clear of the windows whose labels start
+/// with `kind`, on `from`'s screen.
+fn place_after<R: Runtime>(app: &AppHandle<R>, from: &str, kind: &str, size: (f64, f64)) -> Option<(f64, f64)> {
+    let w = app.get_webview_window(from)?;
+    let at = top_left(&w)?;
+    let taken: Vec<(f64, f64)> = app.webview_windows().iter().filter(|(l, _)| l.starts_with(kind)).filter_map(|(_, w)| top_left(w)).collect();
+    let monitor = w.current_monitor().ok()??;
+    Some(cascade(at, size, area_of(&monitor), &taken))
 }
 
 /// Makes a window that shows `start`, keeping `key` for it at once so a
 /// second ask for the same file finds it. With `key` already shown, that
 /// window comes forward instead.
 fn make<R: Runtime>(app: &AppHandle<R>, start: Start, key: Option<String>) -> Result<(), String> {
+    make_at(app, start, key, None).map(|_| ())
+}
+
+/// `make`, at `frame` when it is given (a window reopened at start); its
+/// label, or the label of the window that already shows `key`.
+fn make_at<R: Runtime>(app: &AppHandle<R>, start: Start, key: Option<String>, frame: Option<Rect>) -> Result<String, String> {
     let mut config = app.config().app.windows.iter().find(|w| w.label == TEMPLATE).cloned().ok_or("QuTeX has no window to copy.")?;
-    let place = place(app, (config.width, config.height));
+    let place = if frame.is_some() { None } else { place(app, (config.width, config.height)) };
     let label = {
         let mut r = registry(app);
         if let Some(other) = key.as_deref().and_then(|k| r.showing(k)) {
             drop(r);
             bring(app, &other);
-            return Ok(());
+            return Ok(other);
         }
         r.add(start, key)
     };
     config.label = label.clone();
-    let built = WebviewWindowBuilder::from_config(app, &config).and_then(|b| match place {
-        Some((x, y)) => b.position(x, y).build(),
-        None => b.center().build(),
+    let built = WebviewWindowBuilder::from_config(app, &config).and_then(|b| match (frame, place) {
+        (Some(f), _) => b.position(f.x, f.y).inner_size(f.width, f.height).build(),
+        (None, Some((x, y))) => b.position(x, y).build(),
+        (None, None) => b.center().build(),
     });
     if let Err(e) = built {
         registry(app).removed(&label);
         return Err(e.to_string());
     }
-    Ok(())
+    Ok(label)
+}
+
+/// Page's PDF window for the document window `doc` (docs/SPEC.md: it can go
+/// on another screen), `pdf-<n>` for `doc-<n>`, made or brought forward. A
+/// new one goes at `frame` when it is given (reopened at start), or else a
+/// step from the other PDF windows, as document windows do (his pick of
+/// 2026-12-08); the first goes where macOS puts it.
+pub fn open_pdf<R: Runtime>(app: &AppHandle<R>, doc: &str, title: &str, frame: Option<Rect>) -> Result<(), String> {
+    let label = pdf_of(doc).ok_or("Only a document’s window has a PDF window.")?;
+    if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.set_title(title);
+        let _ = w.unminimize();
+        return w.set_focus().map_err(|e| e.to_string());
+    }
+    let size = frame.map_or((720.0, 900.0), |f| (f.width, f.height));
+    let at = frame.map(|f| (f.x, f.y)).or_else(|| place_pdf(app, size));
+    let builder = WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App("index.html".into()))
+        .title(title)
+        .inner_size(size.0, size.1)
+        .min_inner_size(360.0, 320.0);
+    let builder = match at {
+        Some((x, y)) => builder.position(x, y),
+        None => builder,
+    };
+    builder.build().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// ⌘N, the Home button and the Dock's icon: the home screen's window, made or
@@ -349,12 +468,20 @@ pub fn open_document<R: Runtime>(app: &AppHandle<R>, path: &str) -> Result<(), S
     make(app, Start::Open { path: key.clone() }, Some(key))
 }
 
-/// The app's first window, once it has launched: the files it was given
-/// (Finder, or a path after the program's name), or else `Start::First`.
-pub fn launch<R: Runtime>(app: &AppHandle<R>, named: Option<String>) {
+/// A sample in a window of its own (Open in New Window in its Recent menu),
+/// or the window that shows it brought forward.
+pub fn open_sample<R: Runtime>(app: &AppHandle<R>, name: &str) -> Result<(), String> {
+    make(app, Start::Sample { name: name.to_string() }, Some(format!("sample:{name}")))
+}
+
+/// The app's first windows, once it has launched: the windows open when it
+/// last quit (`kept`, front first), then the files it was given (Finder, or
+/// a path after the program's name), in front of them; or, with neither,
+/// `Start::First`.
+pub fn launch<R: Runtime>(app: &AppHandle<R>, named: Option<String>, kept: Vec<Kept>) {
     let mut files = registry(app).launched();
     files.extend(named);
-    let mut opened = false;
+    let mut opened = reopen(app, kept);
     for path in files {
         match open_document(app, &path) {
             Ok(()) => opened = true,
@@ -364,6 +491,45 @@ pub fn launch<R: Runtime>(app: &AppHandle<R>, named: Option<String>) {
     if !opened && let Err(e) = make(app, Start::First, None) {
         eprintln!("QuTeX couldn't open its window: {e}");
     }
+}
+
+/// The windows open when QuTeX last quit, each at its place (or placed
+/// afresh when its screen is gone), with its PDF window, the one that was in
+/// front in front again. A file moved, deleted or unreadable since is left
+/// out without a word: nobody asked for it now. The home screen's window, if
+/// it was open, offers back unsaved changes kept from last time, as the
+/// first window does. True when any window opened.
+fn reopen<R: Runtime>(app: &AppHandle<R>, kept: Vec<Kept>) -> bool {
+    let areas: Vec<Rect> = app.available_monitors().unwrap_or_default().iter().map(area_of).collect();
+    let mut front = None;
+    // The window in front was made last.
+    for k in kept.into_iter().rev() {
+        let start = match k.key.as_deref() {
+            None => Start::First,
+            Some(key) => match key.strip_prefix("sample:") {
+                Some(name) => Start::Sample { name: name.to_string() },
+                None if files::read_tex(Path::new(key)).is_ok() => Start::Open { path: key.to_string() },
+                None => continue,
+            },
+        };
+        let title = match &start {
+            Start::Open { path } => Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()),
+            Start::Sample { name } => Some(name.trim_end_matches(".tex").to_string()),
+            _ => None,
+        };
+        let frame = on_screen(k.frame, &areas).then_some(k.frame);
+        let Ok(label) = make_at(app, start, k.key, frame) else { continue };
+        if let (Some(pdf), Some(title)) = (k.pdf, title) {
+            let _ = open_pdf(app, &label, &format!("{title}.pdf"), on_screen(pdf, &areas).then_some(pdf));
+            // The document over its PDF window, as when it was last in front.
+            bring(app, &label);
+        }
+        front = Some(label);
+    }
+    if let Some(label) = &front {
+        bring(app, label);
+    }
+    front.is_some()
 }
 
 /// Files from Finder (Open With, the Dock's icon): each in a window of its
@@ -395,10 +561,20 @@ pub fn send<R: Runtime>(app: &AppHandle<R>, event: &str) -> bool {
     in_front(app).is_some_and(|label| app.emit_to(label.as_str(), event, ()).is_ok())
 }
 
-/// macOS wants to quit (src/quit.rs): asks the first window. False when
-/// there is no window to ask, so the app quits at once.
+/// macOS wants to quit (src/quit.rs): keeps the windows open now for the
+/// next start, and asks the first window. False when there is no window to
+/// ask, so the app quits at once.
 pub fn ask_quit<R: Runtime>(app: &AppHandle<R>) -> bool {
-    let first = registry(app).ask_quit();
+    let shown = registry(app).shown();
+    let open = shown
+        .into_iter()
+        .filter_map(|(label, key)| {
+            let frame = frame_of(&app.get_webview_window(&label)?)?;
+            let pdf = pdf_of(&label).and_then(|l| app.get_webview_window(&l)).and_then(|w| frame_of(&w));
+            Some(Kept { key, frame, pdf })
+        })
+        .collect();
+    let first = registry(app).ask_quit(open);
     first.is_some_and(|label| app.emit_to(label.as_str(), "quit-requested", ()).is_ok())
 }
 
@@ -466,6 +642,11 @@ mod tests {
         assert_eq!(r.home(), None);
         // A window may say again what it shows.
         assert_eq!(r.shows(&a, Some("/p/a.tex".into())), Ok(()));
+        // Renamed from the home screen: the window shows it by its new name.
+        r.rekey("/p/a.tex", "/p/notes.tex".into());
+        assert_eq!(r.showing("/p/notes.tex"), Some(a.clone()));
+        assert_eq!(r.showing("/p/a.tex"), None);
+        r.rekey("/p/notes.tex", "/p/a.tex".into());
         r.removed(&a);
         assert_eq!(r.showing("/p/a.tex"), None);
     }
@@ -501,25 +682,68 @@ mod tests {
         let c = open(&mut r, Some("/c"));
         r.front(&a);
         // The one in front first, then the others from the most recent.
-        assert_eq!(r.ask_quit(), Some(a.clone()));
+        assert_eq!(r.ask_quit(Vec::new()), Some(a.clone()));
         assert_eq!(r.answered(&b, true), Answer::NotAsked);
         assert_eq!(r.answered(&a, true), Answer::Ask(c.clone()));
         assert_eq!(r.answered(&c, true), Answer::Ask(b.clone()));
         assert_eq!(r.answered(&b, true), Answer::Quit);
         assert!(!r.quitting.contains(&loading));
         // Cancel stops it.
-        assert_eq!(r.ask_quit(), Some(a.clone()));
+        assert_eq!(r.ask_quit(Vec::new()), Some(a.clone()));
         assert_eq!(r.answered(&a, false), Answer::Stay);
         assert_eq!(r.answered(&c, true), Answer::NotAsked);
         // A window closed while asked counts as a yes; one not yet asked is
         // left out.
-        assert_eq!(r.ask_quit(), Some(a.clone()));
+        assert_eq!(r.ask_quit(Vec::new()), Some(a.clone()));
         r.removed(&c);
         assert_eq!(r.removed(&a), Answer::Ask(b.clone()));
         assert_eq!(r.answered(&b, true), Answer::Quit);
         // No windows: nobody to ask.
         let mut empty = Registry::default();
-        assert_eq!(empty.ask_quit(), None);
+        assert_eq!(empty.ask_quit(Vec::new()), None);
+    }
+
+    #[test]
+    fn the_windows_open_at_a_quit_are_kept_once_it_quits() {
+        let mut r = Registry::default();
+        let a = open(&mut r, Some("/a"));
+        let at = Rect { x: 10.0, y: 40.0, width: 1280.0, height: 820.0 };
+        let kept = vec![Kept { key: Some("/a".into()), frame: at, pdf: None }];
+        // Cancelled: nothing is kept.
+        r.ask_quit(kept.clone());
+        assert_eq!(r.answered(&a, false), Answer::Stay);
+        assert_eq!(r.closed(), None);
+        // Quit: the windows as they were when the quit began, though the
+        // one that said yes has closed since.
+        r.ask_quit(kept.clone());
+        assert_eq!(r.answered(&a, true), Answer::Quit);
+        r.removed(&a);
+        assert_eq!(r.closed(), Some(kept));
+        assert_eq!(r.closed(), None);
+        // What each window shows, the one in front first.
+        let b = open(&mut r, None);
+        let c = open(&mut r, Some("sample:grover-sample.tex"));
+        r.front(&b);
+        assert_eq!(r.shown(), vec![(b, None), (c, Some("sample:grover-sample.tex".into()))]);
+    }
+
+    #[test]
+    fn a_kept_window_opens_where_it_was_only_on_a_screen_attached_now() {
+        // His screen, and a second one to its left.
+        let mac = Rect { x: 0.0, y: 33.0, width: 1470.0, height: 860.0 };
+        let left = Rect { x: -1920.0, y: 0.0, width: 1920.0, height: 1080.0 };
+        let frame = |x, y| Rect { x, y, width: 1280.0, height: 820.0 };
+        assert!(on_screen(frame(95.0, 51.0), &[mac]));
+        assert!(on_screen(frame(-1800.0, 100.0), &[mac, left]));
+        // The second screen unplugged.
+        assert!(!on_screen(frame(-1800.0, 100.0), &[mac]));
+        // Most of it off the left edge, 80 points of its title bar still on.
+        assert!(on_screen(frame(-1200.0, 100.0), &[mac]));
+        assert!(!on_screen(frame(-1210.0, 100.0), &[mac]));
+        // Its title bar under the menu bar, or below the screen's foot.
+        assert!(!on_screen(frame(95.0, 20.0), &[mac]));
+        assert!(!on_screen(frame(95.0, 880.0), &[mac]));
+        assert!(!on_screen(frame(95.0, 51.0), &[]));
     }
 
     #[test]
@@ -536,24 +760,30 @@ mod tests {
     fn new_windows_cascade_and_start_again_at_the_top() {
         // His screen: 1470 by 956 points, the menu bar 33 high, the Dock at
         // the foot.
-        let area = Area { x: 0.0, y: 33.0, width: 1470.0, height: 860.0 };
+        let area = Rect { x: 0.0, y: 33.0, width: 1470.0, height: 860.0 };
         let size = (1280.0, 820.0);
         assert_eq!(cascade((0.0, 33.0), size, area, &[]), (26.0, 59.0));
-        // Past the foot: back to the top left.
-        assert_eq!(cascade((26.0, 59.0), size, area, &[]), (0.0, 33.0));
+        // Past the foot: a step right, at the top.
+        assert_eq!(cascade((26.0, 59.0), size, area, &[]), (52.0, 33.0));
+        // Past the right side too: the top left.
+        assert_eq!(cascade((180.0, 59.0), size, area, &[]), (0.0, 33.0));
         // A window bigger than the screen goes at the top left.
         assert_eq!(cascade((10.0, 40.0), (2000.0, 820.0), area, &[]), (0.0, 33.0));
         // On a second screen to the left.
-        let left = Area { x: -1920.0, y: 0.0, width: 1920.0, height: 1080.0 };
+        let left = Rect { x: -1920.0, y: 0.0, width: 1920.0, height: 1080.0 };
         assert_eq!(cascade((-1800.0, 100.0), size, left, &[]), (-1774.0, 126.0));
-        // A window already at the top left: a step past it (found in the real
+        // A window already at the place: a step past it (found in the real
         // app, where the third window covered the second whole).
-        assert_eq!(cascade((95.0, 51.0), size, area, &[(95.0, 51.0), (0.0, 33.0)]), (26.0, 59.0));
-        // No room below for a third: a step right, at the top.
-        assert_eq!(cascade((26.0, 59.0), size, area, &[(95.0, 51.0), (0.0, 33.0), (26.0, 59.0)]), (52.0, 33.0));
+        assert_eq!(cascade((95.0, 51.0), size, area, &[(95.0, 51.0), (121.0, 33.0)]), (147.0, 59.0));
+        assert_eq!(cascade((180.0, 59.0), size, area, &[(0.0, 33.0)]), (26.0, 59.0));
         // No room right either: it stays on the last place.
         let full: Vec<(f64, f64)> = (0..8).flat_map(|i| [(i as f64 * STEP, 33.0), (i as f64 * STEP, 59.0)]).collect();
         assert_eq!(cascade((182.0, 59.0), size, area, &full), (182.0, 59.0));
+        // Page's PDF window, 720 by 900, is taller than his screen: each one
+        // more goes a step right, at the top (macOS centres the first).
+        let pdf = (720.0, 900.0);
+        assert_eq!(cascade((375.0, 33.0), pdf, area, &[(375.0, 33.0)]), (401.0, 33.0));
+        assert_eq!(cascade((401.0, 33.0), pdf, area, &[(375.0, 33.0), (401.0, 33.0)]), (427.0, 33.0));
     }
 
     #[test]

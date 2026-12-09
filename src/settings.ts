@@ -132,3 +132,48 @@ export async function setTexChoice(choice: TexChoice): Promise<void> {
   if (isTauri()) await invoke('set_tex_setting', { choice });
   else localStorage.setItem(TEX_CHOICE_KEY, choice);
 }
+
+// The samples taken off the home screen with Remove from Recent in their
+// menu (his ask of 2026-12-08); Settings' "Show the samples" brings them
+// back. In a plain browser, kept in the browser as the other settings are.
+const HIDDEN_SAMPLES_KEY = 'qutex-hidden-samples';
+
+export async function hiddenSamples(): Promise<string[]> {
+  if (isTauri())
+    return invoke<unknown>('hidden_samples').then(
+      (h) => (Array.isArray(h) ? h.filter((n): n is string => typeof n === 'string') : []),
+      () => [],
+    );
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(HIDDEN_SAMPLES_KEY) ?? '[]');
+    return Array.isArray(kept) ? kept.filter((n): n is string => typeof n === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function hideSample(name: string): Promise<void> {
+  if (isTauri()) return invoke('hide_sample', { name });
+  const now = await hiddenSamples();
+  if (!now.includes(name)) localStorage.setItem(HIDDEN_SAMPLES_KEY, JSON.stringify([...now, name]));
+}
+
+// Both samples shown, or neither (`all` names them).
+export async function setSamplesShown(on: boolean, all: string[]): Promise<void> {
+  if (isTauri()) return invoke('show_samples', { on, all });
+  localStorage.setItem(HIDDEN_SAMPLES_KEY, JSON.stringify(on ? [] : all));
+}
+
+// Recent changed in any window: a file renamed, duplicated, moved to the
+// Trash or taken off it, or a sample hidden or shown.
+export function onRecentChange(then: () => void): () => void {
+  if (isTauri()) {
+    const stop = listen('recent-changed', () => then());
+    return () => void stop.then((unlisten) => unlisten());
+  }
+  const changed = (e: StorageEvent) => {
+    if (e.key === HIDDEN_SAMPLES_KEY) then();
+  };
+  addEventListener('storage', changed);
+  return () => removeEventListener('storage', changed);
+}

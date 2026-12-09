@@ -26,10 +26,10 @@ serde_json = "1.0"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# For answering macOS's "may the app quit?" (src/quit.rs) and putting text on
-# the pasteboard (src/pasteboard.rs). All three are already used by tao,
-# Tauri's window layer.
+# For answering macOS's "may the app quit?" (src/quit.rs), putting text on
+# the pasteboard (src/pasteboard.rs) and moving a file to the Trash
+# (src/manage.rs). All three are already used by tao, Tauri's window layer.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSPasteboard"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSFileManager", "NSURL", "NSError"] }

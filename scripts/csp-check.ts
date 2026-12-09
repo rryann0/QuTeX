@@ -105,7 +105,7 @@ try {
   console.log(`home screen: ${JSON.stringify(home)}`);
   // Five templates since v0.4 step 3.
   if (home.tiles !== 5 || !home.wordmark) problems.push('the home screen did not draw');
-  await page.getByRole('button', { name: /grover-sample\.tex/ }).click();
+  await page.getByRole('button', { name: /^grover-sample\.tex/ }).click();
   await page.waitForSelector('.blocks', { timeout: 10000 });
   await page.evaluate(() => document.fonts.ready);
   const drawn = await page.evaluate(() => ({
@@ -163,7 +163,7 @@ try {
     );
     await app.addInitScript(fakeTauri, [pdf.toString('base64'), circuit.toString('base64')] as [string, string]);
     await app.goto('http://localhost:1424/');
-    await app.getByRole('button', { name: /grover-sample\.tex/ }).click();
+    await app.getByRole('button', { name: /^grover-sample\.tex/ }).click();
     await app.waitForSelector('.blocks', { timeout: 10000 });
     const figure = await app
       .waitForSelector('.b-circuit canvas[data-rendered="yes"]', { timeout: 15000 })

@@ -76,7 +76,7 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    fs::write(path, bytes).map_err(|e| format!("Couldn't prepare Tectonic's files: {e}."))
+    fs::write(path, bytes).map_err(|e| format!("Couldn’t prepare Tectonic’s files: {e}."))
 }
 
 /// Prepares the cache for a run (see the top of this file). Returns the
@@ -152,7 +152,7 @@ pub fn run(
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
 
-    let mut child: Child = command.spawn().map_err(|e| format!("Couldn't start Tectonic: {e}."))?;
+    let mut child: Child = command.spawn().map_err(|e| format!("Couldn’t start Tectonic: {e}."))?;
     let id = i32::try_from(child.id()).ok();
     if let Some(id) = id {
         crate::compile::track(id);
