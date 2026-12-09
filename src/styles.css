@@ -3954,6 +3954,15 @@ kbd {
 .thm-note-in::placeholder {
   color: var(--faint);
 }
+/* What can't be written stays, edged in red, as in Selected block. */
+.thm-note-in[aria-invalid='true'],
+.thm-label-in input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+/* A heading too long for its line breaks between its parts only. */
+.thm-keep {
+  white-space: nowrap;
+}
 .thm-label-in {
   /* After the heading, where \label sits in the source; a line tall. */
   display: inline-flex;

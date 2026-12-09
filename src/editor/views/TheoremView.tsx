@@ -45,16 +45,32 @@ function inline(n: Inline, key: number, refs: Record<string, string>): ReactNode
 // The heading as printed. `note`: what stands in the note's place (the
 // note's text, or the field typing it in place); `kind`: what stands in the
 // name's place (the kind's menu, in place), in the same type as the name.
+//
+// In place, a heading too long for its line (a long note, Three panes) breaks
+// only between its parts: the kind's menu stays with its number, and the
+// note's field with its brackets and the stop after them (the real-app trial
+// found ")" alone at the start of a line).
 function Heading({ h, note, kind }: { h: TheoremHeading; note: ReactNode | null; kind?: ReactNode }) {
-  const name = kind ?? h.title;
+  const keep = (part: ReactNode) => (kind ? <span className="thm-keep">{part}</span> : part);
   const num = h.number ? ` ${h.number}` : '';
+  const name = keep(
+    <>
+      {kind ?? h.title}
+      {num}
+    </>,
+  );
   if (h.proof) {
     const punct = h.look === 'ieee' ? ':' : '.';
     // A proof's own title replaces "Proof"; in place both show, to change.
     if (kind)
       return (
         <i className="thm-name">
-          {kind} ({note}){punct}
+          {kind}{' '}
+          {keep(
+            <>
+              ({note}){punct}
+            </>,
+          )}
         </i>
       );
     return (
@@ -64,44 +80,56 @@ function Heading({ h, note, kind }: { h: TheoremHeading; note: ReactNode | null;
       </i>
     );
   }
-  const bracket = note !== null ? <> ({note})</> : null;
+  // The note in its brackets, with what follows them.
+  const bracket = (end: ReactNode) =>
+    note !== null ? (
+      <>
+        {' '}
+        {keep(
+          <>
+            ({note}){end}
+          </>,
+        )}
+      </>
+    ) : (
+      end
+    );
   if (h.look === 'ieee')
     return (
       <i className="thm-name">
         {name}
-        {num}
-        {bracket}:
+        {bracket(':')}
       </i>
     );
   if (h.look === 'latex')
     return (
       <b className="thm-name">
         {name}
-        {num}
-        {bracket}
+        {bracket(null)}
       </b>
     );
+  // amsthm's remark style: the name in italics, its number upright.
   if (h.style === 'remark')
     return (
       <span className="thm-name">
-        <i>{name}</i>
-        {num}
-        {bracket}.
+        {keep(
+          <>
+            <i>{kind ?? h.title}</i>
+            {num}
+          </>,
+        )}
+        {bracket('.')}
       </span>
     );
   return (
     <span className="thm-name">
-      <b>
-        {name}
-        {num}
-      </b>
-      {bracket}
-      <b>.</b>
+      <b>{name}</b>
+      {bracket(<b>.</b>)}
     </span>
   );
 }
 
-const noteProblem = (v: string) => (noteFits(v) ? null : 'A note can’t hold a ] outside braces or a blank line.');
+const noteProblem = (v: string) => (noteFits(v) ? null : 'A note can’t hold an unclosed brace, a ] outside braces or a blank line.');
 
 // The kind menu: the usual kinds, the document's own, and Proof.
 export function KindSelect({ editor, id, env, className }: { editor: Editor; id: string; env: string; className?: string }) {
@@ -141,17 +169,23 @@ export function TheoremFields({ editor, id, note, label }: { editor: Editor; id:
   );
 }
 
-// Look B's note, typed in its brackets: as wide as what it holds.
 // A field in the heading: what is typed is written when ↩ or a click leaves
 // it, and Esc puts the old value back. ↩ and Esc hand the cursor back to the
 // text; the blur that follows writes nothing more (it would write the draft
-// Esc dropped, from inside the editor's own focus change).
-function useHeadingField(editor: Editor, value: string | null, write: (v: string) => void) {
+// Esc dropped, from inside the editor's own focus change). What can't be
+// written (a note with a ] outside braces, a label with a space) stays,
+// edged in red with the reason as its tooltip, until it is fixed or Esc
+// drops it, as Selected block's fields keep it (the real-app trial found ↩
+// dropping it without a word).
+function useHeadingField(editor: Editor, value: string | null, problemOf: (v: string) => string | null, write: (v: string) => void) {
   const [draft, setDraft] = useState<string | null>(null);
   const handled = useRef(false);
+  const problem = draft === null ? null : problemOf(draft);
   const give = () => {
-    if (!handled.current && draft !== null) write(draft);
+    const skip = handled.current;
     handled.current = false;
+    if (!skip && draft !== null && problem) return;
+    if (!skip && draft !== null) write(draft.trim());
     setDraft(null);
   };
   const back = (keep: boolean) => {
@@ -162,18 +196,20 @@ function useHeadingField(editor: Editor, value: string | null, write: (v: string
   };
   const shown = draft ?? value ?? '';
   return {
-    draft,
     shown,
     props: {
       value: shown,
       spellCheck: false,
       tabIndex: 0,
+      'aria-invalid': problem ? true : undefined,
+      title: problem ?? undefined,
       onChange: (e: ChangeEvent<HTMLInputElement>) => setDraft(e.target.value),
       onFocus: () => (handled.current = false),
       onBlur: give,
       onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
         if (e.key === 'Enter' || e.key === 'Escape') {
           e.preventDefault();
+          if (e.key === 'Enter' && problem) return;
           back(e.key === 'Enter');
         }
       },
@@ -181,22 +217,18 @@ function useHeadingField(editor: Editor, value: string | null, write: (v: string
   };
 }
 
+// The note, typed in its brackets: as wide as what it holds.
 function NoteInPlace({ editor, id, note }: { editor: Editor; id: string; note: string | null }) {
-  const f = useHeadingField(editor, note, (v) => {
-    if (noteFits(v)) changeTheorem(editor.view, id, { note: v.trim() || null });
-  });
+  const f = useHeadingField(editor, note, noteProblem, (v) => changeTheorem(editor.view, id, { note: v || null }));
   return <input className="thm-note-in" aria-label="Note" placeholder="note" size={Math.max(4, f.shown.length + 1)} {...f.props} />;
 }
 
 function LabelInPlace({ editor, id, label }: { editor: Editor; id: string; label: string | null }) {
-  const f = useHeadingField(editor, label, (v) => {
-    if (!labelProblem(v)) changeTheorem(editor.view, id, { label: v.trim() || null });
-  });
-  const problem = f.draft === null ? null : labelProblem(f.draft);
+  const f = useHeadingField(editor, label, labelProblem, (v) => changeTheorem(editor.view, id, { label: v || null }));
   return (
     <label className="thm-label-in">
       <span>Label</span>
-      <input aria-invalid={problem ? true : undefined} placeholder="none" size={Math.max(6, f.shown.length + 1)} {...f.props} />
+      <input placeholder="none" size={Math.max(6, f.shown.length + 1)} {...f.props} />
     </label>
   );
 }

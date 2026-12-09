@@ -306,6 +306,38 @@ const cases: Case[] = [
     },
     expect: (t) => t,
   },
+  // The real-app trial found ↩ dropping a note that can't be written, and
+  // ")" wrapping away from its field.
+  {
+    name: 'a note with a ] outside braces stays in its field, edged in red, until Esc',
+    file: 'theorems-amsthm.tex',
+    run: async (page) => {
+      await cursorAt(page, 'in the plane of');
+      const field = page.locator('.thm-note-in');
+      await field.click();
+      await page.keyboard.type('a]b');
+      await page.keyboard.press('Enter');
+      const kept = await field.evaluate((e) => [document.activeElement === e, e.getAttribute('aria-invalid'), (e as HTMLInputElement).value, e.getAttribute('title')]);
+      if (kept[0] !== true || kept[1] !== 'true' || kept[2] !== 'a]b' || !String(kept[3]).includes(']')) throw new Error(`after ↩: ${JSON.stringify(kept)}`);
+      await page.keyboard.press('Escape');
+    },
+    expect: (t) => t,
+  },
+  {
+    name: 'a long note keeps its brackets and full stop on its field’s line',
+    file: 'theorems-amsthm.tex',
+    run: async (page) => {
+      await cursorAt(page, 'in the plane of');
+      await page.locator('.thm-note-in').click();
+      await page.keyboard.type('a note long enough to push the heading onto a second line of its own');
+      const lines = await page.locator('.thm-keep', { has: page.locator('.thm-note-in') }).evaluate((e) => e.getClientRects().length);
+      const top = await page.locator('.thm-note-in').evaluate((e) => e.getBoundingClientRect().top);
+      const kind = await page.locator('.thm-kind-in').evaluate((e) => e.getBoundingClientRect().top);
+      if (lines !== 1 || top <= kind) throw new Error(`the note's part has ${lines} line boxes; field at ${top}, kind at ${kind}`);
+      await page.keyboard.press('Escape');
+    },
+    expect: (t) => t,
+  },
   {
     name: 'a label typed after a theorem’s heading goes after its \\begin',
     file: 'theorems-amsthm.tex',
