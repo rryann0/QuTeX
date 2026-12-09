@@ -319,3 +319,4 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-08: A way into Settings that is about one thing opens it at that pane: the |ψ⟩ menu's Settings… at General, the note that says to pick a Python at Python; QuTeX > Settings… (⌘,), the home screen's gear and the sidebar's Settings open it at the pane looked at last. Settings already open moves to that pane and comes to the front (his pick; the last-pane rule mine).
 - 2026-12-08: The note shown when Qiskit code is run with no Python with Qiskit found gets an Open Settings button, which opens Settings at Python, so the way to Choose Python… is in the note itself (mine).
 - 2026-12-08: Settings in tabs is committed on `settings-tabs` once built; it goes into `main` and is pushed after he has looked at it (his pick).
+- 2026-12-08: He looked at Settings in tabs ("looks good"); `settings-tabs` goes into `main` and is pushed (his pick).
