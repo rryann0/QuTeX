@@ -16,6 +16,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { LogicalPosition, LogicalSize, currentMonitor, getCurrentWindow } from '@tauri-apps/api/window';
 import { FileType, Settings, SquareTerminal } from 'lucide-react';
 import { SAMPLES } from './view/Home.tsx';
+import { setWindowTitle } from './view/title.ts';
 import {
   LAYOUT_MODES,
   autosaveSetting,
@@ -35,7 +36,7 @@ import {
 } from './settings.ts';
 import type { LayoutMode, SettingsPane } from './settings.ts';
 import type { TexChoice, TexInfo } from './compile/backend.ts';
-import { pickPythonFile, python, pythonPlace } from './file/python.ts';
+import { pickPythonFile, pickRefused, python, pythonPlace } from './file/python.ts';
 import type { PythonStatus } from './file/python.ts';
 import { listenHere } from './file/windows.ts';
 
@@ -125,8 +126,7 @@ export function SettingsWindow() {
   // The title is the pane's name; the pane is the one to open at next time.
   useEffect(() => {
     const label = PANES.find((p) => p.pane === pane)!.label;
-    document.title = label;
-    if (isTauri()) void getCurrentWindow().setTitle(label).catch(() => {});
+    setWindowTitle(label);
     localStorage.setItem(PANE_KEY, pane);
   }, [pane]);
 
@@ -154,14 +154,15 @@ export function SettingsWindow() {
     try {
       await job();
     } catch (e) {
-      setPyProblem(String(e));
+      setPyProblem(e instanceof Error ? e.message : String(e));
     }
     setPy(await python.status(false).catch(() => null));
     setPyBusy(null);
   };
   const choosePython = async () => {
     const path = await pickPythonFile(py?.home ?? null);
-    if (path) await pythonDo('Checking that Python…', () => python.pick(path));
+    const home = py?.home ?? null;
+    if (path) await pythonDo('Checking that Python…', () => python.pick(path).catch((e: unknown) => Promise.reject(new Error(pickRefused(path, home, e)))));
   };
 
   const loaded = mode !== null && autosave !== null && symbols !== null;

@@ -403,8 +403,12 @@ try {
     await page.waitForTimeout(150);
     const across = await figureText(page, 'fig:bell');
     check('Full width writes figure*', across.includes('\\begin{figure*}') && across.includes('\\end{figure*}'), across);
+    // The figure stays selected, as it was before the tick (v0.5 step 1,
+    // setAttrs): ProseMirror spans its DOM then, hidden by its
+    // ProseMirror-hideselection style, so no text shows selected.
+    const after = await inEditor(page, (ed) => ({ type: ed.state.selection.toJSON().type as string, name: ed.state.doc.nodeAt(ed.state.selection.from)?.type.name, hidden: ed.view.dom.classList.contains('ProseMirror-hideselection') }), null);
     const selected = await page.evaluate(() => getSelection()?.toString() ?? '');
-    check('ticking it leaves no text selected on the page', selected === '', JSON.stringify(selected.slice(0, 80)));
+    check('ticking it leaves the figure selected and no text shown selected on the page', after.type === 'node' && after.name === 'circuit' && (selected === '' || after.hidden), JSON.stringify({ ...after, selected: selected.slice(0, 40) }));
     written.push({ name: 'two-columns', text: await tex(page) });
 
     // Three panes shows the offer too.

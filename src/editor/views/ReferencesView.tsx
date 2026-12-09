@@ -14,7 +14,7 @@ import type { Editor } from '@tiptap/core';
 import { NodeViewWrapper } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import { BookMarked } from 'lucide-react';
-import { STYLES, bibFilesText, bibNames, listHead } from '../../latex/references.ts';
+import { STYLES, bibFilesText, bibNames, listHead, listNumber } from '../../latex/references.ts';
 import type { Printing } from '../../latex/references.ts';
 import type { ReferencesData } from '../../latex/model.ts';
 import { BibText } from '../../view/BibText.tsx';
@@ -76,7 +76,7 @@ export function whereLine(data: ReferencesData, refs: ReferencesActions | null):
 }
 
 // The list as it prints, or why it can't show yet.
-function Printed({ data, printing, refs }: { data: ReferencesData; printing: Printing | null; refs: ReferencesActions | null }) {
+function Printed({ data, printing, refs, preamble }: { data: ReferencesData; printing: Printing | null; refs: ReferencesActions | null; preamble: string | null }) {
   const bib = data.form === 'bib';
   let empty: string | null = null;
   if (bib && refs?.bibName === null) empty = 'Save the document to keep its references in a .bib file beside it.';
@@ -91,11 +91,13 @@ function Printed({ data, printing, refs }: { data: ReferencesData; printing: Pri
   if (empty) return <p className="refs-empty">{empty}</p>;
   // natbib's list of authors and years has no numbers.
   const numbered = !printing!.style.authorYear;
+  const form = listNumber(preamble);
+  const label = (n: string) => (form === 'brackets' ? `[${n}]` : form === 'dot' ? `${n}.` : n);
   return (
     <ol className={numbered ? 'refs-list' : 'refs-list ay'}>
       {printing!.entries.map((e) => (
         <li key={e.key} data-key={e.key}>
-          {numbered && <span className="refs-n">[{printing!.labels.get(e.key) ?? e.label ?? e.key}]</span>}
+          {numbered && <span className={form === 'raised' ? 'refs-n raised' : 'refs-n'}>{label(printing!.labels.get(e.key) ?? e.label ?? e.key)}</span>}
           <span className="refs-text">
             <BibText latex={e.text} />
           </span>
@@ -105,9 +107,11 @@ function Printed({ data, printing, refs }: { data: ReferencesData; printing: Pri
   );
 }
 
-// The heading over the list, or REVTeX APS's short rule in its place.
+// The heading over the list, REVTeX APS's short rule in its place, or
+// nothing (AIP's reprint).
 function Head({ preamble }: { preamble: string | null }) {
   const head = listHead(preamble);
+  if (!head) return null;
   if ('text' in head) return <div className="refs-h">{head.text}</div>;
   return <div className="refs-rule" style={{ width: `${(head.rule * 100).toFixed(1)}%` }} aria-hidden />;
 }
@@ -147,7 +151,7 @@ export function ReferencesView(props: ReactNodeViewProps) {
       )}
       <div className="refs">
         <Head preamble={preamble} />
-        <Printed data={data} printing={printing} refs={refs} />
+        <Printed data={data} printing={printing} refs={refs} preamble={preamble} />
       </div>
     </NodeViewWrapper>
   );

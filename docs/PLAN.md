@@ -89,6 +89,17 @@ v0.4 makes QuTeX ready for people other than Ryan. Its steps, in the order Ryan 
    Follow-up (2026-12-08, his asks and picks): PDF windows step, curly apostrophes, the windows open at a quit reopen at the next start, nothing on the home screen selects as text, and a menu on each Recent row (macOS's own: Open, Open in New Window, Show in Finder, Rename…, Duplicate, Remove from Recent, Move to Trash…; samples can be removed, and Settings brings them back). Tried in the real app by script. Pictures: `screens/v0.4-step-4-round-1/`, `screens/v0.4-step-4-menu/`. Committed on `v0.4-step-4`, merged into `main` and pushed (his pick). Done.
    Settings in tabs (2026-12-08, his yes and picks): General, TeX and Python panes under a Mac Settings toolbar, the window sized to each pane, the |ψ⟩ menu and the no-Python note opening the pane they're about. Pictures: `screens/settings-tabs-1/`, `screens/settings-tabs/`. Committed on `settings-tabs`; he looked ("looks good"), merged into `main` and pushed. Done.
 
+v0.5 comes before the first release (his word, 2026-12-08). Its steps, in the order he approved on 2026-12-08, each on a branch off `main` and each with pictures first for anything new to look at:
+
+1. Loose ends: REVTeX's capitals (REFERENCES and its section headings, as REVTeX prints them; put off in v0.4 step 1), Page's PDF window keeping its size and place for each document, a trial in the real app by script of everything the open threads list as not tried there that a script can reach (with fixes for what it finds), and a short list for Ryan of what only he can try.
+   Built on `v0.5-step-1` (2026-12-09), with five faults the real-app trial found, fixed. Pictures: `screens/v0.5-step-1/`. Committed, merged into `main` and pushed (his word, 2026-12-09). Done.
+2. Theorem blocks: every `\newtheorem` environment and `proof` as a block, drawn as the PDF prints it and numbered as LaTeX numbers it; the insert list offers the kinds papers commonly use, counted in about 50 recent quant-ph sources from arXiv (fetched at this step's start); `amsthm` and the `\newtheorem` lines added when missing.
+3. Clicking in the PDF to reach the block, and from a block to its place in the PDF (SyncTeX, which pdfLaTeX and Tectonic both write), in Page's PDF window and in Three panes.
+4. Tables as blocks: a `table` with `tabular` edited as a grid (cells, rows and columns, alignment, rules and booktabs, caption and label, math in cells); merged cells and other packages' tables stay raw LaTeX.
+5. Python inside the app, so Bloch spheres and Qiskit code work without the user's own Python (how it ships, its size and the choice in Settings are settled with pictures and options first).
+6. Git sync (what it syncs with and how is settled with options first: his accounts are never used without asking).
+7. More of other people's `.tex` read as blocks: measured on the arXiv sources, the commonest causes of raw LaTeX read first.
+
 ## Ryan's notes on running the sessions
 
 - Each later session starts with: "Read CLAUDE.md and HANDOFF.md, tell me where we left off, then continue with the next phase."

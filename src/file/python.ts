@@ -46,6 +46,14 @@ export function pythonPlace(path: string, home: string | null): string {
   return home && folder.startsWith(home + '/') ? `~${folder.slice(home.length)}` : folder;
 }
 
+// Why Choose Python… couldn't use `path`, naming the file: the back end's
+// reasons go on from it ("it has no qiskit package."). "Error: " from the
+// dev server's thrown Error isn't wanted.
+export function pickRefused(path: string, home: string | null, e: unknown): string {
+  const shown = home && path.startsWith(home + '/') ? `~${path.slice(home.length)}` : path;
+  return `Couldn’t use ${shown}: ${String(e).replace(/^Error: /, '')}`;
+}
+
 export const tauriPython: PythonApi = {
   status: (again) => invoke<PythonStatus>('python_status', { again }),
   pick: (path) => invoke<PythonInfo>('pick_python', { path }),

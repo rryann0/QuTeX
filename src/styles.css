@@ -502,7 +502,7 @@ button.docname[aria-expanded='true'] {
 
 /* ---- v0.4 step 3: the title block and headings as each class prints them
    (front.ts, TitleView.tsx; compared with their PDFs on 2026-12-07). The page
-   carries the class: data-cls, data-ieee, data-layout, data-journal. ----- */
+   carries the class: data-cls, data-ieee, data-society, data-layout, data-journal. ----- */
 
 /* A \maketitle after a front block draws nothing: the front block is the title. */
 .b-title:has(> .b-title-hidden) {
@@ -663,6 +663,41 @@ button.docname[aria-expanded='true'] {
 [data-cls='revtex'][data-layout='reprint'] .b-h2,
 [data-cls='revtex'][data-layout='reprint'] .b-h3 {
   text-align: center;
+}
+/* Math in a heading keeps its case, as REVTeX's \MakeTextUppercase leaves it
+   (I. INTRODUCTION WITH x² AND ψ). */
+[data-cls='revtex'] .b-h1 .katex,
+[data-cls='revtex'] .refs-h .katex {
+  text-transform: none;
+}
+/* RMP, and AIP's journals in the reprint: at the left in bold sans-serif
+   (REVTeX's Computer Modern Sans), RMP's third level plain, AIP's bold.
+   AIP's preprint: at the left in bold serif, the third level bold italic.
+   As their PDFs print them (checked 2026-12-08). */
+[data-cls='revtex'][data-journal='rmp'] :is(.b-h1, .b-h2, .b-h3, .refs-h),
+[data-cls='revtex'][data-society='aip'][data-layout='reprint'] :is(.b-h1, .b-h2, .b-h3) {
+  font-family: 'KaTeX_SansSerif', var(--paper);
+  text-align: left;
+}
+[data-cls='revtex'][data-journal='rmp'] .b-h3 {
+  font-style: normal;
+}
+[data-cls='revtex'][data-society='aip'] :is(.b-h1, .b-h2, .b-h3) {
+  text-align: left;
+}
+[data-cls='revtex'][data-society='aip'] .b-h3 {
+  font-weight: 700;
+}
+[data-cls='revtex'][data-society='aip'][data-layout='reprint'] .b-h3 {
+  font-style: normal;
+}
+/* The space after the number: RMP's a word space at every level, AIP's an
+   em at every level. */
+[data-cls='revtex'][data-journal='rmp'] :is(.b-h2, .b-h3)[data-num]::before {
+  margin-right: 0.5em;
+}
+[data-cls='revtex'][data-society='aip'] .b-h1[data-num]::before {
+  margin-right: 1em;
 }
 
 /* Equations */
@@ -3333,6 +3368,11 @@ kbd {
   vertical-align: super;
   line-height: 0;
 }
+/* With the space before it taken away, less TeX's 1pt kern: a word space in
+   KaTeX_Main is 0.333em, 1pt of 10pt type 0.1em. */
+.ref[data-super][data-unskip] {
+  margin-left: -0.23em;
+}
 /* \nocite prints nothing: a quiet tag saying what it puts in the list. */
 .ref[data-command='nocite']::after {
   font-family: var(--ui);
@@ -3368,6 +3408,18 @@ kbd {
   font-size: 20px;
   margin: 6px 0 12px;
 }
+/* The heading as the class sets an unnumbered section: IEEE's centred in
+   small capitals, REVTeX's in capitals (RMP's and AIP's, at the left). */
+[data-cls='ieee'] .refs-h {
+  font-size: 17px;
+  font-weight: 400;
+  text-align: center;
+  font-variant: small-caps;
+}
+[data-cls='revtex'] .refs-h {
+  font-size: 15.5px;
+  text-transform: uppercase;
+}
 /* REVTeX's APS journals print no heading over the list, only a short rule
    across the middle, thicker at its centre (aps4-2.rtx's \bib@device). */
 .refs-rule {
@@ -3398,6 +3450,15 @@ kbd {
   flex: none;
   min-width: 30px;
   font-variant-numeric: tabular-nums;
+}
+/* A raised number, as REVTeX's AIP journals print it (¹L. K. Grover, …). */
+.refs-n.raised {
+  min-width: 0;
+  margin-right: -8px;
+  font-size: 0.7em;
+  line-height: 1;
+  position: relative;
+  top: -0.35em;
 }
 /* natbib's list of authors and years: no numbers, each entry hanging. */
 .refs-list.ay li {

@@ -17,6 +17,7 @@ import type { BibItem, ReferencesData } from './model.ts';
 import { bibitems, readBbl } from './bib.ts';
 import type { Printed } from './bib.ts';
 import { citeEntries, citeStyle, revtexOf } from './cites.ts';
+import { documentClass, lookOf } from './front.ts';
 import type { CiteEntry, CiteStyle, NatbibSetup } from './cites.ts';
 
 export const STYLES = ['plain', 'unsrt'] as const; // the Style menu's (his pick of 2026-12-07)
@@ -184,12 +185,29 @@ export const listHeading = (preamble: string | null): string =>
 // What the PDF prints over the list: a heading, or for REVTeX's APS journals
 // (all but RMP) no heading, only a short rule across the middle, `rule` of
 // the column wide (aps4-2.rtx's \bibsection: 72pt of a PRL column, 245.5pt
-// of the others' text width). Checked in the PDFs on 2026-12-07: APS's prl
-// and pra print none; rmp, AIP's jcp and jor print REFERENCES.
-export function listHead(preamble: string | null): { text: string } | { rule: number } {
+// of the others' text width), or nothing at all (AIP's reprint). Checked in
+// the PDFs on 2026-12-07: APS's prl and pra print none; rmp, AIP's jcp and
+// jor print REFERENCES; on 2026-12-08: AIP's jcp with reprint prints the list
+// under no heading. The page sets the heading as the class sets its
+// unnumbered sections (capitals in REVTeX).
+export function listHead(preamble: string | null): { text: string } | { rule: number } | null {
   const rev = revtexOf(preamble);
   if (rev?.society === 'aps' && rev.journal !== 'rmp') return { rule: rev.journal === 'prl' ? 72 / 246 : 245.5 / 510 };
+  if (rev?.society === 'aip' && lookOf(preamble).layout === 'reprint') return null;
   return { text: listHeading(preamble) };
+}
+
+// How the list prints each number, as REVTeX's \place@bibnumber does (read
+// in TeX Live 2026's revtex4-2.cls, aip4-2.rtx, aps4-2.rtx, sor4-2.rtx,
+// aapm4-2.rtx and the 4.1 files): raised in AIP's journals but Conference
+// Proceedings, which prints "1.", in SOR's and AAPM's, in 4.1's PRB and with
+// the superbib option; in brackets elsewhere.
+export function listNumber(preamble: string | null): 'brackets' | 'raised' | 'dot' {
+  const rev = revtexOf(preamble);
+  if (!rev) return 'brackets';
+  if (rev.society === 'aip') return rev.journal === 'cp' ? 'dot' : 'raised';
+  if (rev.society === 'sor' || rev.society === 'aapm' || documentClass(preamble).options.includes('superbib')) return 'raised';
+  return rev.cls === 'revtex4-1' && rev.journal === 'prb' ? 'raised' : 'brackets';
 }
 
 // natbib's own version of a standard style, which prints its list the same

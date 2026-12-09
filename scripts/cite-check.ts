@@ -781,6 +781,17 @@ try {
   check('REVTeX APS: no heading over the list, a short rule, as the PDF', (await page.locator('.b-refs .refs-rule').count()) === 1 && (await page.locator('.b-refs .refs-h').count()) === 0);
   await openAt(page, join(rv, 'rmp.tex'), fixture('revtex-rmp.tex'));
   check('RMP keeps its heading, as its PDF does', (await page.locator('.b-refs .refs-h').count()) === 1 && (await page.locator('.b-refs .refs-rule').count()) === 0);
+  // In capitals and sans-serif, at the left, as RMP's PDF prints it (v0.5 step 1).
+  const rmpHead = await page.locator('.b-refs .refs-h').evaluate((h) => {
+    const s = getComputedStyle(h);
+    return { text: (h as HTMLElement).innerText, family: s.fontFamily, align: s.textAlign };
+  });
+  check('RMP: REFERENCES, in sans-serif, at the left', rmpHead.text === 'REFERENCES' && rmpHead.family.includes('KaTeX_SansSerif') && rmpHead.align !== 'center', JSON.stringify(rmpHead));
+  await openAt(page, join(rv, 'jcp.tex'), fixture('revtex-aip.tex'));
+  check('AIP’s preprint: REFERENCES', (await page.locator('.b-refs .refs-h').innerText().catch(() => '')) === 'REFERENCES');
+  await openAt(page, join(rv, 'jcp-reprint.tex'), fixture('revtex-aip.tex').replace('[aip,jcp]', '[aip,jcp,reprint]'));
+  const aipReprint = { heads: await page.locator('.b-refs .refs-h').count(), rules: await page.locator('.b-refs .refs-rule').count(), text: (await page.locator('.b-refs').innerText().catch(() => 'none')).slice(0, 120) };
+  check('AIP’s reprint: no heading and no rule, as its PDF', aipReprint.heads === 0 && aipReprint.rules === 0, JSON.stringify(aipReprint));
   // One of the two missing.
   await openAt(page, join(t, 'gone.tex'), twoDoc.replace('\\bibliography{citations,natbib}', '\\bibliography{citations,gone}'));
   await selectReferences(page);

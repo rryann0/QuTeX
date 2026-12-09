@@ -111,6 +111,12 @@ impl Registry {
         self.order.iter().find(|l| self.windows.get(*l).and_then(|w| w.key.as_deref()) == Some(key)).cloned()
     }
 
+    /// What the window `label` shows: a document's path or `sample:<name>`;
+    /// None for the home screen or an unsaved document.
+    pub fn key(&self, label: &str) -> Option<String> {
+        self.windows.get(label).and_then(|w| w.key.clone())
+    }
+
     /// The window that shows the home screen.
     pub fn home(&self) -> Option<String> {
         self.order.iter().find(|l| self.windows.get(*l).is_some_and(|w| w.key.is_none())).cloned()
@@ -284,6 +290,19 @@ pub fn on_screen(frame: Rect, areas: &[Rect]) -> bool {
         let wide = (frame.x + frame.width).min(a.x + a.width) - frame.x.max(a.x);
         wide >= 80.0 && frame.y >= a.y && frame.y + BAR <= a.y + a.height
     })
+}
+
+/// Whether a window at `frame` can be seen on a screen attached now.
+pub fn fits_screens<R: Runtime>(app: &AppHandle<R>, frame: Rect) -> bool {
+    let areas: Vec<Rect> = app.available_monitors().unwrap_or_default().iter().map(area_of).collect();
+    on_screen(frame, &areas)
+}
+
+/// The PDF window `label`'s frame, with what its document window shows,
+/// to keep for when that document's PDF window opens again (v0.5 step 1).
+pub fn pdf_kept<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<(String, Rect)> {
+    let key = registry(app).key(&owner(label)?)?;
+    Some((key, frame_of(&app.get_webview_window(label)?)?))
 }
 
 /// The key a path is kept under: the file's real path, so two spellings of
@@ -647,8 +666,12 @@ mod tests {
         assert_eq!(r.showing("/p/notes.tex"), Some(a.clone()));
         assert_eq!(r.showing("/p/a.tex"), None);
         r.rekey("/p/notes.tex", "/p/a.tex".into());
+        // What each window shows, for its PDF window's place (v0.5 step 1).
+        assert_eq!(r.key(&a).as_deref(), Some("/p/a.tex"));
+        assert_eq!(r.key(&owner(&pdf_of(&a).unwrap()).unwrap()).as_deref(), Some("/p/a.tex"));
         r.removed(&a);
         assert_eq!(r.showing("/p/a.tex"), None);
+        assert_eq!(r.key(&a), None);
     }
 
     #[test]

@@ -2710,7 +2710,45 @@ const settingsTabs: CompileShot[] = [
 
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : [];
+// v0.5 step 1: REVTeX's headings and the heading over the list, as each
+// society's PDF prints them, and IEEE's list heading.
+const HEADS = (cls: string, opts: string, style = '') => `\\documentclass[${opts}]{${cls}}
+\\begin{document}
+
+\\section{Introduction with $x^2$ and $\\psi$}
+
+Grover's algorithm~\\cite{grover96} finds a marked item among $N$ in about $\\sqrt{N}$ queries.
+
+\\subsection{A setup}
+
+Text.
+
+\\subsubsection{A detail}
+
+Text.
+${style}
+\\bibliography{natbib}
+
+\\end{document}
+`;
+const heads = (png: string, about: string, file: string, cls: string, opts: string, style = ''): CompileShot => ({
+  png,
+  about,
+  run: async (page) => {
+    await openCited(page, png.replace('.png', ''), file, HEADS(cls, opts, style), ['natbib.bib']);
+    await page.locator('.b-refs').scrollIntoViewIfNeeded();
+    await page.locator('.b-h1').first().scrollIntoViewIfNeeded();
+  },
+});
+const revtexHeads: CompileShot[] = [
+  heads('rmp-reprint.png', 'Reviews of Modern Physics, reprint (aps,rmp,reprint): headings at the left in bold sans-serif, the section in capitals with its math as it is, the third level plain; REFERENCES over the list in bold sans-serif. As its PDF.', 'rmp.tex', 'revtex4-2', 'aps,rmp,reprint'),
+  heads('aip-reprint.png', 'An AIP journal, reprint (aip,jcp,reprint): headings at the left in bold sans-serif, the third level bold too; no heading over the list, and the list’s number raised (¹L. K. Grover), as is the cite, with the space before it taken away (algorithm¹). As its PDF.', 'jcp.tex', 'revtex4-2', 'aip,jcp,reprint'),
+  heads('aip-preprint.png', 'An AIP journal with no layout named (aip,jcp), which prints as a preprint: headings at the left in bold serif, the third level bold italic; REFERENCES over the list. As its PDF.', 'jcp.tex', 'revtex4-2', 'aip,jcp'),
+  heads('pra-reprint.png', 'Physical Review A, reprint, as before (centred headings, a short rule over the list), with the math in the section heading now in its own case.', 'pra.tex', 'revtex4-2', 'aps,pra,reprint'),
+  heads('ieee.png', 'IEEE conference: the heading over the list centred in small capitals, as IEEE sets its sections (it was bold at the left).', 'ieee.tex', 'IEEEtran', 'conference', '\n\\bibliographystyle{IEEEtran}'),
+];
+
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const texTest = (r: object) =>

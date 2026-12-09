@@ -6,6 +6,7 @@
 //   keys <text>           type text as real keystrokes
 //   key <code> [mods]     one key code, mods like "command,shift"
 //   clickat <x,y>         click at a point on the screen
+//   dclickat <x,y>        double-click at a point on the screen
 //   rclickat <x,y>        right-click at a point on the screen
 //   moveat <x,y>          move the pointer to a point on the screen
 //   click <name>          click the first element whose description or name is <name>
@@ -45,6 +46,21 @@ function run(argv) {
     for (const type of [$.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
       $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, type, pt, $.kCGMouseButtonLeft));
       delay(0.05);
+    }
+    return 'ok';
+  }
+  if (action === 'dclickat') {
+    const [x, y] = arg.split(',').map(Number);
+    p.frontmost = true;
+    const pt = $.CGPointMake(x, y);
+    // The second press says it is the second click (kCGMouseEventClickState).
+    for (const n of [1, 2]) {
+      for (const type of [$.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
+        const e = $.CGEventCreateMouseEvent(null, type, pt, $.kCGMouseButtonLeft);
+        $.CGEventSetIntegerValueField(e, 1, n);
+        $.CGEventPost($.kCGHIDEventTap, e);
+        delay(0.03);
+      }
     }
     return 'ok';
   }

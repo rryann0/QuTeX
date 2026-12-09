@@ -17,6 +17,7 @@ import type { CircuitFields, HistogramFields } from './convert.ts';
 import { numbersKey } from './plugins.ts';
 import { FIGURES } from './schema.ts';
 import { followCircuit } from './histograms.ts';
+import { setAttrs } from './attrs.ts';
 
 // The labels the document uses, so a new circuit's is its own.
 export function takenLabels(state: EditorState): Set<string> {
@@ -208,7 +209,7 @@ export function changeCircuit(view: EditorView, id: string, change: CircuitChang
   const attrs: Record<string, unknown> = { ...a, ...change };
   if ('label' in change && change.label && a.marker === a.label) attrs.marker = change.label;
   if (JSON.stringify(attrs) === JSON.stringify(a)) return;
-  const tr = view.state.tr.setNodeMarkup(at.pos, undefined, attrs);
+  const tr = setAttrs(view.state.tr, at.pos, attrs);
   followCircuit(tr, { marker: a.marker, label: a.label }, { marker: attrs.marker as string, label: attrs.label as string | null });
   view.dispatch(ownStep ? closeHistory(tr) : tr);
 }

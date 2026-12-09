@@ -28,6 +28,7 @@ import {
   keyProblem,
   listHead,
   listHeading,
+  listNumber,
   natbibTwin,
   newBibName,
   printing,
@@ -69,6 +70,8 @@ describe('the .bib', () => {
     expect(plainBib('Peter H{\\o}yer')).toBe('Peter Høyer');
     expect(plainBib('Erd{\\H o}s and Ko{\\v{s}}ice')).toBe('Erdős and Košice');
     expect(plainBib('{\\"o}ffentlich --- Caf{\\\'e} \\& co')).toBe('öffentlich — Café & co');
+    // TeX's quotes as the PDF prints them (IEEEtran's ``title,''), v0.5 step 1.
+    expect(plainBib("``A fast quantum mechanical algorithm,'' Grover's")).toBe('“A fast quantum mechanical algorithm,” Grover’s');
   });
 
   it('finds surnames in either order, braces kept as one name', () => {
@@ -281,6 +284,15 @@ describe('the References block', () => {
     expect(listHead(fixture('revtex-rmp.tex'))).toEqual({ text: 'References' });
     expect(listHead(fixture('revtex-aip.tex'))).toEqual({ text: 'References' });
     expect(listHead(fixture('revtex-jor.tex'))).toEqual({ text: 'References' });
+    // AIP's reprint prints the list under no heading (checked 2026-12-08).
+    expect(listHead('\\documentclass[aip,jcp,reprint]{revtex4-2}')).toBeNull();
+    // The list's numbers as REVTeX's styles print them (v0.5 step 1).
+    expect(listNumber(fixture('revtex-aip.tex'))).toBe('raised');
+    expect(listNumber('\\documentclass[aip,cp]{revtex4-2}')).toBe('dot');
+    expect(listNumber(fixture('revtex-aps.tex'))).toBe('brackets');
+    expect(listNumber(fixture('revtex41-prb.tex'))).toBe('raised');
+    expect(listNumber('\\documentclass[aps,pra,superbib]{revtex4-2}')).toBe('raised');
+    expect(listNumber('\\documentclass{article}')).toBe('brackets');
     expect(listHead('% \\documentclass[aps,prl]{revtex4-2}\n\\documentclass{article}')).toEqual({ text: 'References' });
     expect(revtexOf('\\documentclass[osa,twocolumn]{revtex4-2}')).toEqual({ cls: 'revtex4-2', society: 'osa', journal: null });
     expect(revtexOf('\\documentclass[twocolumn]{revtex4-1}')).toEqual({ cls: 'revtex4-1', society: 'aps', journal: 'pra' });

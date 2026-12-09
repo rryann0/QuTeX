@@ -18,6 +18,7 @@
 // without "Author(Year)" makes it numbers.
 
 import { citeKeys, plainBib } from './bib.ts';
+import { OTHER_SOCIETIES } from './front.ts';
 
 export const CITE_COMMANDS = [
   'cite',
@@ -170,7 +171,6 @@ const REVTEX_JOURNALS: Record<string, Record<string, string[]>> = {
   },
 };
 // Societies REVTeX has a style for that aren't read here.
-const OTHER_SOCIETIES = ['sor', 'aapm', 'osa', 'osameet', 'opex', 'tops', 'josa'];
 
 function documentClass(text: string): { cls: string; opts: string[] } | null {
   const m = /\\documentclass\s*(?:\[([^\]]*)\])?\s*\{\s*([^{}\s]+)\s*\}/.exec(text);

@@ -6,7 +6,8 @@
 //! the home screen's Recent (step 5), and whether the |ψ⟩ menu puts in a
 //! state's or gate's symbol alone (v0.2 step 4), and the Python picked for
 //! Bloch spheres and Qiskit code (v0.3 step 4), and which TeX compiles
-//! (v0.4 step 2), and the windows open when it last quit (v0.4 step 4).
+//! (v0.4 step 2), and the windows open when it last quit (v0.4 step 4), and
+//! where each document's PDF window was (v0.5 step 1).
 //! Never in the `.tex`.
 
 use crate::files;
@@ -51,6 +52,10 @@ pub struct Settings {
     /// "Show the samples" brings them back.
     #[serde(default)]
     pub hidden_samples: Vec<String>,
+    /// Page's PDF window's place and size, by the document's path (or
+    /// `sample:<name>`), where it was when it last closed (v0.5 step 1).
+    #[serde(default)]
+    pub pdf_windows: BTreeMap<String, crate::windows::Rect>,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
@@ -79,7 +84,7 @@ fn auto() -> String {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false, python: None, tex: auto(), reopen: Vec::new(), hidden_samples: Vec::new() }
+        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false, python: None, tex: auto(), reopen: Vec::new(), hidden_samples: Vec::new(), pdf_windows: BTreeMap::new() }
     }
 }
 
@@ -97,14 +102,17 @@ impl Settings {
         self.recent.retain(|r| r.path != path);
     }
 
-    /// The document at `from` was renamed to `to`: Recent and its layout
-    /// follow it.
+    /// The document at `from` was renamed to `to`: Recent, its layout and
+    /// its PDF window's place follow it.
     pub fn moved(&mut self, from: &str, to: &str) {
         for r in self.recent.iter_mut().filter(|r| r.path == from) {
             r.path = to.into();
         }
         if let Some(layout) = self.layouts.remove(from) {
             self.layouts.insert(to.into(), layout);
+        }
+        if let Some(frame) = self.pdf_windows.remove(from) {
+            self.pdf_windows.insert(to.into(), frame);
         }
     }
 }
@@ -203,6 +211,26 @@ mod tests {
         assert!(!s.layouts.contains_key("/a/one.tex"));
         s.forget("/a/two.tex");
         assert_eq!(s.recent.len(), 1);
+    }
+
+    // v0.5 step 1: each document's PDF window keeps its place, follows a
+    // rename, and settings from before it still load.
+    #[test]
+    fn a_pdf_windows_place_is_kept_by_document() {
+        use crate::windows::Rect;
+        let dir = dir("pdf-windows");
+        let frame = Rect { x: 760.0, y: 40.0, width: 640.0, height: 860.0 };
+        change(&dir, |s| {
+            s.pdf_windows.insert("/a/paper.tex".into(), frame);
+        })
+        .unwrap();
+        assert_eq!(load(&dir).pdf_windows.get("/a/paper.tex"), Some(&frame));
+        let mut s = load(&dir);
+        s.moved("/a/paper.tex", "/a/final.tex");
+        assert_eq!(s.pdf_windows.get("/a/final.tex"), Some(&frame));
+        assert!(!s.pdf_windows.contains_key("/a/paper.tex"));
+        fs::write(dir.join(FILE), "{\"autosave\": true}").unwrap();
+        assert!(load(&dir).pdf_windows.is_empty());
     }
 
     #[test]

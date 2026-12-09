@@ -18,6 +18,7 @@ import type { SimJob, SimResult } from '../sim/client.ts';
 import { histogramNodeJSON, inlineJSON, nodeData } from './convert.ts';
 import type { HistogramFields } from './convert.ts';
 import { numbersKey } from './plugins.ts';
+import { setAttrs } from './attrs.ts';
 
 // A new histogram's run (round 1's look A, which he approved).
 export const DEFAULT_SHOTS = 1000;
@@ -161,7 +162,7 @@ function applyChange(view: EditorView, at: Found, attrs: Record<string, unknown>
   const after = dataOf(at.node, attrs);
   const caption = captionAfter(view.state, at.node, before, after);
   if (JSON.stringify(attrs) === JSON.stringify(at.node.attrs) && !caption) return false;
-  const tr = view.state.tr.setNodeMarkup(at.pos, undefined, attrs);
+  const tr = setAttrs(view.state.tr, at.pos, attrs);
   if (caption) setContent(tr, at.pos, tr.doc.nodeAt(at.pos)!, caption);
   view.dispatch(tr);
   return true;

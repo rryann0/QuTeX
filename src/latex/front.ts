@@ -39,6 +39,9 @@ export function documentClass(preamble: string | null): DocClass {
   return { kind, name, options };
 }
 
+// REVTeX's societies other than APS and AIP (revtex4-2.cls's options).
+export const OTHER_SOCIETIES = ['sor', 'aapm', 'osa', 'osameet', 'opex', 'tops', 'josa'];
+
 // APS's journals as REVTeX 4.2 names them (aps4-2.rtx in TeX Live 2026,
 // read 2026-12-07); PRA when none is given.
 export const APS_JOURNALS = ['prl', 'pra', 'prb', 'prc', 'prd', 'pre', 'prx', 'prapplied', 'prfluids', 'prmaterials', 'prab', 'prper', 'rmp'] as const;
@@ -69,9 +72,11 @@ export interface Look {
   cls: ClassKind;
   // IEEEtran: conference or journal (its default when neither is named).
   ieee?: 'conference' | 'journal';
-  // REVTeX: reprint (the journal's columns) or preprint (one column).
+  // REVTeX: whose journals (APS's, AIP's or another society's), reprint
+  // (the journal's columns) or preprint (one column).
+  society?: 'aps' | 'aip' | 'other';
   layout?: 'reprint' | 'preprint';
-  journal?: string; // REVTeX's APS journal
+  journal?: string; // REVTeX's APS journal; none for the other societies
   // How sections are numbered: 1, 1.1 (article); I, A, 1) (IEEE); I, A, 1
   // (REVTeX); none (REVTeX's PRL, which sets secnumdepth below zero).
   sections: 'arabic' | 'ieee' | 'revtex' | 'none';
@@ -81,8 +86,16 @@ export function lookOf(preamble: string | null): Look {
   const c = documentClass(preamble);
   if (c.kind === 'ieee') return { cls: 'ieee', ieee: c.options.includes('conference') ? 'conference' : 'journal', sections: 'ieee' };
   if (c.kind === 'revtex') {
+    const society = c.options.includes('aip') ? 'aip' : c.options.some((o) => OTHER_SOCIETIES.includes(o)) ? 'other' : 'aps';
+    if (society !== 'aps') {
+      // AIP's journals print one column unless reprint is asked for (its
+      // PDFs, checked 2026-12-08); APS's print their headings as in the
+      // reprint unless preprint is.
+      const reprint = society === 'aip' ? c.options.includes('reprint') : !c.options.includes('preprint');
+      return { cls: 'revtex', society, layout: reprint ? 'reprint' : 'preprint', sections: 'revtex' };
+    }
     const journal = c.options.find((o) => (APS_JOURNALS as readonly string[]).includes(o)) ?? 'pra';
-    return { cls: 'revtex', layout: c.options.includes('preprint') ? 'preprint' : 'reprint', journal, sections: journal === 'prl' ? 'none' : 'revtex' };
+    return { cls: 'revtex', society, layout: c.options.includes('preprint') ? 'preprint' : 'reprint', journal, sections: journal === 'prl' ? 'none' : 'revtex' };
   }
   return { cls: c.kind, sections: 'arabic' };
 }

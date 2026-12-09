@@ -141,6 +141,12 @@ export function plainBib(latex: string): string {
     .replace(/\\\s/g, ' ')
     .replace(/\\(?:emph|textit|textbf|textrm|textsc|textsf|textsl|textup|textmd|textnormal|mathrm|url|texttt|mbox|citenamefont|bibnamefont|bibfnamefont)(?![A-Za-z])\s*/g, '')
     .replace(/[{}]/g, '')
+    // TeX's quote ligatures, as the PDF prints them: ``…'' and `…', and an
+    // apostrophe (Grover's) as ’.
+    .replace(/``/g, '“')
+    .replace(/''/g, '”')
+    .replace(/`/g, '‘')
+    .replace(/'/g, '’')
     .replace(/---/g, '—')
     .replace(/--/g, '–')
     .replace(/~/g, ' ')
@@ -214,9 +220,11 @@ export function shown(e: BibEntry): EntryShown {
 
 // Does an entry match what was typed into a search? By author, title, year or key.
 export function matches(s: EntryShown, query: string, more = ''): boolean {
-  const q = query.trim().toLowerCase();
+  // Straight and curly quotes alike: the titles have TeX's curly ones.
+  const flat = (t: string) => t.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+  const q = flat(query.trim());
   if (!q) return true;
-  return [s.key, s.who, s.year, s.title, more].some((t) => t.toLowerCase().includes(q));
+  return [s.key, s.who, s.year, s.title, more].some((t) => flat(t).includes(q));
 }
 
 // ---- Changing the file ---------------------------------------------------------

@@ -10,6 +10,7 @@ import { newId } from '../latex/model.ts';
 import type { ImageData } from '../latex/model.ts';
 import { NEW_IMAGE_WIDTH, imageLabel } from '../latex/image.ts';
 import { circuitAt, takenLabels } from './circuits.ts';
+import { setAttrs } from './attrs.ts';
 
 // An image node's data.
 export function imageData(node: PMNode): Omit<ImageData, 'caption'> | null {
@@ -139,5 +140,5 @@ export function changeImage(view: EditorView, id: string, change: ImageChange) {
   if (!at || (at.node.type.name !== 'image' && at.node.type.name !== 'bloch')) return;
   const attrs: Record<string, unknown> = { ...at.node.attrs, ...change };
   if (JSON.stringify(attrs) === JSON.stringify(at.node.attrs)) return;
-  view.dispatch(view.state.tr.setNodeMarkup(at.pos, undefined, attrs));
+  view.dispatch(setAttrs(view.state.tr, at.pos, attrs));
 }

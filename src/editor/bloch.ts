@@ -13,6 +13,7 @@ import { imageLabel } from '../latex/image.ts';
 import { blochFrom } from '../sim/bloch.ts';
 import type { FromCircuit } from '../sim/bloch.ts';
 import { circuitAt, insertionRange, takenLabels } from './circuits.ts';
+import { setAttrs } from './attrs.ts';
 import { circuitByMarker } from './histograms.ts';
 import { storageOf } from './plugins.ts';
 
@@ -97,7 +98,7 @@ export function changeBloch(view: EditorView, id: string, change: BlochChange) {
   if (change.vector) attrs.vector = roundVector(change.vector);
   if ('label' in change && change.label && a.marker === a.label) attrs.marker = change.label;
   if (JSON.stringify(attrs) === JSON.stringify(a)) return;
-  view.dispatch(view.state.tr.setNodeMarkup(at.pos, undefined, attrs));
+  view.dispatch(setAttrs(view.state.tr, at.pos, attrs));
 }
 
 // The circuits a sphere can be taken from: every circuit block, with its

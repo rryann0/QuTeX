@@ -17,14 +17,25 @@ describe('the class', () => {
   it('reads the three templates’ classes and layouts', () => {
     expect(lookOf(fixture('template-arxiv.tex'))).toEqual({ cls: 'article', sections: 'arabic' });
     expect(lookOf(fixture('template-ieee.tex'))).toEqual({ cls: 'ieee', ieee: 'conference', sections: 'ieee' });
-    expect(lookOf(fixture('template-aps.tex'))).toEqual({ cls: 'revtex', layout: 'reprint', journal: 'prl', sections: 'none' });
+    expect(lookOf(fixture('template-aps.tex'))).toEqual({ cls: 'revtex', society: 'aps', layout: 'reprint', journal: 'prl', sections: 'none' });
   });
 
   it('takes IEEE’s journal and REVTeX’s PRA when none is named', () => {
     expect(lookOf('\\documentclass{IEEEtran}').ieee).toBe('journal');
-    expect(lookOf('\\documentclass[aps,preprint]{revtex4-2}')).toEqual({ cls: 'revtex', layout: 'preprint', journal: 'pra', sections: 'revtex' });
+    expect(lookOf('\\documentclass[aps,preprint]{revtex4-2}')).toEqual({ cls: 'revtex', society: 'aps', layout: 'preprint', journal: 'pra', sections: 'revtex' });
     expect(lookOf(null).cls).toBe('article');
     expect(documentClass('% \\documentclass{IEEEtran}\n\\documentclass[11pt]{article}')).toEqual({ kind: 'article', name: 'article', options: ['11pt'] });
+  });
+
+  // As their PDFs print (checked 2026-12-08): AIP's journals in one column
+  // unless reprint is named, with no APS journal; APS's with the reprint's
+  // headings unless preprint is named.
+  it('tells AIP’s journals from APS’s', () => {
+    expect(lookOf(fixture('revtex-aip.tex'))).toEqual({ cls: 'revtex', society: 'aip', layout: 'preprint', sections: 'revtex' });
+    expect(lookOf('\\documentclass[aip,jcp,reprint]{revtex4-2}')).toEqual({ cls: 'revtex', society: 'aip', layout: 'reprint', sections: 'revtex' });
+    expect(lookOf(fixture('revtex-rmp.tex'))).toEqual({ cls: 'revtex', society: 'aps', layout: 'reprint', journal: 'rmp', sections: 'revtex' });
+    expect(lookOf('\\documentclass[aps,pra]{revtex4-2}').layout).toBe('reprint');
+    expect(lookOf('\\documentclass[osa,twocolumn]{revtex4-2}')).toEqual({ cls: 'revtex', society: 'other', layout: 'reprint', sections: 'revtex' });
   });
 
   it('changes one option and leaves the rest of the line', () => {

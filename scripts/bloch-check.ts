@@ -365,6 +365,13 @@ try {
   await page.getByRole('tab', { name: 'Selected block' }).click();
   check('Three panes: the right pane shows the sphere', (await pane.locator('.pane-title[data-kind="Bloch sphere"]').count()) === 1 && (await pane.locator('.insp-h .muted').innerText()) === 'Figure 1', await pane.innerText().catch(() => 'none'));
   check('with where its state comes from, Caption, Label, Placement, the width, the file and its LaTeX', (await pane.getByRole('radiogroup', { name: 'The state comes from' }).count()) === 1 && (await pane.locator('input[name="label"]').count()) === 1 && (await pane.locator('input[name="width"]').count()) === 1 && (await pane.getByLabel('LaTeX the Bloch sphere writes').innerText()).includes('% begin bloch fig:q0'));
+  // A change from the pane keeps the sphere selected: ProseMirror swaps the
+  // node, and its selection fell into the caption, where the browser's own
+  // highlight showed (found in the real app, v0.5 step 1).
+  await pane.getByRole('group', { name: 'Gates' }).getByRole('button').nth(0).click();
+  await page.waitForTimeout(200);
+  const kept = await inEditor(page, (ed) => ({ type: ed.state.selection.toJSON().type as string, name: ed.state.doc.nodeAt(ed.state.selection.from)?.type.name }), null);
+  check('a chip clicked in the pane leaves the sphere selected, not a cursor in its caption', kept.type === 'node' && kept.name === 'bloch', JSON.stringify(kept));
   await page.getByRole('tab', { name: 'PDF' }).click();
   await cursorAfter(page, 'Second paragraph.');
   await insertSphere(page);

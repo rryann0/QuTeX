@@ -65,7 +65,7 @@ import { ImageInspector } from './ImageInspector.tsx';
 import { BlochInspector } from './BlochInspector.tsx';
 import { blochAttrs } from './BlochFields.tsx';
 import { OPEN_BLOCH, insertBloch, takenFigures } from '../editor/bloch.ts';
-import { python, pythonPlace } from '../file/python.ts';
+import { pickRefused, python, pythonPlace } from '../file/python.ts';
 import { NO_CIRCUITS, failedNotes, qiskitCircuits } from '../circuit/qiskit.ts';
 import { leftOutNote } from '../circuit/paste.ts';
 import { pythonNow, refreshPython } from './pythonStatus.ts';
@@ -666,10 +666,7 @@ export function Window(props: {
       setNotes((list) => list.filter((n) => !n.text.startsWith('Couldn’t use ')));
       showNote(`Using Qiskit ${got.qiskit}, with the Python in ${pythonPlace(got.path, pythonNow()?.home ?? null)}`);
     } catch (e) {
-      // "Error: " from the dev server's thrown Error isn't wanted in the note.
-      const home = pythonNow()?.home ?? null;
-      const shown = home && path.startsWith(home + '/') ? `~${path.slice(home.length)}` : path;
-      showNote(`Couldn’t use ${shown}: ${String(e).replace(/^Error: /, '')}`, true);
+      showNote(pickRefused(path, pythonNow()?.home ?? null, e), true);
     }
   }, [actions, showNote]);
   useEffect(() => {
@@ -1107,14 +1104,14 @@ export function Window(props: {
     };
   }, [editor, doc]);
 
-  // Edit > Undo and Redo in the menu bar (src/editor/editMenu.ts), in the
-  // window that has the keys. In a plain browser the checks call it as
-  // `window.qutexEditMenu`.
+  // Edit > Undo and Redo in the menu bar (src/editor/editMenu.ts). The back
+  // end sends them to this window alone: when it, or its PDF window, is in
+  // front (docs/SPEC.md, "Windows"; with the PDF window in front this window
+  // hasn't the keys, so no check for focus here, v0.5 step 1). In a plain
+  // browser the checks call it as `window.qutexEditMenu`.
   useEffect(() => {
     if (!editor) return;
-    const act = (action: EditAction) => {
-      if (document.hasFocus()) editMenu(editor, action);
-    };
+    const act = (action: EditAction) => editMenu(editor, action);
     if (!isTauri()) {
       if (!import.meta.env.DEV) return;
       const w = window as unknown as { qutexEditMenu?: (action: EditAction) => void };
@@ -1269,6 +1266,7 @@ export function Window(props: {
             ref={setSheet}
             data-cls={lookNow.cls}
             data-ieee={lookNow.ieee}
+            data-society={lookNow.society}
             data-layout={lookNow.layout}
             data-journal={lookNow.journal}
           >

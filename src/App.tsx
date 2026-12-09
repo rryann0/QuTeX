@@ -20,6 +20,7 @@ import type { FieldName } from './latex/preamble.ts';
 import { readDocument } from './latex/read.ts';
 import type { Dialogs, Disk, Opened, RecentFile, Recovery } from './file/backend.ts';
 import { fileName, tauriDialogs, tauriDisk, textHash } from './file/backend.ts';
+import { setWindowTitle } from './view/title.ts';
 import { makeFake } from './file/fake.ts';
 import { devImages, tauriImages } from './file/images.ts';
 import { devBib, tauriBib } from './file/bib.ts';
@@ -510,8 +511,7 @@ export function App() {
 
 function HomeView(props: Parameters<typeof Home>[0]) {
   useEffect(() => {
-    document.title = 'QuTeX';
-    if (tauri) void getCurrentWindow().setTitle('QuTeX');
+    setWindowTitle('QuTeX');
   }, []);
   return <Home {...props} />;
 }
@@ -519,8 +519,7 @@ function HomeView(props: Parameters<typeof Home>[0]) {
 function DocumentView({ shown, onLayout, onHome }: { shown: Shown; onLayout: (l: LayoutName) => void; onHome: () => void }) {
   const status = useSyncExternalStore(shown.session.subscribe, shown.session.getStatus);
   useEffect(() => {
-    document.title = status.name;
-    if (tauri) void getCurrentWindow().setTitle(status.name);
+    setWindowTitle(status.name);
   }, [status.name]);
   return (
     <Window

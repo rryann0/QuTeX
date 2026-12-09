@@ -24,7 +24,7 @@ import { blochFrom, blochSteps, reducedVector } from '../src/sim/bloch.ts';
 import { readQasm } from '../src/circuit/qasm.ts';
 import { drawnVector } from '../src/editor/views/blochDrawing.ts';
 import { looksLikeQiskit, qiskitCircuits } from '../src/circuit/qiskit.ts';
-import { pythonPlace } from '../src/file/python.ts';
+import { pickRefused, pythonPlace } from '../src/file/python.ts';
 
 const fixture = readFileSync(new URL('./fixtures/bloch.tex', import.meta.url), 'utf8');
 const reference = JSON.parse(readFileSync(new URL('./fixtures/sim/reference.json', import.meta.url), 'utf8')) as {
@@ -286,6 +286,11 @@ describe('the PDF a sphere shows', () => {
   it('names the Python by its folder, under ~ when in the home folder', () => {
     expect(pythonPlace('/Users/x/anaconda3/envs/qiskit/bin/python', '/Users/x')).toBe('~/anaconda3/envs/qiskit');
     expect(pythonPlace('/opt/homebrew/bin/python3.12', '/Users/x')).toBe('/opt/homebrew');
+  });
+
+  it('names the file a refused pick was, in both windows', () => {
+    expect(pickRefused('/Users/x/py/bin/python3-config', '/Users/x', 'it didn’t run as Python does, so it may not be one.')).toBe('Couldn’t use ~/py/bin/python3-config: it didn’t run as Python does, so it may not be one.');
+    expect(pickRefused('/opt/py', '/Users/x', new Error('it isn’t there.'))).toBe('Couldn’t use /opt/py: it isn’t there.');
   });
 });
 

@@ -3,12 +3,12 @@
 
 import { useEffect, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import { devBuilder, tauriBuilder } from './compile/backend.ts';
 import type { Builder } from './compile/backend.ts';
 import { pdfLink } from './pdfLink.ts';
 import type { PdfShown } from './pdfLink.ts';
 import { PdfPane, usePdf } from './view/PdfView.tsx';
+import { setWindowTitle } from './view/title.ts';
 import { PdfNote } from './view/PdfNote.tsx';
 
 const tauri = isTauri();
@@ -27,8 +27,7 @@ export function PdfWindow() {
 
   const pdfName = shown ? shown.name.replace(/\.tex$/, '') + '.pdf' : 'PDF';
   useEffect(() => {
-    document.title = pdfName;
-    if (tauri) void getCurrentWindow().setTitle(pdfName);
+    setWindowTitle(pdfName);
   }, [pdfName]);
 
   return (

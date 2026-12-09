@@ -117,6 +117,27 @@ struct RecentFile {
     modified: Option<u64>,
 }
 
+/// Where Open… and Save start: the folder of the newest document in Recent
+/// that is still there, else Documents, else the home folder. Without it
+/// macOS starts in whatever folder the app's last dialog was in, and after
+/// Choose Python… that is a Python's bin folder (found in the real app,
+/// v0.5 step 1), where a paper could be saved without noticing.
+#[tauri::command]
+fn start_folder<R: Runtime>(app: AppHandle<R>) -> Option<String> {
+    let recent = settings_dir(&app).map(|d| settings::load(&d).recent).unwrap_or_default();
+    let home = app.path().home_dir().ok();
+    start_folder_of(recent.iter().map(|r| Path::new(&r.path)), home.as_deref()).map(|p| p.display().to_string())
+}
+
+fn start_folder_of<'a>(mut recent: impl Iterator<Item = &'a Path>, home: Option<&Path>) -> Option<std::path::PathBuf> {
+    if let Some(parent) = recent.find(|p| p.is_file()).and_then(Path::parent) {
+        return Some(parent.to_path_buf());
+    }
+    let home = home?;
+    let documents = home.join("Documents");
+    Some(if documents.is_dir() { documents } else { home.to_path_buf() })
+}
+
 fn millis(t: std::time::SystemTime) -> Option<u64> {
     t.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
 }
@@ -570,7 +591,25 @@ const SETTINGS_WINDOW: &str = "settings";
 /// document's window.
 #[tauri::command]
 async fn open_pdf_window<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, title: String) -> Result<(), String> {
-    windows::open_pdf(&app, window.label(), &title, None)
+    // Where this document's PDF window was when it last closed, while that
+    // is still on a screen (v0.5 step 1).
+    let key = windows::registry(&app).key(window.label());
+    let kept = key
+        .and_then(|k| settings_dir(&app).ok().and_then(|d| settings::load(&d).pdf_windows.get(&k).copied()))
+        .filter(|f| windows::fits_screens(&app, *f));
+    windows::open_pdf(&app, window.label(), &title, kept)
+}
+
+/// Keeps where the PDF window `label` is, under its document, for the next
+/// time that document's PDF window opens (v0.5 step 1).
+fn keep_pdf<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    if let Some((key, frame)) = windows::pdf_kept(app, label)
+        && let Ok(dir) = settings_dir(app)
+    {
+        let _ = settings::change(&dir, |s| {
+            s.pdf_windows.insert(key, frame);
+        });
+    }
 }
 
 /// The Settings window (QuTeX > Settings…, ⌘,). The page in it knows it is
@@ -822,7 +861,14 @@ pub fn run() {
                         windows::registry(app).front(&doc);
                     }
                 }
+                // A PDF window closed on its own (its close button, ⌘W).
+                WindowEvent::CloseRequested { .. } if window.label().starts_with(windows::PDF) => keep_pdf(app, window.label()),
                 WindowEvent::Destroyed if window.label().starts_with(windows::DOC) => {
+                    // Its PDF window's place, while the registry still
+                    // knows what the document was.
+                    if let Some(pdf) = windows::pdf_of(window.label()) {
+                        keep_pdf(app, &pdf);
+                    }
                     let answer = windows::registry(app).removed(window.label());
                     windows::quit_next(app, answer, None);
                     if let Some(w) = windows::pdf_of(window.label()).and_then(|l| app.get_webview_window(&l)) {
@@ -858,6 +904,7 @@ pub fn run() {
             ket_symbols_setting,
             set_ket_symbols_setting,
             recent_files,
+            start_folder,
             remember_recent,
             layout_for,
             remember_layout,
@@ -937,11 +984,43 @@ pub fn run() {
                 if let Some(open) = windows::registry(app).closed()
                     && let Ok(dir) = settings_dir(app)
                 {
-                    let _ = settings::change(&dir, |s| s.reopen = open);
+                    let _ = settings::change(&dir, |s| {
+                        // Each document's PDF window's place, too.
+                        for k in &open {
+                            if let (Some(key), Some(pdf)) = (&k.key, k.pdf) {
+                                s.pdf_windows.insert(key.clone(), pdf);
+                            }
+                        }
+                        s.reopen = open;
+                    });
                 }
                 compile::stop_all();
                 python::stop_all();
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::start_folder_of;
+    use crate::scratch::scratch;
+    use std::fs;
+    use std::path::Path;
+
+    #[test]
+    fn open_and_save_start_where_the_last_document_is() {
+        let home = scratch("start", true);
+        let paper = home.join("papers/one.tex");
+        fs::create_dir_all(paper.parent().unwrap()).unwrap();
+        fs::write(&paper, "").unwrap();
+        let gone = home.join("gone/two.tex");
+        // The newest document still there, a moved one passed over.
+        assert_eq!(start_folder_of([gone.as_path(), paper.as_path()].into_iter(), Some(&home)), Some(home.join("papers")));
+        // None there: Documents, or the home folder without one.
+        assert_eq!(start_folder_of([gone.as_path()].into_iter(), Some(&home)), Some(home.to_path_buf()));
+        fs::create_dir_all(home.join("Documents")).unwrap();
+        assert_eq!(start_folder_of(std::iter::empty::<&Path>(), Some(&home)), Some(home.join("Documents")));
+        assert_eq!(start_folder_of(std::iter::empty::<&Path>(), None), None);
+    }
 }

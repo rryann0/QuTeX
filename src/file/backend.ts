@@ -11,6 +11,8 @@ import { pickImageFile } from './images.ts';
 import { pickPythonFile } from './python.ts';
 import { pickBibFile } from './bib.ts';
 
+const startFolder = () => invoke<string | null>('start_folder').catch(() => null);
+
 export interface Opened {
   text: string;
   stamp: string; // when the file last changed, its size and its file number
@@ -149,11 +151,17 @@ export const tauriDialogs: Dialogs = {
     const answer = await message(w.text, { title: w.title, kind: 'info', buttons: { ok: w.restore, cancel: w.discard } });
     return answer === w.discard ? 'discard' : 'restore';
   },
+  // Open… and Save start where the last document is (start_folder in
+  // lib.rs), not in the folder the app's last dialog was in.
   async pickToOpen() {
-    const path = await open({ multiple: false, directory: false, filters: TEX });
+    const folder = await startFolder();
+    const path = await open({ multiple: false, directory: false, filters: TEX, ...(folder && { defaultPath: folder }) });
     return typeof path === 'string' ? path : null;
   },
-  pickToSave: (name) => save({ defaultPath: name, filters: TEX }),
+  pickToSave: async (name) => {
+    const folder = await startFolder();
+    return save({ defaultPath: folder ? `${folder}/${name}` : name, filters: TEX });
+  },
   pickImage: pickImageFile,
   pickPython: () => pickPythonFile(null),
   pickBib: pickBibFile,

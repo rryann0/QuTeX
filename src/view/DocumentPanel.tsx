@@ -407,7 +407,9 @@ function LayoutFields({ look, onPick }: { look: Look; onPick: (drop: string[], v
         </span>
         <em className="dp-hint">{hint}</em>
       </div>
-      {look.cls === 'revtex' && (
+      {/* APS's journals only: another society's journal is left as the
+          file names it (an APS option beside `aip` would break the line). */}
+      {look.cls === 'revtex' && look.society === 'aps' && (
         <label className="field dp-field">
           <span>Journal</span>
           <select tabIndex={0} value={look.journal} onChange={(e) => onPick([...APS_JOURNALS], e.target.value)}>

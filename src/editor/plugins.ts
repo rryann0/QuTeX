@@ -220,7 +220,12 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
       const shown = citeText(node.attrs as { command: string; key: string; notes: string[] }, printed?.cites ?? null, style);
       const attrs: Record<string, string> = { 'data-num': shown.text };
       if (!shown.known) attrs['data-unknown'] = '';
-      if (shown.superscript) attrs['data-super'] = '';
+      if (shown.superscript) {
+        attrs['data-super'] = '';
+        // A raised cite takes the space before it away (natbib's and
+        // REVTeX's \unskip), so "algorithm \cite{x}" prints algorithm¹.
+        if (/^[ \u00a0]$/.test(doc.textBetween(Math.max(0, pos - 1), pos, '', ''))) attrs['data-unskip'] = '';
+      }
       decos.push(Decoration.node(pos, pos + node.nodeSize, attrs));
       return;
     }
