@@ -14,6 +14,7 @@
 import { useEffect, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { LogicalPosition, LogicalSize, currentMonitor, getCurrentWindow } from '@tauri-apps/api/window';
+import { FileType, Settings, SquareTerminal } from 'lucide-react';
 import { SAMPLES } from './view/Home.tsx';
 import {
   LAYOUT_MODES,
@@ -32,44 +33,81 @@ import {
   TEX_CHOICES,
   texSettings,
 } from './settings.ts';
-import type { LayoutMode } from './settings.ts';
+import type { LayoutMode, SettingsPane } from './settings.ts';
 import type { TexChoice, TexInfo } from './compile/backend.ts';
 import { pickPythonFile, python, pythonPlace } from './file/python.ts';
 import type { PythonStatus } from './file/python.ts';
+import { listenHere } from './file/windows.ts';
 
-// The window grows to fit what it shows. Asked for 460 high, macOS 27 gives
-// a window 460 high with its title bar, so the page came 12 short and the
-// last setting was cut off; this measures the page instead of guessing the
-// title bar's height. It only grows, by what is missing, a few times at most,
-// and no taller than the screen's free area (under the menu bar, over the
-// Dock): moved up into it if need be, the page scrolls the rest (since v0.4
-// step 4's Home screen group, 934 high, past the foot of a 956-high screen).
+// The window fits the pane it shows, growing or shrinking, as a Mac
+// Settings window does, with its top edge kept where it is. Asked for 460
+// high, macOS 27 gives a window 460 high with its title bar, so this
+// measures the page instead of guessing the title bar's height. It is never
+// taller than the screen's free area (under the menu bar, over the Dock):
+// moved up into it if need be, the pane scrolls the rest (since v0.4 step
+// 4's Home screen group, which made the one page 934 high, past the foot of
+// a 956-high screen).
+const WIDTH = 460; // as lib.rs makes the window; it can't be resized
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 async function fitWindow() {
   const w = getCurrentWindow();
-  for (let i = 0; i < 3; i++) {
-    // To the last setting's foot and the page's padding under it (WebKit's
+  for (let i = 0; i < 4; i++) {
+    // To the pane's last setting's foot and the padding under it (WebKit's
     // scrollHeight leaves that padding out).
-    const page = document.querySelector<HTMLElement>('.settings-window');
-    const last = page?.lastElementChild;
-    if (!page || !last) return;
-    const short = last.getBoundingClientRect().bottom + page.scrollTop + parseFloat(getComputedStyle(page).paddingBottom) - window.innerHeight;
-    if (short < 1) return;
+    const pane = document.querySelector<HTMLElement>('.settings-pane');
+    const last = pane?.lastElementChild;
+    if (!pane || !last) return;
+    const need = last.getBoundingClientRect().bottom + pane.scrollTop + parseFloat(getComputedStyle(pane).paddingBottom);
+    const change = need - window.innerHeight;
+    if (Math.abs(change) < 1) return;
     const scale = await w.scaleFactor();
     const inner = (await w.innerSize()).toLogical(scale);
     const outer = (await w.outerSize()).toLogical(scale);
     const at = (await w.outerPosition()).toLogical(scale);
+    // Just made, macOS may not have laid the window out yet: its size reads
+    // 0 (in the real app, a first Settings window came out 0 wide).
+    if (inner.height < 1 || outer.height < 1) {
+      await wait(120);
+      continue;
+    }
     const screen = await currentMonitor();
     const area = screen && {
       top: screen.workArea.position.toLogical(screen.scaleFactor).y,
       height: screen.workArea.size.toLogical(screen.scaleFactor).height,
     };
-    const height = area ? Math.min(outer.height + short, area.height) : outer.height + short;
+    const height = area ? Math.min(outer.height + change, area.height) : outer.height + change;
     const top = area ? Math.max(area.top, Math.min(at.y, area.top + area.height - height)) : at.y;
-    if (height - outer.height < 1 && Math.abs(top - at.y) < 1) return;
-    if (Math.abs(top - at.y) >= 1) await w.setPosition(new LogicalPosition(at.x, top));
-    await w.setSize(new LogicalSize(inner.width, inner.height + height - outer.height));
-    await new Promise((done) => setTimeout(done, 120));
+    if (Math.abs(height - outer.height) < 1 && Math.abs(top - at.y) < 1) return;
+    await w.setSize(new LogicalSize(WIDTH, inner.height + height - outer.height));
+    // macOS keeps a window's foot where it was when its size changes.
+    await w.setPosition(new LogicalPosition(at.x, top));
+    await wait(120);
   }
+}
+// One fit at a time: the page asks again as each setting loads.
+let fitting = Promise.resolve();
+const fitSoon = () => {
+  fitting = fitting.then(fitWindow).catch(() => {});
+};
+
+// The window's panes (his yes of 2026-12-08: Settings had grown taller than
+// his screen), with tabs as a Mac app's Settings window has them, an icon
+// over each name (look A of screens/settings-tabs-1/, his pick). The
+// window's title is the pane's name, and it opens at the pane looked at
+// last, or at the one it is asked for (openSettings).
+type Pane = SettingsPane;
+const PANES: { pane: Pane; label: string; Icon: typeof Settings }[] = [
+  { pane: 'general', label: 'General', Icon: Settings },
+  { pane: 'tex', label: 'TeX', Icon: FileType },
+  { pane: 'python', label: 'Python', Icon: SquareTerminal },
+];
+const PANE_KEY = 'qutex-settings-pane';
+const isPane = (p: string | null): p is Pane => PANES.some((x) => x.pane === p);
+function firstPane(): Pane {
+  const asked = new URLSearchParams(location.search).get('pane');
+  if (isPane(asked)) return asked;
+  const last = localStorage.getItem(PANE_KEY);
+  return isPane(last) ? last : 'general';
 }
 
 export function SettingsWindow() {
@@ -82,9 +120,17 @@ export function SettingsWindow() {
   const [pyBusy, setPyBusy] = useState<string | null>(null); // what it is doing
   const [pyProblem, setPyProblem] = useState<string | null>(null);
   const [tex, setTex] = useState<TexInfo | null>(null);
+  const [pane, setPane] = useState<Pane>(firstPane);
+
+  // The title is the pane's name; the pane is the one to open at next time.
+  useEffect(() => {
+    const label = PANES.find((p) => p.pane === pane)!.label;
+    document.title = label;
+    if (isTauri()) void getCurrentWindow().setTitle(label).catch(() => {});
+    localStorage.setItem(PANE_KEY, pane);
+  }, [pane]);
 
   useEffect(() => {
-    document.title = 'Settings';
     void layoutMode().then(setMode);
     void autosaveSetting().then(setAutosave);
     void ketSymbolsSetting().then(setSymbols);
@@ -93,7 +139,13 @@ export function SettingsWindow() {
     const readSamples = () => void hiddenSamples().then((h) => setSamples(h.length === 0));
     readSamples();
     const stops = [onAutosaveChange(setAutosave), onRecentChange(readSamples)];
-    return () => stops.forEach((stop) => stop());
+    // Asked for a pane while open (the |ψ⟩ menu's Settings item, Open
+    // Settings on the note that there is no Python).
+    const asked = listenHere<string>('settings-pane', (e) => isPane(e.payload) && setPane(e.payload));
+    return () => {
+      stops.forEach((stop) => stop());
+      void asked.then((stop) => stop());
+    };
   }, []);
 
   const pythonDo = async (doing: string, job: () => Promise<unknown>) => {
@@ -114,8 +166,8 @@ export function SettingsWindow() {
 
   const loaded = mode !== null && autosave !== null && symbols !== null;
   useEffect(() => {
-    if (loaded && isTauri()) void fitWindow().catch(() => {});
-  }, [loaded, problem, py, pyProblem, tex]);
+    if (loaded && isTauri()) fitSoon();
+  }, [loaded, problem, py, pyProblem, tex, pane]);
 
   const saved = (p: Promise<void>) =>
     p.then(
@@ -148,8 +200,20 @@ export function SettingsWindow() {
     saved(setTexChoice(choice).then(() => void texSettings().then(setTex)));
   };
 
-  return (
-    <div className="app settings-window">
+  // ← → (and Home, End) go from tab to tab and show its pane, as in macOS's
+  // own tab controls; Tab goes on into the pane.
+  const tabKey = (e: React.KeyboardEvent) => {
+    const at = PANES.findIndex((p) => p.pane === pane);
+    const to = ({ ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: PANES.length - 1 } as Record<string, number>)[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = PANES[(to + PANES.length) % PANES.length].pane;
+    setPane(next);
+    document.getElementById(`settings-tab-${next}`)?.focus();
+  };
+
+  const general = (
+    <>
       <fieldset className="settings-group" disabled={mode === null}>
         <legend>Layout for documents</legend>
         {LAYOUT_MODES.map((m) => (
@@ -195,48 +259,81 @@ export function SettingsWindow() {
           </span>
         </label>
       </fieldset>
-      <fieldset className="settings-group" disabled={tex === null}>
-        <legend>TeX, for the PDF</legend>
-        {tex?.own === false && <p className="settings-about tex-line">{noOwnTexLine(tex.installed ?? null)}</p>}
-        {tex?.own !== false && TEX_CHOICES.map((c) => (
-          <label key={c.choice} className="settings-choice">
-            <input type="radio" tabIndex={0} name="tex" value={c.choice} checked={tex?.choice === c.choice} onChange={() => chooseTex(c.choice)} />
-            <span>
-              <span className="settings-label">{c.label}</span>
-              <span className="settings-about">{c.about(tex?.installed ?? null)}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      <fieldset className="settings-group" disabled={py === null || pyBusy !== null}>
-        <legend>Python, for Bloch spheres and Qiskit code</legend>
-        <p className="settings-about python-line">
-          {pyBusy ??
-            (py?.python
-              ? `Qiskit ${py.python.qiskit}, with the Python in ${pythonPlace(py.python.path, py.home)}${py.picked ? ', picked here' : ', found by QuTeX'}.`
-              : py?.problem
-                ? py.problem
-                : py
-                  ? 'QuTeX found no Python with Qiskit and matplotlib. Install Qiskit, then look again, or choose its Python.'
-                  : 'Looking for Python with Qiskit…')}
-        </p>
-        <div className="insp-actions">
-          <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void choosePython()}>
-            Choose Python…
+    </>
+  );
+
+  const texPane = (
+    <fieldset className="settings-group" disabled={tex === null}>
+      <legend>TeX, for the PDF</legend>
+      {tex?.own === false && <p className="settings-about tex-line">{noOwnTexLine(tex.installed ?? null)}</p>}
+      {tex?.own !== false && TEX_CHOICES.map((c) => (
+        <label key={c.choice} className="settings-choice">
+          <input type="radio" tabIndex={0} name="tex" value={c.choice} checked={tex?.choice === c.choice} onChange={() => chooseTex(c.choice)} />
+          <span>
+            <span className="settings-label">{c.label}</span>
+            <span className="settings-about">{c.about(tex?.installed ?? null)}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+
+  const pythonPane = (
+    <fieldset className="settings-group" disabled={py === null || pyBusy !== null}>
+      <legend>Python, for Bloch spheres and Qiskit code</legend>
+      <p className="settings-about python-line">
+        {pyBusy ??
+          (py?.python
+            ? `Qiskit ${py.python.qiskit}, with the Python in ${pythonPlace(py.python.path, py.home)}${py.picked ? ', picked here' : ', found by QuTeX'}.`
+            : py?.problem
+              ? py.problem
+              : py
+                ? 'QuTeX found no Python with Qiskit and matplotlib. Install Qiskit, then look again, or choose its Python.'
+                : 'Looking for Python with Qiskit…')}
+      </p>
+      <div className="insp-actions">
+        <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void choosePython()}>
+          Choose Python…
+        </button>
+        {py?.picked ? (
+          <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void pythonDo('Looking for Python with Qiskit…', () => python.forget().then(() => python.status(true)))}>
+            Use the one QuTeX finds
           </button>
-          {py?.picked ? (
-            <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void pythonDo('Looking for Python with Qiskit…', () => python.forget().then(() => python.status(true)))}>
-              Use the one QuTeX finds
-            </button>
-          ) : (
-            <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void pythonDo('Looking for Python with Qiskit…', () => python.status(true))}>
-              Look again
-            </button>
-          )}
-        </div>
-        {pyProblem && <p className="settings-note warn">{pyProblem}</p>}
-      </fieldset>
-      {problem && <p className="settings-note warn">{problem}</p>}
+        ) : (
+          <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void pythonDo('Looking for Python with Qiskit…', () => python.status(true))}>
+            Look again
+          </button>
+        )}
+      </div>
+      {pyProblem && <p className="settings-note warn">{pyProblem}</p>}
+    </fieldset>
+  );
+
+  return (
+    <div className="app settings-window">
+      <div className="settings-tabs" role="tablist" aria-label="Settings">
+        {PANES.map(({ pane: p, label, Icon }) => (
+          <button
+            key={p}
+            id={`settings-tab-${p}`}
+            type="button"
+            role="tab"
+            className="settings-tab"
+            aria-selected={pane === p}
+            aria-controls="settings-pane"
+            tabIndex={pane === p ? 0 : -1}
+            onClick={() => setPane(p)}
+            onKeyDown={tabKey}
+          >
+            <Icon size={22} strokeWidth={1.6} aria-hidden />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+      <div className="settings-pane" id="settings-pane" role="tabpanel" aria-labelledby={`settings-tab-${pane}`}>
+        {pane === 'general' ? general : pane === 'tex' ? texPane : pythonPane}
+        {problem && <p className="settings-note warn">{problem}</p>}
+      </div>
     </div>
   );
 }

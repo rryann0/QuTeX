@@ -436,6 +436,24 @@ try {
   check('one of more than 16 qubits is left out, and a note names it', cs.at(-1)?.label === 'fig:small' && (await noted(page, 'Left out big (20 qubits)')));
   await closeNotes(page);
 
+  // ---- No Python for pasted Qiskit code: Open Settings, at its Python pane -------------------
+  await post(page, 'python-off', { on: true });
+  await inPage(page, (q) => q.refreshPython(true), null);
+  await cursorAfter(page, 'Second paragraph.');
+  await pasteText(page, 'from qiskit import QuantumCircuit\nsolo = QuantumCircuit(1)\n');
+  await page.locator('.notice').filter({ hasText: 'This is Qiskit code.' }).getByRole('button', { name: 'Run' }).click();
+  const none = page.locator('.notice').filter({ hasText: 'QuTeX found none' });
+  await none.waitFor({ timeout: 10000 }).catch(() => {});
+  check('with no Python, Run says so in a note with Open Settings', (await none.getByRole('button', { name: 'Open Settings' }).count()) === 1, JSON.stringify(await notes(page)));
+  const [settingsPage] = await Promise.all([page.waitForEvent('popup'), none.getByRole('button', { name: 'Open Settings' }).click()]);
+  await settingsPage.waitForSelector('.settings-tab[aria-selected="true"]');
+  const shown = await settingsPage.locator('.settings-tab[aria-selected="true"]').innerText();
+  check('Open Settings opens Settings at its Python pane, and the note goes', shown === 'Python' && (await settingsPage.getByRole('button', { name: 'Choose Python…' }).count()) === 1 && (await none.count()) === 0, `${shown} ${settingsPage.url()}`);
+  await settingsPage.close();
+  check('and nothing went in', !(await tex(page)).includes('solo'));
+  await post(page, 'python-off', { on: false });
+  await inPage(page, (q) => q.refreshPython(true), null);
+
   // ---- ⌘V of Qiskit code: Run, or Paste as text ---------------------------------------------
   await cursorAfter(page, 'Second paragraph.');
   await page.keyboard.press('Enter');

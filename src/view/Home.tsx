@@ -183,7 +183,7 @@ export function Home(props: {
         <div className="lights-space" data-tauri-drag-region />
         <img className="wordmark" src={wordmark} alt="QuTeX" data-tauri-drag-region />
         <div className="spacer" data-tauri-drag-region />
-        <button type="button" tabIndex={0} className="icon-btn" aria-label="Settings" title="Settings (⌘,)" onClick={openSettings}>
+        <button type="button" tabIndex={0} className="icon-btn" aria-label="Settings" title="Settings (⌘,)" onClick={() => openSettings()}>
           <Settings size={17} aria-hidden />
         </button>
       </header>

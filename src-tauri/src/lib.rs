@@ -576,22 +576,33 @@ async fn open_pdf_window<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>
 /// The Settings window (QuTeX > Settings…, ⌘,). The page in it knows it is
 /// the Settings window by its label.
 /// The Settings buttons on the home screen and in a document's sidebar open
-/// the same window as QuTeX > Settings… (⌘,).
+/// the same window as QuTeX > Settings… (⌘,). `pane` names the pane to show
+/// (his pick of 2026-12-08: the |ψ⟩ menu's Settings item opens General, the
+/// note that there is no Python for Qiskit code opens Python); without one
+/// the page opens at the pane looked at last.
 #[tauri::command]
-fn open_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    open_settings_window(&app).map_err(|e| e.to_string())
+fn open_settings<R: Runtime>(app: AppHandle<R>, pane: Option<String>) -> Result<(), String> {
+    open_settings_window(&app, pane.as_deref()).map_err(|e| e.to_string())
 }
 
-fn open_settings_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+/// Settings' panes, as the page names them (`src/SettingsWindow.tsx`).
+const SETTINGS_PANES: [&str; 3] = ["general", "tex", "python"];
+
+fn open_settings_window<R: Runtime>(app: &AppHandle<R>, pane: Option<&str>) -> tauri::Result<()> {
+    let pane = pane.filter(|p| SETTINGS_PANES.contains(p));
     if let Some(w) = app.get_webview_window(SETTINGS_WINDOW) {
+        if let Some(p) = pane {
+            let _ = app.emit_to(SETTINGS_WINDOW, "settings-pane", p);
+        }
         let _ = w.unminimize();
         return w.set_focus();
     }
-    WebviewWindowBuilder::new(app, SETTINGS_WINDOW, WebviewUrl::App("index.html".into()))
+    let url = pane.map_or_else(|| "index.html".to_string(), |p| format!("index.html?pane={p}"));
+    WebviewWindowBuilder::new(app, SETTINGS_WINDOW, WebviewUrl::App(url.into()))
         .title("Settings")
-        // 800 tall since v0.4 step 2's TeX group (it needs about 790; the
-        // page grows its window when it needs more).
-        .inner_size(460.0, 800.0)
+        // About General's height; the page fits the window to the pane it
+        // shows (`fitWindow`).
+        .inner_size(460.0, 630.0)
         .resizable(false)
         .minimizable(false)
         .maximizable(false)
@@ -772,7 +783,7 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         // The page in front shows the dialogs and does the reading and
         // saving; the menu's commands go to it alone (windows.rs).
         NEW => home_later(app, false),
-        SETTINGS => drop(open_settings_window(app)),
+        SETTINGS => drop(open_settings_window(app, None)),
         OPEN => {
             if !windows::send(app, "menu-open") {
                 home_later(app, true);

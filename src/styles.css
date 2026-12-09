@@ -1711,12 +1711,60 @@ kbd {
 
 /* ---- Step 5: the Settings window ------------------------------------------ */
 .settings-window {
-  /* Scrolls when the screen has no room for all of it (fitWindow). */
-  overflow-y: auto;
-  padding: 20px 24px;
-  gap: 12px;
   background: var(--chrome);
 }
+/* The pane under the tabs; it scrolls when the screen has no room for all
+   of it (fitWindow). */
+.settings-pane {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 24px;
+}
+/* The tabs: a Mac Settings window's toolbar, an icon over each name (look A
+   of screens/settings-tabs-1/, his pick of 2026-12-08); the pane shown is on
+   a grey ground with its icon in the accent colour. */
+.settings-tabs {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 8px 7px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.settings-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 68px;
+  padding: 5px 8px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.2;
+  cursor: default;
+}
+.settings-tab:hover {
+  background: var(--hover);
+}
+.settings-tab:focus-visible {
+  outline-offset: 1px;
+  border-radius: 6px;
+}
+.settings-tab[aria-selected='true'] {
+  background: var(--line);
+  color: var(--text);
+}
+.settings-tab[aria-selected='true'] svg {
+  color: var(--accent);
+}
+
 .settings-group {
   border: 0;
   margin: 0;

@@ -366,11 +366,40 @@ try {
       return { value: el.checked ? el.value : '', ring: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 };
     });
     chosen.push(r.value);
-    if (!r.ring) failures++;
+    if (!r.ring) {
+      failures++;
+      console.log(`  Settings radio without its ring: ${r.value}`);
+    }
     await page.keyboard.press('ArrowDown');
   }
   console.log(`Settings by arrow keys: ${chosen.join(', ')}`);
   if (new Set(chosen).size !== 3 || chosen.includes('')) failures++;
+  // Its tabs (his pick of 2026-12-08): ← → and Home, End go from tab to tab
+  // and show each pane, the tab focused with its ring and the window's title
+  // the pane's name; then Tab through the TeX and Python panes.
+  await page.locator('.settings-tab[aria-selected="true"]').focus();
+  const tabs: string[] = [];
+  for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'End', 'Home', 'ArrowLeft']) {
+    await page.keyboard.press(key);
+    const r = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement;
+      const s = getComputedStyle(el);
+      return { tab: el.getAttribute('aria-selected') === 'true' ? el.innerText : '', ring: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0, title: document.title };
+    });
+    tabs.push(r.tab);
+    if (!r.ring || r.tab !== r.title) {
+      failures++;
+      console.log(`  Settings tab after ${key}: ${JSON.stringify(r)}`);
+    }
+  }
+  console.log(`Settings tabs by arrow keys: ${tabs.join(', ')}`);
+  if (tabs.join() !== 'TeX,Python,General,Python,General,Python') failures++;
+  await page.goto('http://localhost:1422/?window=settings&pane=tex');
+  await page.waitForSelector('.settings-window input[name="tex"]:checked, .settings-window .tex-line');
+  await pass('the Settings window, TeX');
+  await page.goto('http://localhost:1422/?window=settings&pane=python');
+  await page.waitForFunction(() => !document.querySelector('.python-line')?.textContent?.startsWith('Looking'), null, { timeout: 30000 });
+  await pass('the Settings window, Python');
 
   console.log(`problems: ${failures}`);
 } finally {

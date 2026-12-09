@@ -92,7 +92,7 @@ function KetCard(props: { alone: boolean; fromKeyboard: boolean; onPick: (put: P
   const pick = (x: Entry) => {
     if (x.kind === 'settings') {
       props.onClose(false);
-      openSettings();
+      openSettings('general');
     } else if (x.kind === 'slot') props.onPick({ slot: x.slot });
     else props.onPick({ latex: itemLatex(x.item, alone), inline: alone && x.state });
   };

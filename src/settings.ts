@@ -80,11 +80,15 @@ export async function setKetSymbolsSetting(on: boolean): Promise<void> {
   else localStorage.setItem(KET_SYMBOLS_KEY, on ? 'on' : 'off');
 }
 
+// Settings' panes (src/SettingsWindow.tsx).
+export type SettingsPane = 'general' | 'tex' | 'python';
+
 // Opens the Settings window, or brings it forward, as QuTeX > Settings…
-// does. In a plain browser, a page of its own.
-export function openSettings(): void {
-  if (isTauri()) void invoke('open_settings').catch(() => {});
-  else window.open('/?window=settings', 'qutex-settings', 'width=460,height=460');
+// does: at `pane`, else at the pane looked at last. In a plain browser, a
+// page of its own.
+export function openSettings(pane?: SettingsPane): void {
+  if (isTauri()) void invoke('open_settings', { pane: pane ?? null }).catch(() => {});
+  else window.open(`/?window=settings${pane ? `&pane=${pane}` : ''}`, 'qutex-settings', 'width=460,height=630');
 }
 
 // Settings' "TeX" (v0.4 step 2). What each choice says depends on what is

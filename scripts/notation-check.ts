@@ -356,8 +356,12 @@ try {
   check('Tab out of it closes it', (await menu.count()) === 0);
 
   // ---- Settings' "Put in the symbol alone" ----------------------------------------------------
-  const settings = await context.newPage();
-  await settings.goto('http://localhost:1429/?window=settings');
+  // Reached from the menu's foot, which opens Settings at its General pane.
+  await ketButton.click();
+  await settle(page);
+  const [settings] = await Promise.all([context.waitForEvent('page'), menu.locator('.ket-settings').click()]);
+  await settings.waitForSelector('.settings-tab[aria-selected="true"]');
+  check('the menu’s Settings… opens Settings at General', (await settings.locator('.settings-tab[aria-selected="true"]').innerText()) === 'General' && new URL(settings.url()).searchParams.get('pane') === 'general', settings.url());
   const tick = settings.getByRole('checkbox', { name: /Put in the symbol alone/ });
   await tick.waitFor();
   check('Settings has "Put in the symbol alone", off', (await tick.count()) === 1 && !(await tick.isChecked()));

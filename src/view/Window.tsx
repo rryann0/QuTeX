@@ -434,6 +434,21 @@ export function Window(props: {
     const note: Notice = { id: ++noteId.current, key, text, problem: false, actions };
     setNotes((list) => keepShown([...list.filter((n) => n.key !== key), note]));
   }, []);
+  // A problem as a notice. The one saying there is no Python for Qiskit code
+  // has Open Settings, which shows Settings' Python pane (his pick of
+  // 2026-12-08), where Choose Python… is.
+  const showProblem = useCallback(
+    (text: string) => {
+      if (text !== NO_PYTHON_FOR_CODE) return showNote(text, true);
+      const open = () => {
+        setNotes((list) => list.filter((n) => n.key !== text));
+        openSettings('python');
+      };
+      const note: Notice = { id: ++noteId.current, key: text, text, problem: true, actions: [{ label: 'Open Settings', run: open }] };
+      setNotes((list) => keepShown([...list.filter((n) => n.key !== text), note]));
+    },
+    [showNote],
+  );
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const onCloseNotice = useRef<Map<string, () => void>>(new Map());
   const closeNotice = useCallback((key: string) => {
@@ -719,7 +734,7 @@ export function Window(props: {
           run: () => {
             const block = followed.ranges()[1];
             done();
-            void runQiskit(text, () => block).then((problem) => problem && showNote(problem, true));
+            void runQiskit(text, () => block).then((problem) => problem && showProblem(problem));
           },
         },
         {
@@ -742,7 +757,7 @@ export function Window(props: {
         },
       ]);
     },
-    [editor, showAsk, runQiskit, showNote],
+    [editor, showAsk, runQiskit, showProblem],
   );
   useEffect(() => {
     if (!editor) return;
@@ -1243,7 +1258,7 @@ export function Window(props: {
               {panes && <InsertList editor={editor} />}
             </div>
             {/* Settings, also QuTeX > Settings… (⌘,), at the sidebar's foot. */}
-            <button type="button" tabIndex={0} className="side-foot" title="Settings (⌘,)" onClick={openSettings}>
+            <button type="button" tabIndex={0} className="side-foot" title="Settings (⌘,)" onClick={() => openSettings()}>
               <Settings size={15} aria-hidden /> Settings
             </button>
           </aside>

@@ -19,6 +19,7 @@
 //   node scripts/shoot.ts v0.4-step-2 tectonic         v0.4 step 2: QuTeX's own TeX: its first download, a later one, no internet, Settings
 //   node scripts/shoot.ts v0.4-step-3-round-2 templates  v0.4 step 3, round 2: title blocks, headings and the Document panel by class
 //   node scripts/shoot.ts v0.4-step-4-menu rowmenu  v0.4 step 4's follow-up: a Recent row's menu (the page around macOS's menu)
+//   node scripts/shoot.ts settings-tabs settings-tabs  Settings in tabs (look A, his pick): each pane, and the no-Python note's Open Settings
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -2661,9 +2662,55 @@ const rowMenu: CompileShot[] = [
   },
 ];
 
+// Settings in tabs (his yes of 2026-12-08; look A of screens/settings-tabs-1/,
+// his pick): each pane at the height the window takes for it (the real
+// window adds its title bar).
+const settingsPane = (pane: 'general' | 'tex' | 'python', png: string, about: string, keys?: string[]): CompileShot => ({
+  png,
+  about,
+  width: 460,
+  height: 900,
+  url: `?window=settings&pane=${pane}`,
+  run: async (page) => {
+    await page.waitForSelector('.settings-tab[aria-selected="true"]');
+    if (pane === 'general') await page.waitForSelector('.settings-window input:checked');
+    if (pane === 'tex') await page.waitForSelector('.settings-window input[name="tex"]:checked, .settings-window .tex-line');
+    if (pane === 'python') await page.waitForFunction(() => !document.querySelector('.python-line')?.textContent?.startsWith('Looking'), null, { timeout: 30000 });
+    for (const k of keys ?? []) await page.keyboard.press(k);
+    const need = await page.evaluate(() => {
+      const box = document.querySelector<HTMLElement>('.settings-pane')!;
+      return Math.ceil(box.lastElementChild!.getBoundingClientRect().bottom + box.scrollTop + parseFloat(getComputedStyle(box).paddingBottom));
+    });
+    await page.setViewportSize({ width: 460, height: need });
+    console.log(png, 'page height', need);
+  },
+});
+const settingsTabs: CompileShot[] = [
+  settingsPane('general', 'general.png', 'General: the layout for documents, Autosave, the samples on the home screen and the |ψ⟩ menu.'),
+  settingsPane('tex', 'tex.png', 'TeX: which TeX makes the PDF.'),
+  settingsPane('python', 'python.png', 'Python: the Python that draws Bloch spheres and runs Qiskit code.'),
+  settingsPane('general', 'keys.png', 'From the keyboard: Tab reaches the tab of the pane shown, → goes to the next tab and shows its pane, Tab goes on into the pane.', ['Tab', 'ArrowRight']),
+  {
+    png: 'no-python-note.png',
+    about: 'Qiskit code pasted with ⌘V and Run pressed, with no Python with Qiskit found: the note now has Open Settings, which opens Settings at Python, where Choose Python… is.',
+    run: async (page) => {
+      await setPythonOff(page, true);
+      await inPage(page, (q) => q.refreshPython(true), null);
+      await inPage(page, (q) => q.showSample(), null);
+      await page.waitForSelector('.b-title-view');
+      await page.locator('.ProseMirror p').first().click();
+      await page.keyboard.press('End');
+      await pasteText(page, 'from qiskit import QuantumCircuit\nbell = QuantumCircuit(2)\nbell.h(0)\nbell.cx(0, 1)\n');
+      await page.locator('.notice').filter({ hasText: 'This is Qiskit code.' }).getByRole('button', { name: 'Run' }).click();
+      await page.locator('.notice').filter({ hasText: 'QuTeX found none' }).waitFor();
+      await setPythonOff(page, false);
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
-const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : [];
+const compileShots = only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const texTest = (r: object) =>
