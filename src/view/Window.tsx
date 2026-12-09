@@ -99,6 +99,7 @@ import type { EntryShown } from '../latex/bib.ts';
 import { bibData, bibFileName, bibFilesText, bibNames, bibPath, natbibTwin, newBibName, setStyleIn, styleIn } from '../latex/references.ts';
 import { citeStyle, natbibSetup } from '../latex/cites.ts';
 import { changeReferences, insertReferences, referencesAt } from '../editor/references.ts';
+import { labelRenameNote } from '../editor/labels.ts';
 import { setNumbering } from '../editor/plugins.ts';
 import type { Notice } from './Notices.tsx';
 import type { BibFiles } from '../file/bib.ts';
@@ -174,6 +175,10 @@ function copiedNote(doc: string, source: ImageSource, { path, existing }: Import
 const QISKIT_ASK = 'qiskit-paste';
 const RUNNING = 'Running the Qiskit code with Python…';
 const NO_PYTHON_FOR_CODE = 'Qiskit code is run by Python with Qiskit, and QuTeX found none. Pick one with Choose Python… in Settings, or install Qiskit.';
+
+// The note of a label renamed in its refs: each step of typing the label
+// replaces it (src/editor/labels.ts).
+const LABEL_RENAME_NOTE = 'label-rename';
 
 // The selected block's tab in Three panes: its kind and the LaTeX it
 // writes (exactly as in the file, when it hasn't been edited). A circuit has
@@ -440,6 +445,17 @@ export function Window(props: {
     const note: Notice = { id: ++noteId.current, key, text, problem };
     setNotes((list) => keepShown([...list.filter((n) => n.key !== key), note]));
   }, []);
+  // A label renamed says in how many refs it was renamed too (labels.ts);
+  // each step of typing it replaces the note.
+  useEffect(() => {
+    if (!editor) return;
+    const heard = ({ appendedTransactions }: { appendedTransactions: Transaction[] }) => {
+      const renamed = labelRenameNote(appendedTransactions);
+      if (renamed) showNote(renamed, false, LABEL_RENAME_NOTE);
+    };
+    editor.on('transaction', heard);
+    return () => void editor.off('transaction', heard);
+  }, [editor, showNote]);
   // A question with buttons, under its own key.
   const showAsk = useCallback((key: string, text: string, actions: NonNullable<Notice['actions']>) => {
     const note: Notice = { id: ++noteId.current, key, text, problem: false, actions };

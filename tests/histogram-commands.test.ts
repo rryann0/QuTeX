@@ -8,6 +8,7 @@ import type { JSONContent } from '@tiptap/core';
 import { EditorState } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { schemaExtensions } from '../src/editor/schema.ts';
+import { labelsPlugin } from '../src/editor/labels.ts';
 import { blockAt, changeHistogram, followCircuit, histogramData, jobFor, runAgain, runCircuit, sameOutcomes } from '../src/editor/histograms.ts';
 import { changeCircuit, keepMyLatex, rewriteFromHistogram } from '../src/editor/circuits.ts';
 import { blockJSON, fromEditor, nodeData } from '../src/editor/convert.ts';
@@ -31,7 +32,8 @@ function circuit(id: string, qasm: string, label: string | null = 'fig:grover-2q
 }
 
 function setup(...blocks: JSONContent[]) {
-  let state = EditorState.create({ doc: schema.nodeFromJSON({ type: 'doc', content: [...blocks, { type: 'paragraph', attrs: { id: 'end' } }] }) });
+  // With the plugin that renames a label's \ref when it changes.
+  let state = EditorState.create({ doc: schema.nodeFromJSON({ type: 'doc', content: [...blocks, { type: 'paragraph', attrs: { id: 'end' } }] }), plugins: [labelsPlugin] });
   const notes: string[] = [];
   const view = {
     get state() {
@@ -219,7 +221,7 @@ describe('A circuit’s label', () => {
   it('leaves alone histograms of other circuits', () => {
     const { view } = setup(circuit('c1', GROVER_2Q));
     const tr = view.state.tr;
-    followCircuit(tr, { marker: 'a', label: 'a' }, { marker: 'b', label: 'b' });
+    followCircuit(tr, 'a', 'b');
     expect(tr.docChanged).toBe(false);
   });
 });

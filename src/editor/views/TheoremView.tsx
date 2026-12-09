@@ -10,8 +10,8 @@
 // source, each in the heading's own type. Three panes' Selected block has
 // the same fields (TheoremInspector.tsx).
 
-import { useRef, useState } from 'react';
-import type { ChangeEvent, KeyboardEvent, ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { ChangeEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import type { Editor } from '@tiptap/core';
@@ -233,6 +233,29 @@ function LabelInPlace({ editor, id, label }: { editor: Editor; id: string; label
   );
 }
 
+// Whether the heading takes more than a line (a long note; its fields in a
+// narrow window). It is then as wide as the theorem, and the text's first
+// block starts under it (styles.css, data-wraps), where its first line is:
+// the Mac's WebKit draws the cursor on a first line below a float from the
+// block's top, as tall as the heading and the line together (found in the
+// real app, v0.5 step 2).
+function useWraps(heading: RefObject<HTMLSpanElement | null>): boolean {
+  const [wraps, setWraps] = useState(false);
+  useLayoutEffect(() => {
+    const el = heading.current;
+    if (!el) return;
+    const measure = () => {
+      const line = parseFloat(getComputedStyle(el).getPropertyValue('--thm-line'));
+      setWraps(line > 0 && el.getBoundingClientRect().height > line * 1.5);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [heading]);
+  return wraps;
+}
+
 export function TheoremView(props: ReactNodeViewProps) {
   const { node, editor, decorations } = props;
   const id = node.attrs.id as string;
@@ -248,6 +271,8 @@ export function TheoremView(props: ReactNodeViewProps) {
     refs: {},
   };
   const current = decorations.some((x) => x.spec?.current);
+  const headingEl = useRef<HTMLSpanElement>(null);
+  const wraps = useWraps(headingEl);
   let heading: ReactNode;
   if (current) {
     const kind = <KindSelect editor={editor} id={id} env={env} className="thm-kind-in" />;
@@ -261,7 +286,7 @@ export function TheoremView(props: ReactNodeViewProps) {
   } else heading = <Heading h={h} note={note !== null ? <NoteText note={note} refs={h.refs} /> : null} />;
   return (
     <NodeViewWrapper className="b-thm-view">
-      <span className="thm-h" contentEditable={false}>
+      <span ref={headingEl} className="thm-h" contentEditable={false} data-wraps={wraps || undefined}>
         {heading}
       </span>
       <NodeViewContent className="thm-body" />

@@ -328,20 +328,15 @@ export async function runCircuit(view: EditorView, circuitId: string, opts: RunO
 
 // ---- A circuit's label and marker -------------------------------------------------
 
-// A circuit's marker or label changed (changeCircuit): the histograms run
-// from it follow the marker, and their captions' \ref the label; so do the
-// Bloch spheres taken from it, the marker.
-export function followCircuit(tr: Transaction, was: { marker: string; label: string | null }, now: { marker: string; label: string | null }) {
-  if (was.marker === now.marker && was.label === now.label) return;
+// A circuit's marker changed (changeCircuit): the histograms run from it
+// follow it, and so do the Bloch spheres taken from it. Its label's \ref in
+// their captions follow as every \ref does (labels.ts).
+export function followCircuit(tr: Transaction, was: string, now: string) {
+  if (was === now) return;
   tr.doc.forEach((node, pos) => {
     const state = node.attrs.state as BlochState | undefined;
-    if (node.type.name === 'bloch' && state && 'from' in state && state.from === was.marker && was.marker !== now.marker)
-      tr.setNodeMarkup(pos, undefined, { ...node.attrs, state: { ...state, from: now.marker } });
-    if (node.type.name !== 'histogram' || node.attrs.from !== was.marker) return;
-    if (was.marker !== now.marker) tr.setNodeMarkup(pos, undefined, { ...node.attrs, from: now.marker });
-    if (was.label && now.label && was.label !== now.label)
-      node.descendants((child, at) => {
-        if (child.type.name === 'ref' && child.attrs.key === was.label) tr.setNodeMarkup(pos + 1 + at, undefined, { ...child.attrs, key: now.label });
-      });
+    if (node.type.name === 'bloch' && state && 'from' in state && state.from === was)
+      tr.setNodeMarkup(pos, undefined, { ...node.attrs, state: { ...state, from: now } });
+    if (node.type.name === 'histogram' && node.attrs.from === was) tr.setNodeMarkup(pos, undefined, { ...node.attrs, from: now });
   });
 }

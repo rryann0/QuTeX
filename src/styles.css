@@ -3963,6 +3963,12 @@ kbd {
 .thm-keep {
   white-space: nowrap;
 }
+/* A heading of more lines than one is as wide as the theorem: the text's
+   first block starts under it, as its first line does, so the Mac's WebKit
+   draws the cursor there a line tall (TheoremView's useWraps). */
+.b-thm .thm-h[data-wraps] ~ .thm-body .block:first-child {
+  clear: left;
+}
 .thm-label-in {
   /* After the heading, where \label sits in the source; a line tall. */
   display: inline-flex;

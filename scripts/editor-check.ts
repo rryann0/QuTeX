@@ -350,6 +350,44 @@ const cases: Case[] = [
     expect: (t) => t.replace('\\begin{remark}\n', '\\begin{remark}\\label{rem:optimal}\n'),
   },
   {
+    name: 'a theorem’s label changed in its heading is changed in the refs to it, a proof’s note included',
+    file: 'theorems-amsthm.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Search needs');
+      await page.locator('.thm-label-in input').click();
+      await page.keyboard.press('Meta+a');
+      await page.keyboard.type('cor:search');
+      await page.keyboard.press('Enter');
+      const note = await page.locator('.notice-text').last().innerText();
+      if (note !== 'Renamed cor:queries to cor:search in 1 ref') throw new Error(`the notice says ${JSON.stringify(note)}`);
+    },
+    expect: (t) => t.replaceAll('cor:queries', 'cor:search'),
+  },
+  {
+    name: 'a label typed key by key in Selected block takes its refs along, emptied on the way and past a label the equation has',
+    file: 'theorems-amsthm.tex',
+    run: async (page) => {
+      const layout = (to: 'page' | 'panes') => page.evaluate((l) => (window as unknown as { qutex: { setLayout: (l: string) => void } }).qutex.setLayout(l), to);
+      await layout('panes');
+      try {
+        await page.waitForTimeout(300);
+        await cursorAt(page, 'Search needs');
+        await page.getByRole('tab', { name: 'Selected block' }).click();
+        const field = page.getByRole('region', { name: 'Selected block' }).getByRole('textbox', { name: 'Label' });
+        await field.click();
+        await page.keyboard.press('End');
+        for (let i = 0; i < 'cor:queries'.length; i++) await page.keyboard.press('Backspace');
+        await page.keyboard.type('eq:angle2');
+        const note = await page.locator('.notice-text').last().innerText();
+        if (note !== 'Renamed cor:queries to eq:angle2 in 1 ref') throw new Error(`the notice says ${JSON.stringify(note)}`);
+      } finally {
+        await layout('page');
+        await page.waitForTimeout(300);
+      }
+    },
+    expect: (t) => t.replaceAll('cor:queries', 'eq:angle2'),
+  },
+  {
     name: 'the kind’s menu in a theorem’s heading changes its environment',
     file: 'theorems-amsthm.tex',
     run: async (page) => {
@@ -375,6 +413,42 @@ const cases: Case[] = [
       await page.getByLabel('Text style').selectOption('paragraph');
     },
     expect: (t) => t.replace('\\begin{claim}\nTwo qubits need one iteration.\n\\end{claim}', 'Two qubits need one iteration.'),
+  },
+  {
+    name: '↩ on an empty last line of a theorem leaves it, for a new paragraph after',
+    file: 'theorems-amsthm.tex',
+    run: async (page) => {
+      await cursorAt(page, 'than a constant.');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Then.');
+    },
+    expect: (t) => t.replace('a constant.\n\\end{remark}\n', 'a constant.\n\\end{remark}\n\nThen.\n'),
+  },
+  {
+    name: '↩ ↩ at the end of the last theorem goes onto the empty line after it',
+    file: 'theorems-amsthm.tex',
+    run: async (page) => {
+      await cursorAt(page, 'one iteration.');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Then.');
+    },
+    expect: (t) => t.replace('one iteration.\n\\end{claim}\n', 'one iteration.\n\\end{claim}\n\nThen.\n'),
+  },
+  {
+    name: '↩ on a theorem’s only line, empty, goes below and keeps the theorem',
+    file: 'theorems-amsthm.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Two qubits need one iteration.');
+      for (let i = 0; i < 'Two qubits need one iteration.'.length; i++) await page.keyboard.press('Backspace');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Then.');
+      // A theorem with nothing in it isn't written, so ↑ goes back to type in it.
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.type('Two.');
+    },
+    expect: (t) => t.replace('\\begin{claim}\nTwo qubits need one iteration.\n\\end{claim}\n', '\\begin{claim}\nTwo.\n\\end{claim}\n\nThen.\n'),
   },
   {
     name: 'Esc in a raw LaTeX block selects it; Backspace removes it',

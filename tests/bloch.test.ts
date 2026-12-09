@@ -263,7 +263,7 @@ describe('the block in the editor', () => {
   it('follows its circuit’s new marker, and knows when the circuit no longer gives its vector', () => {
     const s = state0();
     const tr = s.tr;
-    followCircuit(tr, { marker: 'fig:bell', label: 'fig:bell' }, { marker: 'fig:pair', label: 'fig:pair' });
+    followCircuit(tr, 'fig:bell', 'fig:pair');
     const after = s.apply(tr);
     expect(blochAt(after, 1).state).toEqual({ from: 'fig:pair', qubit: 0, after: 1 });
     // As read, the Bell circuit gives (1, 0, 0) after its H: the vector drawn.

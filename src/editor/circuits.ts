@@ -198,8 +198,9 @@ export interface CircuitChange {
 }
 
 // Changes a circuit's settings. Its marker lines name the figure by its label,
-// so the marker follows the label while they were the same, and the
-// histograms run from it follow both (histograms.ts). `ownStep`: the change is
+// so the marker follows the label while they were the same, the histograms
+// run from it follow the marker (histograms.ts), and the document's \ref the
+// label (labels.ts). `ownStep`: the change is
 // an undo step of its own, as each change in the circuit editor is, however
 // quickly the next follows.
 export function changeCircuit(view: EditorView, id: string, change: CircuitChange, ownStep = false) {
@@ -210,7 +211,7 @@ export function changeCircuit(view: EditorView, id: string, change: CircuitChang
   if ('label' in change && change.label && a.marker === a.label) attrs.marker = change.label;
   if (JSON.stringify(attrs) === JSON.stringify(a)) return;
   const tr = setAttrs(view.state.tr, at.pos, attrs);
-  followCircuit(tr, { marker: a.marker, label: a.label }, { marker: attrs.marker as string, label: attrs.label as string | null });
+  followCircuit(tr, a.marker, attrs.marker as string);
   view.dispatch(ownStep ? closeHistory(tr) : tr);
 }
 
