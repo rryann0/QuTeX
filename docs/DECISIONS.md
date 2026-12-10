@@ -418,3 +418,4 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-09: Choose Python… while Settings says QuTeX's own Python moves the choice to Your Python, as a Python picked by hand is meant to be used (mine).
 - 2026-12-09: With Your Python chosen in Settings, a sphere's place, the Qiskit card and the paste note don't offer the download; they are as before (mine).
 - 2026-12-09: After Download Python on the note for pasted Qiskit code, a note shows the download, then says "QuTeX’s own Python is ready. Paste the Qiskit code again to run it."; the code isn't run by itself once it's ready (mine: the cursor may have moved on by then).
+- 2026-12-10: QuTeX's own Python updates itself: when a later QuTeX lists newer versions than the ones downloaded, it fetches them without asking (his words: "it should auto-update"; my pick was a note in Settings).
