@@ -11,6 +11,7 @@ mod scratch;
 mod files;
 mod images;
 mod manage;
+mod ownpython;
 mod pasteboard;
 mod python;
 #[cfg(target_os = "macos")]
@@ -494,34 +495,47 @@ async fn place_pdf<R: Runtime>(app: AppHandle<R>, pdf: String, tex: String) -> R
         .map_err(|e| e.to_string())?
 }
 
-// ---- The user's Python (python.rs; v0.3 step 4) ----
+// ---- The user's Python (python.rs; v0.3 step 4), or QuTeX's own (ownpython.rs; v0.5 step 5) ----
 
 fn python_work<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     Ok(cache_dir(app)?.join("python"))
+}
+
+/// Where QuTeX's own Python is kept: `python/` in the app's data folder.
+fn data_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
 fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
 }
 
-/// The Python for Bloch spheres and Qiskit code: the one picked in Settings,
-/// or the one found. `picked` says whether it was picked; `problem` why the
-/// picked one can't be used; `home` lets the page write paths with `~`.
+/// The Python for Bloch spheres and Qiskit code, as Settings' choice has it:
+/// the user's own (`yours`: the one picked in Settings, or the one found) or
+/// QuTeX's own. `picked` says whether the user's was picked; `problem` why
+/// the picked one can't be used; `home` lets the page write paths with `~`.
 #[derive(serde::Serialize)]
 struct PythonStatus {
     python: Option<python::Python>,
     picked: Option<String>,
     problem: Option<String>,
     home: String,
+    choice: String,
+    yours: Option<python::Python>,
+    own: ownpython::Own,
 }
 
 fn python_now<R: Runtime>(app: &AppHandle<R>, again: bool) -> Result<PythonStatus, String> {
-    let picked = settings::load(&settings_dir(app)?).python;
-    let work = python_work(app)?;
-    Ok(match python::current(picked.as_deref(), &home(), &work, again) {
-        Ok(python) => PythonStatus { python, picked, problem: None, home: home().to_string_lossy().into_owned() },
-        Err(problem) => PythonStatus { python: None, picked, problem: Some(problem), home: home().to_string_lossy().into_owned() },
-    })
+    let s = settings::load(&settings_dir(app)?);
+    let (work, data) = (python_work(app)?, data_dir(app)?);
+    let (yours, problem) = match python::current(s.python.as_deref(), &home(), &work, again) {
+        Ok(yours) => (yours, None),
+        Err(problem) => (None, Some(problem)),
+    };
+    let python = ownpython::resolve(&s.python_choice, yours.clone(), ownpython::installed(&data));
+    // A picked Python that can't be used matters only when it would be.
+    let problem = problem.filter(|_| s.python_choice != "own");
+    Ok(PythonStatus { python, picked: s.python, problem, home: home().to_string_lossy().into_owned(), choice: s.python_choice, yours, own: ownpython::own(&data) })
 }
 
 fn python_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
@@ -544,8 +558,15 @@ async fn python_status<R: Runtime>(app: AppHandle<R>, again: bool) -> Result<Pyt
 async fn pick_python<R: Runtime>(app: AppHandle<R>, path: String) -> Result<python::Python, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let found = python::check(Path::new(&path), &python_work(&app)?)?;
-        settings::change(&settings_dir(&app)?, |s| s.python = Some(path))?;
+        settings::change(&settings_dir(&app)?, |s| {
+            s.python = Some(path);
+            // Picked by hand, it is the one to use, even over QuTeX's own.
+            if s.python_choice == "own" {
+                s.python_choice = "yours".into();
+            }
+        })?;
         python::checked(&found);
+        drop(app.emit("python-changed", ()));
         Ok(found)
     })
     .await
@@ -555,7 +576,48 @@ async fn pick_python<R: Runtime>(app: AppHandle<R>, path: String) -> Result<pyth
 /// Forgets the Python picked in Settings, so one is looked for again.
 #[tauri::command]
 fn forget_python<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    settings::change(&settings_dir(&app)?, |s| s.python = None)
+    settings::change(&settings_dir(&app)?, |s| s.python = None)?;
+    app.emit("python-changed", ()).map_err(|e| e.to_string())
+}
+
+/// Settings' Python choice: "auto", "yours" or "own". Every window looks
+/// again at which Python it uses.
+#[tauri::command]
+fn set_python_choice<R: Runtime>(app: AppHandle<R>, choice: String) -> Result<(), String> {
+    if !ownpython::CHOICES.contains(&choice.as_str()) {
+        return Err(format!("Not a Python setting: {choice}."));
+    }
+    settings::change(&settings_dir(&app)?, |s| s.python_choice = choice)?;
+    app.emit("python-changed", ()).map_err(|e| e.to_string())
+}
+
+/// Download Python (his picks of 2026-12-09): fetches QuTeX's own Python in
+/// the background. Every window hears "own-python" with its state as it
+/// changes, and the bytes as they come.
+#[tauri::command]
+fn own_python_download<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    let (data, work) = (data_dir(&app)?, python_work(&app)?);
+    let at = data.clone();
+    ownpython::download(data, work, move || drop(app.emit("own-python", ownpython::own(&at))))
+}
+
+/// Stop: ends the download, keeping nothing of it.
+#[tauri::command]
+fn own_python_stop() {
+    ownpython::stop();
+}
+
+/// Settings' Remove: takes QuTeX's own Python off this Mac.
+#[tauri::command]
+async fn own_python_remove<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let data = data_dir(&app)?;
+        ownpython::remove(&data)?;
+        drop(app.emit("own-python", ownpython::own(&data)));
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Draws a Bloch sphere for the vector (x, y, z) into `figure` beside the
@@ -950,6 +1012,10 @@ pub fn run() {
             python_status,
             pick_python,
             forget_python,
+            set_python_choice,
+            own_python_download,
+            own_python_stop,
+            own_python_remove,
             draw_bloch,
             run_qiskit,
             free_figure,
@@ -986,6 +1052,10 @@ pub fn run() {
                     let _ = settings::change(&dir, |s| s.reopen.clear());
                 }
                 windows::launch(app, launch_path(), kept);
+                // What a download cut short by quitting left behind.
+                if let Ok(data) = data_dir(app) {
+                    std::thread::spawn(move || ownpython::tidy(&data));
+                }
             }
             // Open With > QuTeX in Finder, or files dropped on the Dock's icon.
             #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -1024,6 +1094,7 @@ pub fn run() {
                 }
                 compile::stop_all();
                 python::stop_all();
+                ownpython::stop();
             }
             _ => {}
         });

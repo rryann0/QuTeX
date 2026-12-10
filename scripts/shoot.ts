@@ -22,6 +22,7 @@
 //   node scripts/shoot.ts settings-tabs settings-tabs  Settings in tabs (look A, his pick): each pane, and the no-Python note's Open Settings
 //   node scripts/shoot.ts v0.5-step-2 theorems  v0.5 step 2: theorem blocks beside each setup's PDF, and changed in place
 //   node scripts/shoot.ts v0.5-step-3-round-2 sync  v0.5 step 3: going between the PDF and the text (look B, his pick)
+//   node scripts/shoot.ts v0.5-step-5 python  v0.5 step 5: QuTeX's own Python in Settings, a sphere's place, the Qiskit card and the paste note, each state real (a real download through the dev server)
 //   node scripts/shoot.ts v0.5-step-4 tables  v0.5 step 4: table blocks beside each class's PDF, their toolbar, and cells kept as LaTeX drawn as printed (round 1, with look B: v0.5-step-4-round-1)
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
@@ -179,7 +180,12 @@ type CompileShot = {
   // and internet (v0.4 step 2).
   tex?: { choice?: string; fresh?: boolean; keep?: boolean; offline?: boolean };
   info?: object; // what /__qutex/info answers instead
+  // The dev server's Python (v0.5 step 5): none of his own (`off`), Settings'
+  // choice, and QuTeX's own not downloaded or ready, its next download
+  // failing as with no internet or coming slowly.
+  py?: PyState;
 };
+type PyState = { off?: boolean; choice?: 'auto' | 'yours' | 'own'; own: 'absent' | 'ready'; offline?: boolean; slow?: boolean };
 
 const compiledNow = (page: Page) =>
   page.waitForFunction(
@@ -2712,6 +2718,154 @@ const settingsTabs: CompileShot[] = [
   },
 ];
 
+// v0.5 step 5: QuTeX's own Python in each of its states, all real: the dev
+// server downloads it (from its kept files after the first time), sets it
+// up and draws with it (scripts/dev-own-python.ts).
+const pySettings = (png: string, about: string, py: PyState, act?: (page: Page) => Promise<void>): CompileShot => {
+  const pane = settingsPane('python', png, about);
+  return { ...pane, py, run: async (page) => (act && (await act(page)), pane.run(page)) };
+};
+const newSphere = async (page: Page, name: string, ready = '.bloch-nopython') => {
+  const { dir } = imageFolder(name);
+  await openReal(page, join(dir, 'grover.tex'), SMALL);
+  await cursorAt(page, 'queries.');
+  await page.locator('.titlebar').getByRole('button', { name: 'Figure', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Bloch sphere' }).click();
+  await page.waitForSelector(ready, { timeout: 60000 });
+  await bringUp(page, '.b-bloch');
+  await page.waitForTimeout(300);
+};
+const pressInBox = (page: Page, name: string) => page.locator('.bloch-nopython').getByRole('button', { name }).click();
+const textIn = (page: Page, selector: string, test: RegExp, timeout = 60000) =>
+  page.waitForFunction(([sel, src]) => new RegExp(src).test(document.querySelector(sel)?.textContent ?? ''), [selector, test.source] as const, { timeout });
+const pasteAndRun = async (page: Page, name: string) => {
+  const { dir } = imageFolder(name);
+  await openReal(page, join(dir, 'grover.tex'), SMALL);
+  await cursorAt(page, 'queries.');
+  await pasteText(page, 'from qiskit import QuantumCircuit\nbell = QuantumCircuit(2)\nbell.h(0)\nbell.cx(0, 1)\n');
+  await page.locator('.notice').filter({ hasText: 'This is Qiskit code.' }).getByRole('button', { name: 'Run' }).click();
+  await page.locator('.notice').filter({ hasText: 'It can download its own' }).waitFor();
+};
+const MB20 = /(?:[2-7]\d) of 82 MB/; // part way down
+const pyShots: CompileShot[] = [
+  // Nothing downloaded yet.
+  pySettings('settings-found.png', 'Settings ▸ Python on his Mac: Automatic uses his own Python, found by QuTeX; QuTeX’s own is not downloaded, with its sizes and Download now.', { own: 'absent' }),
+  pySettings('settings-none.png', 'The same on a Mac with no Python with Qiskit: Automatic means QuTeX’s own.', { off: true, own: 'absent' }),
+  {
+    png: 'sphere-ask.png',
+    py: { off: true, own: 'absent' },
+    about: 'A new Bloch sphere on a Mac with no Python with Qiskit: its place offers QuTeX’s own Python first, with its size. Nothing is downloaded before Download Python is pressed.',
+    run: (page) => newSphere(page, 'py-ask'),
+  },
+  {
+    png: 'sphere-own-picked.png',
+    py: { choice: 'own', own: 'absent' },
+    about: 'Settings set to QuTeX’s own Python before it is downloaded (here with his own Python found too): the box says Settings picked it.',
+    run: (page) => newSphere(page, 'py-picked'),
+  },
+  {
+    png: 'qiskit-card.png',
+    py: { off: true, own: 'absent' },
+    about: 'From Qiskit code… with no Python: the card offers QuTeX’s own Python too. Run waits for a Python.',
+    run: async (page) => {
+      const { dir } = imageFolder('py-card');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+      await cursorAt(page, 'queries.');
+      await qiskitCard(page);
+      await page.locator('.code-card textarea').fill(QISKIT_CODE);
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'paste-note.png',
+    py: { off: true, own: 'absent' },
+    about: 'Qiskit code pasted with ⌘V, then Run, with no Python: the note offers Download Python beside Open Settings.',
+    run: (page) => pasteAndRun(page, 'py-paste'),
+  },
+  // Its download failing, as with no internet.
+  {
+    png: 'sphere-failed.png',
+    py: { off: true, own: 'absent', offline: true },
+    about: 'Download Python pressed with no internet: the box says why, with Download again.',
+    run: async (page) => {
+      await newSphere(page, 'py-failed');
+      await pressInBox(page, 'Download Python');
+      await textIn(page, '.bloch-nopython', /Couldn’t download/);
+      await page.waitForTimeout(200);
+    },
+  },
+  pySettings('settings-failed.png', 'Download now pressed in Settings with no internet.', { off: true, own: 'absent', offline: true }, async (page) => {
+    await page.getByRole('button', { name: 'Download now' }).click();
+    await textIn(page, '.settings-pane', /Couldn’t download it/);
+  }),
+  // On its way (slowed down, so it can be seen).
+  {
+    png: 'sphere-downloading.png',
+    py: { off: true, own: 'absent', slow: true },
+    about: 'After Download Python: the download in the sphere’s place, with Stop, and in the State panel’s last line. Every sphere in the document waits for it, and Qiskit code too.',
+    run: async (page) => {
+      await newSphere(page, 'py-down');
+      await pressInBox(page, 'Download Python');
+      await textIn(page, '.bloch-nopython', MB20);
+    },
+  },
+  pySettings('settings-downloading.png', 'Download now pressed in Settings: the download, with Stop.', { off: true, own: 'absent', slow: true }, async (page) => {
+    await page.getByRole('button', { name: 'Download now' }).click();
+    await textIn(page, '.settings-pane', MB20);
+  }),
+  {
+    png: 'paste-coming.png',
+    py: { off: true, own: 'absent', slow: true },
+    about: 'Download Python pressed on the paste note: a note shows it coming.',
+    run: async (page) => {
+      await pasteAndRun(page, 'py-coming');
+      await page.locator('.notice').getByRole('button', { name: 'Download Python' }).click();
+      await textIn(page, '.notices', MB20);
+    },
+  },
+  {
+    png: 'sphere-setting-up.png',
+    py: { off: true, own: 'absent' },
+    about: 'Downloaded, then set up once (16 to 18 seconds measured here: matplotlib lists the Mac’s fonts, Python compiles Qiskit), so each sphere after takes about half a second.',
+    run: async (page) => {
+      await newSphere(page, 'py-setup');
+      await pressInBox(page, 'Download Python');
+      await textIn(page, '.bloch-nopython', /Setting up/, 120000);
+    },
+  },
+  // Downloaded and set up.
+  {
+    png: 'sphere-drawn.png',
+    py: { off: true, own: 'ready' },
+    about: 'A new sphere once QuTeX’s own Python is there: drawn by it, as the State panel’s last line says.',
+    run: (page) => newSphere(page, 'py-drawn', '.b-bloch canvas[data-rendered="yes"]'),
+  },
+  pySettings('settings-ready.png', 'QuTeX’s own Python downloaded, its size on this Mac as measured, with Remove to take it off. With no Python of his own, Automatic uses it.', { off: true, own: 'ready' }),
+  {
+    png: 'qiskit-card-own.png',
+    py: { off: true, own: 'ready' },
+    about: 'From Qiskit code… then: the card says the code runs in QuTeX’s own Python.',
+    run: async (page) => {
+      const { dir } = imageFolder('py-card-own');
+      await openReal(page, join(dir, 'grover.tex'), SMALL);
+      await cursorAt(page, 'queries.');
+      await qiskitCard(page);
+      await page.locator('.code-card textarea').fill(QISKIT_CODE);
+      await textIn(page, '.code-card-note', /QuTeX’s own Python/);
+    },
+  },
+  {
+    png: 'paste-ready.png',
+    py: { off: true, own: 'absent' },
+    about: 'Download Python pressed on the paste note, then its download and setting up: the note that it’s ready.',
+    run: async (page) => {
+      await pasteAndRun(page, 'py-ready');
+      await page.locator('.notice').getByRole('button', { name: 'Download Python' }).click();
+      await textIn(page, '.notices', /is ready/, 180000);
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
 // v0.5 step 1: REVTeX's headings and the heading over the list, as each
@@ -3186,9 +3340,27 @@ const tables: CompileShot[] = [
     run: inGates,
   },
 ];
-const compileShots = only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
+const compileShots = only === 'python' ? pyShots : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
+const devPost = (route: string, body: object) =>
+  fetch(`http://localhost:1421/__qutex/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((res) => res.text());
+const pyNow = async () => JSON.parse(await devPost('python-status', { again: false })) as { own: { state: string } };
+const until = async (test: () => Promise<boolean>, ms: number) => {
+  for (const end = Date.now() + ms; Date.now() < end && !(await test()); ) await new Promise((r) => setTimeout(r, 250));
+};
+// The dev server's Python as a shot needs it (CompileShot.py).
+async function pySetup(py: PyState) {
+  await until(async () => (await pyNow()).own.state !== 'setting-up', 120000); // Remove waits for it
+  await devPost('own-python-test', { fresh: py.own === 'absent', offline: false, slow: false });
+  if (py.own === 'ready' && (await pyNow()).own.state !== 'ready') {
+    await devPost('own-python-download', {});
+    await until(async () => ['ready', 'failed'].includes((await pyNow()).own.state), 300000);
+  }
+  await devPost('own-python-test', { offline: !!py.offline, slow: !!py.slow });
+  await devPost('python-off', { on: !!py.off });
+  await devPost('python-choice', { choice: py.choice ?? 'auto' });
+}
 const texTest = (r: object) =>
   fetch('http://localhost:1421/__qutex/tex-test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(r) }).then((res) => {
     if (!res.ok) throw new Error(`tex-test: HTTP ${res.status}`);
@@ -3228,6 +3400,7 @@ try {
     p.on('pageerror', (e) => console.error('page error:', e.message));
     if (s.png === 'no-tex.png') await p.route(/\/__qutex\/info/, (r) => r.fulfill({ json: { found: false, distribution: null, engine: null, ready: false, installed: null, choice: 'installed' } }));
     if (s.info) await p.route(/\/__qutex\/info/, (r) => r.fulfill({ json: s.info }));
+    if (s.py) await pySetup(s.py);
     if (s.tex) {
       const { choice, ...test } = s.tex;
       if (choice) await context.addInitScript((c) => localStorage.setItem('qutex-tex', c), choice);
@@ -3243,6 +3416,7 @@ try {
     await context.close();
   }
   if (compileShots.some((s) => s.tex)) await texTest({});
+  if (compileShots.some((s) => s.py)) await pySetup({ own: 'absent' });
 } finally {
   await browser.close();
   await server.close();
@@ -3301,6 +3475,13 @@ const real = [
   { png: 'real-first-fetch.png', about: 'The real app (Tauri, macOS; release build, 65.9 MiB, scratch home with QuTeX’s own TeX picked in its settings file) on a copy of the sample, seconds after it opened: Tectonic, inside the app, getting its TeX files. At the window’s 1280 width the buttons on the right show icons only (the spinner’s tooltip said “Getting TeX files…”, the words before his pick of “Downloading…”); the note at the bottom right says why.' },
   { png: 'real-first-done.png', about: 'The same window 17 s after it opened: the first PDF made, put beside the .tex, the note gone. The status bar: XeLaTeX, Tectonic 0.17.0, last compile 17 s, 2 pages. The circuit block’s picture was made by Tectonic too. Its cache: 47 MB.' },
   { png: 'real-small.png', about: 'The smaller download (release build without Tectonic, 14.4 MiB; scratch home whose settings file still picks QuTeX’s own TeX, as if from the larger copy): it compiles with the installed TeX instead. The status bar says pdfLaTeX, TeX Live 2026; no Tectonic cache is made.' },
+  { png: 'real-ask.png', about: 'v0.5 step 5 in the real app (release build, scratch home, so none of his Python is found), on a copy of bloch.tex without its figures folder: each sphere’s place offers QuTeX’s own Python.' },
+  { png: 'real-downloading.png', about: 'Download Python pressed (through Accessibility): 3 s later, the real download from GitHub and PyPI under way, every sphere’s place showing it.' },
+  { png: 'real-setting-up.png', about: 'Two seconds after it was unpacked: the setup run, once. It was ready 18 s after the click, 233 MB on disk, and Python had compiled 669 files of Qiskit’s.' },
+  { png: 'real-drawn.png', about: 'Then both spheres drawn by QuTeX’s own Python (figures/bloch.pdf and bloch-bell.pdf, each saying its vector), the document compiled again with no errors.' },
+  { png: 'real-settings-ready.png', about: 'The real Settings window at its Python pane: Automatic uses QuTeX’s own here, downloaded, 233 MB, with Remove.' },
+  { png: 'real-settings-removed.png', about: 'After Remove: its folder gone from the app’s data folder (only settings.json left), Download now offered; the window grew to fit. The spheres stay, as their PDFs are in the document’s folder.' },
+  { png: 'real-settings-downloading.png', about: 'Download now, about 2 s in (17 MB), just before Stop. After Stop: no folder left behind, no curl running, Download now again.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

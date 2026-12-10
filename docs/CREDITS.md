@@ -23,6 +23,16 @@ QuTeX's own TeX, used when no TeX is installed on the Mac or when Settings picks
 
 Tectonic gets the TeX files a document needs from the internet the first time (TeX Live 2022, from the Tectonic Project's server), and keeps them in `~/Library/Caches/io.github.rryann0.qutex/tectonic`. Each carries its own license, most often the LaTeX Project Public License.
 
+## QuTeX's own Python
+
+Downloaded only when asked (Download Python, or Download now in Settings), from where each is published, and kept in `~/Library/Application Support/io.github.rryann0.qutex/python`; QuTeX doesn't ship or host any of it. The files and their SHA-256 are listed in `src-tauri/python/own.json`. Each keeps its own license, and its license files stay with it on the Mac.
+
+- CPython 3.14.11, as built by python-build-standalone (https://github.com/astral-sh/python-build-standalone): the PSF License 2.0.
+- Qiskit 2.6.3 and Qiskit Aer 0.18.4 (https://github.com/Qiskit), rustworkx, stevedore and tzdata: Apache 2.0.
+- matplotlib 3.11.2 (https://matplotlib.org): its own PSF-style license.
+- numpy, scipy, contourpy, kiwisolver, dill, cycler and psutil: BSD 3-clause (numpy's wheel also has 0BSD, MIT, Zlib and CC0 parts). pillow: MIT-CMU. fonttools and pyparsing: MIT. typing_extensions: PSF 2.0. packaging and python-dateutil: Apache 2.0 or BSD.
+- Libraries inside those packages: scipy carries GCC's runtime (libgfortran, libgcc_s: GPL 3 with the GCC Runtime Library Exception; libquadmath: LGPL 2.1); pillow carries libjpeg, libpng, libtiff, libwebp, freetype, harfbuzz, lcms2, openjpeg, libavif, brotli, xz, zlib-ng, libxcb and libXau, each under its own permissive license.
+
 ## quantikz2
 
 `tikzlibraryquantikz2.code.tex` from quantikz 1.0.1, by Alastair Kay, under Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/). It ships with QuTeX, unchanged, because Tectonic's TeX files from 2022 have only quantikz's first version, and QuTeX's circuits use `\usetikzlibrary{quantikz2}`. Paper: arXiv:1809.03842.

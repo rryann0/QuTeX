@@ -20,7 +20,8 @@ import { blochFromKept, changeBloch, circuitChoices } from '../editor/bloch.ts';
 import type { CircuitChoice } from '../editor/bloch.ts';
 import { numbersKey } from '../editor/plugins.ts';
 import { CircuitContext } from '../editor/views/circuitContext.ts';
-import { drawnBy, usePythonStatus } from './pythonStatus.ts';
+import { downloadOwn, drawnBy, offersOwn, ownOffer, ownUnderway, stopOwn, usePythonStatus } from './pythonStatus.ts';
+import type { OwnPython, PythonStatus } from '../file/python.ts';
 import { FigureFields } from './CircuitFields.tsx';
 import { FileLine, WidthSlider } from './ImageFields.tsx';
 import type { ImageAttrs } from './ImageFields.tsx';
@@ -123,7 +124,15 @@ export function BlochStateFields({ editor, attrs, autoFocus = false }: { editor:
             : 'There is no circuit in the document to take a qubit from. Put one in with the toolbar’s Circuit button.'}
         </p>
       )}
-      <p className="bloch-python">{drawnBy(status) ?? (status ? 'No Python with Qiskit found yet: the sphere is drawn once there is one.' : 'Looking for Python with Qiskit…')}</p>
+      <p className="bloch-python">
+        {ownUnderway(status) ??
+          drawnBy(status) ??
+          (!status
+            ? 'Looking for Python with Qiskit…'
+            : status.choice === 'own'
+              ? 'QuTeX’s own Python, picked in Settings, isn’t downloaded yet: the sphere is drawn once it is.'
+              : 'No Python with Qiskit found yet: the sphere is drawn once there is one.')}
+      </p>
     </div>
   );
 }
@@ -324,9 +333,13 @@ function CircuitFields(props: { editor: Editor; attrs: BlochAttrs; from: Extract
 
 // ---- No Python ---------------------------------------------------------------------
 
-// In the sphere's place while there is no Python with Qiskit to draw it.
+// In the sphere's place while there is no Python with Qiskit to draw it:
+// QuTeX's own Python offered first (v0.5 step 5), unless Settings says to use
+// the user's own only, or the one picked there can't be used.
 export function NoPython({ problem }: { problem: string | null }) {
   const ctx = useContext(CircuitContext);
+  const status = usePythonStatus();
+  if (offersOwn(status) && !problem) return <OwnPythonBox status={status} />;
   return (
     <div className="bloch-nopython" role="note">
       <p className="bloch-np-h">Bloch spheres are drawn by Python, with Qiskit.</p>
@@ -340,6 +353,53 @@ export function NoPython({ problem }: { problem: string | null }) {
         </button>
       </div>
       <p className="muted">The state is kept in the file, so the sphere is drawn once Python is found.</p>
+    </div>
+  );
+}
+
+// QuTeX's own Python offered in the sphere's place; nothing is downloaded
+// before Download Python is pressed (his pick of 2026-12-09). Then its
+// download, with Stop, and its setting up.
+function OwnPythonBox({ status }: { status: PythonStatus & { own: OwnPython } }) {
+  const ctx = useContext(CircuitContext);
+  const own = status.own;
+  const underway = ownUnderway(status);
+  const [why, setWhy] = useState<string | null>(null);
+  const run = (job: () => Promise<string | null>) => void job().then(setWhy);
+  if (underway)
+    return (
+      <div className="bloch-nopython own" role="status">
+        <p className="bloch-np-h">{underway}</p>
+        {own.state === 'downloading' && (
+          <>
+            <progress className="own-progress" max={own.size} value={own.got} aria-label="QuTeX’s own Python downloaded" />
+            <div className="insp-actions">
+              <button type="button" tabIndex={0} className="text-btn bordered" onMouseDown={keep} onClick={() => run(stopOwn)}>
+                Stop
+              </button>
+            </div>
+          </>
+        )}
+        <p className="muted">Every sphere in the document is drawn once it’s ready. Qiskit code waits for it too.</p>
+      </div>
+    );
+  return (
+    <div className="bloch-nopython own" role="note">
+      <p className="bloch-np-h">Bloch spheres are drawn by Python, with Qiskit.</p>
+      <p>{ownOffer(status, 'QuTeX found no Python with Qiskit on this Mac.')}</p>
+      {why && <p className="field-problem">{why}</p>}
+      <div className="insp-actions">
+        <button type="button" tabIndex={0} className="text-btn primary" onMouseDown={keep} onClick={() => run(downloadOwn)}>
+          {own.state === 'failed' ? 'Download again' : 'Download Python'}
+        </button>
+        <button type="button" tabIndex={0} className="text-btn bordered" onMouseDown={keep} onClick={() => ctx?.bloch.choosePython()}>
+          Choose Python…
+        </button>
+        <button type="button" tabIndex={0} className="text-btn bordered" onMouseDown={keep} onClick={() => ctx?.bloch.installPage()}>
+          How to install Qiskit
+        </button>
+      </div>
+      <p className="muted">The state is kept in the file, so the sphere is drawn once Python is there.</p>
     </div>
   );
 }

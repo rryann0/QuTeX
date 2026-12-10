@@ -74,7 +74,7 @@ import { OPEN_BLOCH, insertBloch, takenFigures } from '../editor/bloch.ts';
 import { pickRefused, python, pythonPlace } from '../file/python.ts';
 import { NO_CIRCUITS, failedNotes, qiskitCircuits } from '../circuit/qiskit.ts';
 import { leftOutNote } from '../circuit/paste.ts';
-import { pythonNow, refreshPython } from './pythonStatus.ts';
+import { downloadOwn, offersOwn, ownOffer, ownUnderway, pythonNow, refreshPython, usePythonPart, watchPython } from './pythonStatus.ts';
 import { imageAttrs } from '../editor/views/ImageView.tsx';
 import { OPEN_CIRCUIT, backToFigure, circuitAt, follow, insertCircuits, insertionRange, keepMyLatex, placeAfterWait, rewriteFromCircuit, rewriteFromHistogram } from '../editor/circuits.ts';
 import { HistogramInspector } from './HistogramInspector.tsx';
@@ -180,6 +180,8 @@ function copiedNote(doc: string, source: ImageSource, { path, existing }: Import
 const QISKIT_ASK = 'qiskit-paste';
 const RUNNING = 'Running the Qiskit code with Python…';
 const NO_PYTHON_FOR_CODE = 'Qiskit code is run by Python with Qiskit, and QuTeX found none. Pick one with Choose Python… in Settings, or install Qiskit.';
+// The note while QuTeX's own Python, asked for from the note above, comes.
+const OWN_COMING = 'own-python-coming';
 
 // The note of a label renamed in its refs: each step of typing the label
 // replaces it (src/editor/labels.ts).
@@ -448,6 +450,10 @@ export function Window(props: {
   // figure as grover-2q.tex"), and the problems the status bar also shows in
   // red, from the moment they start until they are fixed or closed.
   const [notes, setNotes] = useState<Notice[]>([]);
+  // QuTeX's own Python was asked for from the note that there is no Python
+  // for Qiskit code: a note shows it coming, then that it's ready.
+  const [ownAsked, setOwnAsked] = useState(false);
+  const ownLine = usePythonPart((s) => (ownAsked ? ownUnderway(s) : null));
   const noteId = useRef(0);
   // `key`: a note that replaces the last one with the same key, as one
   // that counts up while a key is typed does.
@@ -483,7 +489,19 @@ export function Window(props: {
         setNotes((list) => list.filter((n) => n.key !== text));
         openSettings('python');
       };
-      const note: Notice = { id: ++noteId.current, key: text, text, problem: true, actions: [{ label: 'Open Settings', run: open }] };
+      // QuTeX's own Python offered (v0.5 step 5); while it comes, its note
+      // says so instead.
+      const s = pythonNow();
+      if (ownUnderway(s)) return setOwnAsked(true);
+      const offer = offersOwn(s) && !s.problem ? s : null;
+      const download = () => {
+        setNotes((list) => list.filter((n) => n.key !== text));
+        setOwnAsked(true);
+        void downloadOwn().then((why) => why && showNote(`Couldn’t download QuTeX’s own Python: ${why}`, true));
+      };
+      const said = offer ? ownOffer(offer, 'Qiskit code is run by Python with Qiskit, and QuTeX found none.') : text;
+      const actions = offer ? [{ label: offer.own.state === 'failed' ? 'Download again' : 'Download Python', run: download }, { label: 'Open Settings', run: open }] : [{ label: 'Open Settings', run: open }];
+      const note: Notice = { id: ++noteId.current, key: text, text: said, problem: true, actions };
       setNotes((list) => keepShown([...list.filter((n) => n.key !== text), note]));
     },
     [showNote],
@@ -508,6 +526,8 @@ export function Window(props: {
   // QuTeX's own TeX getting its files the first time (v0.4 step 2): a note
   // while that compile runs.
   if (compile.firstFetch) problems.push({ id: 0, key: FIRST_FETCH, text: FIRST_FETCH, problem: false, stay: true });
+  // QuTeX's own Python asked for from the note above: a note while it comes.
+  if (ownLine) problems.push({ id: 0, key: OWN_COMING, text: ownLine, problem: false, stay: true });
   const notices = [...problems.filter((p) => !closed.has(p.key)), ...notes];
   // A problem closed and fixed shows again if it comes back.
   const problemKeys = problems.map((p) => p.key);
@@ -695,6 +715,19 @@ export function Window(props: {
       showNote(`Couldn’t put in a Bloch sphere: ${String(e)}`, true);
     }
   }, [folderFor, editor, showNote]);
+  // Once it has come: ready, or why not. Stopped, nothing is said.
+  useEffect(() => {
+    if (!ownAsked) return;
+    let seen = false;
+    return watchPython(() => {
+      const s = pythonNow();
+      if (ownUnderway(s)) return void (seen = true);
+      if (!seen) return;
+      setOwnAsked(false);
+      if (s?.python?.own) showNote('QuTeX’s own Python is ready. Paste the Qiskit code again to run it.');
+      else if (s?.own?.state === 'failed') showNote(`Couldn’t download QuTeX’s own Python: ${s.own.problem}.`, true);
+    });
+  }, [ownAsked, showNote]);
   const choosePython = useCallback(async () => {
     const path = await actions.pickPython();
     if (!path) return;

@@ -6,12 +6,15 @@
 // (src/file/python.ts). Never part of the app.
 //
 // For the checks, the server can also act as a Mac without Python
-// (`python-off`) and hold a picked Python in memory, as Settings would.
+// (`python-off`) and hold a picked Python and Settings' choice in memory, as
+// Settings would. QuTeX's own Python (v0.5 step 5) comes from
+// dev-own-python.ts.
 
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
+import * as own from './dev-own-python.ts';
 
 const SCRIPTS = join(import.meta.dirname, '..', 'src-tauri', 'python');
 const LIMIT_MS = 60_000;
@@ -22,6 +25,7 @@ export interface Python {
   version: string;
   qiskit: string;
   matplotlib: string;
+  own: boolean;
 }
 
 const isDir = (p: string) => existsSync(p) && statSync(p).isDirectory();
@@ -63,11 +67,19 @@ function run(python: string, args: string[], files: Record<string, string>): Pro
   const dir = mkdtempSync(join(tmpdir(), 'qutex-dev-python-'));
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
   const done = () => rmSync(dir, { recursive: true, force: true });
+  // As python.rs: QuTeX's own Python keeps its compiled files and
+  // matplotlib's settings in its own folder, and reads nothing of the user's.
+  const tree = dirname(dirname(python));
+  const env: NodeJS.ProcessEnv = { ...process.env, MPLBACKEND: 'Agg', PYTHONIOENCODING: 'utf-8' };
+  if (isFile(join(tree, own.TREE_MARK))) {
+    Object.assign(env, { MPLCONFIGDIR: join(dirname(tree), 'mplconfig'), PYTHONNOUSERSITE: '1' });
+    for (const k of ['PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP']) delete env[k];
+  } else env.PYTHONDONTWRITEBYTECODE = '1';
   return new Promise((resolve, reject) => {
     execFile(
       python,
       args,
-      { cwd: dir, timeout: LIMIT_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, env: { ...process.env, MPLBACKEND: 'Agg', PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' } },
+      { cwd: dir, timeout: LIMIT_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, env },
       (error, stdout, stderr) => {
         if (error && (error as { killed?: boolean }).killed) {
           done();
@@ -104,7 +116,7 @@ export async function check(python: string): Promise<Python> {
   const r = await run(python, ['-c', CHECK], {});
   r.done();
   try {
-    return { path: python, ...JSON.parse(r.answer) };
+    return { path: python, ...JSON.parse(r.answer), own: false };
   } catch {
     throw new Error(whyNot(r.said), { cause: r.said });
   }
@@ -112,18 +124,28 @@ export async function check(python: string): Promise<Python> {
 
 // What Settings would hold, while the dev server runs, and the checks' switch.
 let picked: string | null = null;
+let choice = 'auto';
 let off = false;
 let found: Python | null | undefined;
 let checked: Python | null = null; // the one picked, once seen to work
 
-export async function status(again: boolean): Promise<{ python: Python | null; picked: string | null; problem: string | null; home: string }> {
-  if (off) return { python: null, picked: null, problem: null, home: HOME };
+// As lib.rs's python_now: the user's own and QuTeX's own, and the one used
+// by Settings' choice.
+export async function status(again: boolean) {
+  const { python: yours, problem } = await yoursNow(again);
+  const ownNow = own.installed();
+  const python = choice === 'yours' ? yours : choice === 'own' ? ownNow : (yours ?? ownNow);
+  return { python, picked: off ? null : picked, problem: choice === 'own' ? null : problem, home: HOME, choice, yours, own: own.own() };
+}
+
+async function yoursNow(again: boolean): Promise<{ python: Python | null; problem: string | null }> {
+  if (off) return { python: null, problem: null };
   if (picked) {
     try {
       if (again || checked?.path !== picked || !isFile(picked)) checked = await check(picked);
-      return { python: checked, picked, problem: null, home: HOME };
+      return { python: checked, problem: null };
     } catch (e) {
-      return { python: null, picked, problem: `The Python picked in Settings, ${picked}, can’t be used: ${(e as Error).message}`, home: HOME };
+      return { python: null, problem: `The Python picked in Settings, ${picked}, can’t be used: ${(e as Error).message}` };
     }
   }
   if (again || found === undefined) {
@@ -138,7 +160,7 @@ export async function status(again: boolean): Promise<{ python: Python | null; p
       }
     }
   }
-  return { python: found, picked: null, problem: null, home: HOME };
+  return { python: found, problem: null };
 }
 
 export async function pick(path: string): Promise<Python> {
@@ -146,6 +168,7 @@ export async function pick(path: string): Promise<Python> {
   picked = path;
   checked = p;
   off = false;
+  if (choice === 'own') choice = 'yours';
   return p;
 }
 
@@ -155,6 +178,39 @@ export function forget() {
 
 export function setOff(on: boolean) {
   off = on;
+}
+
+export function setChoice(c: string) {
+  if (!['auto', 'yours', 'own'].includes(c)) throw new Error(`Not a Python setting: ${c}.`);
+  choice = c;
+}
+
+// As python.rs's warm_up: QuTeX's own Python, once, right after unpacking.
+async function warmUp(python: string): Promise<Python> {
+  const found = await check(python).catch((e: Error) => Promise.reject(new Error(`it didn’t run: ${e.message}`)));
+  const r = await run(python, ['-c', "import qiskit_aer, qiskit.qasm2; print('ok')"], {});
+  r.done();
+  if (r.answer !== 'ok') throw new Error(`Qiskit Aer didn’t load: ${lastSaid(r.said)}`);
+  const doc = join(mkdtempSync(join(tmpdir(), 'qutex-dev-warm-')), 'warm-up.tex');
+  try {
+    await drawWith(python, doc, 'figures/warm-up.pdf', [0, 0, 1]);
+  } catch (e) {
+    throw new Error(`it didn’t draw a sphere: ${(e as Error).message}`, { cause: e });
+  } finally {
+    rmSync(dirname(doc), { recursive: true, force: true });
+  }
+  return { ...found, own: true };
+}
+
+export const ownDownload = () => own.download(warmUp);
+export const ownStop = () => own.stopIt();
+export const ownRemove = () => own.remove();
+// For the checks: QuTeX's own Python never downloaded; the next download
+// failing as with no internet, or coming slowly.
+export async function ownTest(r: { fresh?: boolean; offline?: boolean; slow?: boolean }) {
+  if (r.fresh) await own.fresh();
+  if (r.offline !== undefined) own.test.offline = r.offline;
+  if (r.slow !== undefined) own.test.slow = r.slow;
 }
 
 async function current(): Promise<string> {
@@ -170,9 +226,12 @@ function inside(doc: string, figure: string): string {
 }
 
 export async function drawBloch(doc: string, figure: string, v: [number, number, number]): Promise<void> {
+  return drawWith(await current(), doc, figure, v);
+}
+
+async function drawWith(python: string, doc: string, figure: string, v: [number, number, number]): Promise<void> {
   const target = inside(doc, figure);
   if (v.some((x) => !Number.isFinite(x)) || Math.hypot(...v) > 1 + 1e-5) throw new Error('A Bloch vector is at most 1 long.');
-  const python = await current();
   const r = await run(python, ['bloch.py', 'out.pdf', ...v.map(String)], { 'bloch.py': readFileSync(join(SCRIPTS, 'bloch.py'), 'utf8') });
   try {
     let answer: { ok?: boolean; error?: string };

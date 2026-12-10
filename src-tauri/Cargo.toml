@@ -20,6 +20,9 @@ tauri = { version = "2.13.0", features = [] }
 tauri-plugin-dialog = "2.9.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+# Checks each file of QuTeX's own Python against its SHA-256 (src/ownpython.rs).
+# Already used by Tauri.
+sha2 = "0.11"
 
 # For stopping a compile and the pdfLaTeX it started (src/compile.rs).
 # Already used by Tauri.

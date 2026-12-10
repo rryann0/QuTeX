@@ -10,7 +10,10 @@
 // taken from a circuit put in with From OpenQASM…, the gate slider and
 // chips, the qubit; the circuit changed (the note, Draw again) and renamed
 // (followed); Settings; Three panes; no Python (the box, How to install
-// Qiskit, wrong picks refused, Choose Python…); the sample saved first; From Qiskit code… (its
+// Qiskit, wrong picks refused, Choose Python…); QuTeX's own Python (v0.5 step
+// 5: offered, its download failing with no internet, slowed and stopped, then
+// downloaded for real, set up and drawing; the Qiskit card; Settings' choices
+// and Remove; from the paste note); the sample saved first; From Qiskit code… (its
 // circuits, a stopped run with its line, one too big); ⌘V of Qiskit code
 // (Run, Paste as text); a PDF in step left alone on reopening, and one that
 // isn't QuTeX's. What the app wrote is compiled with latexmk.
@@ -458,6 +461,98 @@ try {
   check('Open Settings opens Settings at its Python pane, and the note goes', shown === 'Python' && (await settingsPage.getByRole('button', { name: 'Choose Python…' }).count()) === 1 && (await none.count()) === 0, `${shown} ${settingsPage.url()}`);
   await settingsPage.close();
   check('and nothing went in', !(await tex(page)).includes('solo'));
+
+  // ---- QuTeX's own Python (v0.5 step 5): offered, failed, stopped, downloaded, used, removed ----
+  // Still no Python of his own. The dev server fetches the real files
+  // (scripts/dev-own-python.ts), from the internet the first time.
+  await post(page, 'own-python-test', { fresh: true, offline: true });
+  await inPage(page, (q) => q.refreshPython(true), null);
+  await closeNotes(page);
+  const known = (await spheres(page)).map((b) => b.label);
+  await cursorAfter(page, 'First paragraph.');
+  await insertSphere(page);
+  bs = await until(page, () => spheres(page), (b) => b.length === known.length + 1);
+  const ownAt = bs.findIndex((b) => !known.includes(b.label));
+  const ownFile = join(paper, ...(bs[ownAt]?.path ?? 'figures/none.pdf').split('/'));
+  const ownBox = sphere(page, ownAt).locator('.bloch-nopython');
+  await ownBox.waitFor({ timeout: 5000 }).catch(() => {});
+  const boxSays = () => ownBox.innerText().catch(() => '');
+  check('with no Python of his own, the sphere’s place offers QuTeX’s own, with its size', (await boxSays()).includes('QuTeX found no Python with Qiskit on this Mac. It can download its own: Python with Qiskit and matplotlib, about 82 MB, once.'), await boxSays());
+  check('with Download Python first, then Choose Python… and How to install Qiskit', JSON.stringify(await ownBox.getByRole('button').allInnerTexts()) === JSON.stringify(['Download Python', 'Choose Python…', 'How to install Qiskit']), JSON.stringify(await ownBox.getByRole('button').allInnerTexts()));
+  check('nothing is downloaded before it is pressed', JSON.parse(await post(page, 'python-status', { again: false })).own.state === 'absent');
+  await ownBox.getByRole('button', { name: 'Download Python' }).click();
+  const failedSays = 'Couldn’t download QuTeX’s own Python: there is no internet connection, or the server couldn’t be reached. Press Download again.';
+  check('with no internet, the box says so, with Download again', (await until(page, boxSays, (t) => t.includes(failedSays), 10000)).includes(failedSays) && (await ownBox.getByRole('button', { name: 'Download again' }).count()) === 1, await boxSays());
+  await post(page, 'own-python-test', { offline: false, slow: true });
+  await ownBox.getByRole('button', { name: 'Download again' }).click();
+  const coming = await until(page, boxSays, (t) => /Downloading QuTeX’s own Python: [1-9]\d* of 82 MB\./.test(t), 20000);
+  check('Download again: the box shows it coming, in MB, with a bar and Stop', /Downloading QuTeX’s own Python: [1-9]\d* of 82 MB\./.test(coming) && (await ownBox.locator('progress').count()) === 1 && (await ownBox.getByRole('button', { name: 'Stop' }).count()) === 1, coming);
+  check('and the State panel’s last line too', (await page.getByRole('group', { name: 'The state' }).locator('.bloch-python').innerText().catch(() => '')).startsWith('Downloading QuTeX’s own Python:'));
+  await ownBox.getByRole('button', { name: 'Stop' }).click();
+  check('Stop ends it, keeping nothing: the offer again', (await until(page, boxSays, (t) => t.includes('It can download its own'), 10000)).includes('It can download its own') && JSON.parse(await post(page, 'python-status', { again: false })).own.state === 'absent', await boxSays());
+  await post(page, 'own-python-test', { slow: false });
+  await ownBox.getByRole('button', { name: 'Download Python' }).click();
+  const setUp = await until(page, boxSays, (t) => t.includes('Setting up QuTeX’s own Python, once: about 15 seconds.'), 300000);
+  check('downloaded, it is set up once, and the box says so', setUp.includes('Setting up QuTeX’s own Python, once: about 15 seconds.'), setUp);
+  check('then it draws the sphere', await waitFor(() => sameV(pdfVector(ownFile), [0, 0, 1]), 120000));
+  check('the box goes', await drawn(page, ownAt, 10000));
+  check('the State panel says QuTeX’s own Python drew it', (await page.getByRole('group', { name: 'The state' }).locator('.bloch-python').innerText().catch(() => '')).startsWith('Drawn by Qiskit 2.6.3, with QuTeX’s own Python'));
+  await closeNotes(page);
+  card = await codeCard(page, 'From Qiskit code…');
+  check('the Qiskit card says the code runs in QuTeX’s own Python', (await card.locator('.code-card-note').innerText()).includes('Runs with Qiskit 2.6.3, in QuTeX’s own Python.'), await card.innerText());
+  const beforeOwn = (await circuits(page)).length;
+  await card.locator('textarea').fill('from qiskit import QuantumCircuit\nown = QuantumCircuit(2)\nown.h(0)\nown.cx(0, 1)\n');
+  await card.getByRole('button', { name: 'Run' }).click();
+  cs = await until(page, () => circuits(page), (c) => c.length === beforeOwn + 1, 60000);
+  check('and runs it', cs.some((c) => c.label === 'fig:own'), JSON.stringify(cs.map((c) => c.label)));
+
+  // Settings' Python pane, in its own window.
+  const settingsWin = await context.newPage();
+  await settingsWin.goto('http://localhost:1434/?window=settings&pane=python');
+  const radio = (name: string) => settingsWin.getByRole('radio', { name });
+  await radio('Automatic').waitFor();
+  const about = (name: string) => settingsWin.locator('.settings-choice').filter({ has: radio(name) }).locator('.settings-about').innerText();
+  check('Settings: Automatic, Your Python and QuTeX’s own Python, Automatic picked', (await settingsWin.getByRole('radio').count()) === 3 && (await radio('Automatic').isChecked()));
+  check('Automatic says it uses QuTeX’s own here', (await about('Automatic')) === 'QuTeX found no Python with Qiskit on this Mac, so QuTeX’s own.', await about('Automatic'));
+  const ownSays = await about('QuTeX’s own Python');
+  check('QuTeX’s own Python: its versions and its size on this Mac, with Remove', /^Python 3\.14\.11 with Qiskit 2\.6\.3, Qiskit Aer and matplotlib, downloaded: \d+ MB on this Mac\.$/.test(ownSays) && (await settingsWin.getByRole('button', { name: 'Remove' }).count()) === 1, ownSays);
+  await radio('Your Python').check();
+  await settingsWin.waitForTimeout(200);
+  check('Your Python is kept as the choice', JSON.parse(await post(page, 'python-status', { again: false })).choice === 'yours');
+  await inPage(page, (q) => q.refreshPython(false), null);
+  card = await codeCard(page, 'From Qiskit code…');
+  check('and the window then offers no download: his own Python only', !(await card.innerText()).includes('Download Python') && (await card.locator('.code-card-note').innerText()).includes('QuTeX found none.'), await card.innerText());
+  await card.getByRole('button', { name: 'Cancel' }).click();
+  await radio('Automatic').check();
+  await settingsWin.waitForTimeout(200);
+  await settingsWin.getByRole('button', { name: 'Remove' }).click();
+  const absentSays = 'Python 3.14.11 with Qiskit 2.6.3, Qiskit Aer and matplotlib, kept by QuTeX. Downloaded once, when asked: 82 MB to download, 233 MB on this Mac.';
+  check('Remove takes it off, and the pane offers Download now', (await until(settingsWin, () => about('QuTeX’s own Python'), (t) => t === absentSays, 10000)) === absentSays && (await settingsWin.getByRole('button', { name: 'Download now' }).count()) === 1, await about('QuTeX’s own Python'));
+  await settingsWin.close();
+
+  // From the note that there is no Python for pasted Qiskit code.
+  await inPage(page, (q) => q.refreshPython(false), null);
+  await post(page, 'own-python-test', { slow: true });
+  await cursorAfter(page, 'Second paragraph.');
+  await pasteText(page, 'from qiskit import QuantumCircuit\nlater = QuantumCircuit(1)\n');
+  await page.locator('.notice').filter({ hasText: 'This is Qiskit code.' }).getByRole('button', { name: 'Run' }).click();
+  const offer = page.locator('.notice').filter({ hasText: 'It can download its own' });
+  await offer.waitFor({ timeout: 10000 }).catch(() => {});
+  check('pasted Qiskit code with no Python: the note offers Download Python and Open Settings', JSON.stringify(await offer.getByRole('button').allInnerTexts()) === JSON.stringify(['Download Python', 'Open Settings', '']), JSON.stringify(await notes(page)));
+  await offer.getByRole('button', { name: 'Download Python' }).click();
+  check('Download Python: a note shows it coming', await noted(page, 'Downloading QuTeX’s own Python:', 20000), JSON.stringify(await notes(page)));
+  await post(page, 'own-python-test', { slow: false });
+  check('then that it’s ready', await noted(page, 'QuTeX’s own Python is ready. Paste the Qiskit code again to run it.', 180000), JSON.stringify(await notes(page)));
+  await closeNotes(page);
+
+  // Choose Python… while Settings says QuTeX's own: the pick is used.
+  await post(page, 'python-choice', { choice: 'own' });
+  await post(page, 'python-pick', { path: pythonPath });
+  check('a Python chosen by hand while Settings says QuTeX’s own makes the choice Your Python', JSON.parse(await post(page, 'python-status', { again: false })).choice === 'yours');
+  await post(page, 'python-forget', {});
+  await post(page, 'python-choice', { choice: 'auto' });
+  await post(page, 'own-python-test', { fresh: true });
+
   await post(page, 'python-off', { on: false });
   await inPage(page, (q) => q.refreshPython(true), null);
 

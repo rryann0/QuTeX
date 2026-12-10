@@ -4441,3 +4441,43 @@ table.tbl {
 .seg-pick button:disabled {
   color: var(--faint);
 }
+
+/* ---- QuTeX's own Python (v0.5 step 5, round 1 of pictures) ---------------- */
+/* Under a Settings choice: its buttons, lined up with its words. */
+.settings-group .settings-sub {
+  margin: -2px 0 2px 20px;
+}
+.own-progress {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  accent-color: var(--accent);
+}
+.bloch-nopython.own {
+  max-width: 460px;
+}
+.bloch-nopython .own-progress {
+  max-width: none;
+  margin: 0 0 10px;
+}
+/* The card's Python buttons on a row of their own, over Cancel and Run. */
+.code-card-python {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* A notice with a long text and two buttons: the buttons under the text. */
+.notice-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.notice-acts {
+  display: flex;
+  gap: 6px;
+}
+.notice-acts .notice-act {
+  margin-top: 0;
+}

@@ -36,8 +36,9 @@ import {
 } from './settings.ts';
 import type { LayoutMode, SettingsPane } from './settings.ts';
 import type { TexChoice, TexInfo } from './compile/backend.ts';
-import { pickPythonFile, pickRefused, python, pythonPlace } from './file/python.ts';
-import type { PythonStatus } from './file/python.ts';
+import { megabytes, pickPythonFile, pickRefused, python, pythonPlace } from './file/python.ts';
+import type { OwnPython, PythonChoice } from './file/python.ts';
+import { downloadOwn, refreshPython, removeOwn, stopOwn, usePythonStatus } from './view/pythonStatus.ts';
 import { listenHere } from './file/windows.ts';
 
 // The window fits the pane it shows, growing or shrinking, as a Mac
@@ -117,7 +118,9 @@ export function SettingsWindow() {
   const [symbols, setSymbols] = useState<boolean | null>(null);
   const [samples, setSamples] = useState<boolean | null>(null); // both shown on the home screen
   const [problem, setProblem] = useState<string | null>(null);
-  const [py, setPy] = useState<PythonStatus | null>(null);
+  // The same status every window has, so the download's progress shows here
+  // as it does in the window.
+  const py = usePythonStatus();
   const [pyBusy, setPyBusy] = useState<string | null>(null); // what it is doing
   const [pyProblem, setPyProblem] = useState<string | null>(null);
   const [tex, setTex] = useState<TexInfo | null>(null);
@@ -134,7 +137,6 @@ export function SettingsWindow() {
     void layoutMode().then(setMode);
     void autosaveSetting().then(setAutosave);
     void ketSymbolsSetting().then(setSymbols);
-    void python.status(false).then(setPy, (e) => setPyProblem(String(e)));
     void texSettings().then(setTex);
     const readSamples = () => void hiddenSamples().then((h) => setSamples(h.length === 0));
     readSamples();
@@ -156,7 +158,7 @@ export function SettingsWindow() {
     } catch (e) {
       setPyProblem(e instanceof Error ? e.message : String(e));
     }
-    setPy(await python.status(false).catch(() => null));
+    await refreshPython();
     setPyBusy(null);
   };
   const choosePython = async () => {
@@ -166,9 +168,11 @@ export function SettingsWindow() {
   };
 
   const loaded = mode !== null && autosave !== null && symbols !== null;
+  // What changes the Python pane's height (not the bytes downloaded).
+  const pyShape = py ? [py.choice, py.own?.state, !!py.python, !!py.yours, py.picked, py.problem, pyBusy].join('|') : '';
   useEffect(() => {
     if (loaded && isTauri()) fitSoon();
-  }, [loaded, problem, py, pyProblem, tex, pane]);
+  }, [loaded, problem, pyShape, pyProblem, tex, pane]);
 
   const saved = (p: Promise<void>) =>
     p.then(
@@ -279,33 +283,95 @@ export function SettingsWindow() {
     </fieldset>
   );
 
+  // Which Python, as for TeX (v0.5 step 5, his pick 3 of 2026-12-09):
+  // Automatic, the user's own, or QuTeX's own, with its download, Stop and
+  // Remove.
+  const own = py?.own ?? null;
+  const yours = py?.yours ?? null;
+  const yoursAt = yours && py ? pythonPlace(yours.path, py.home) : null;
+  // The choice clicked shows at once, before the back end has answered.
+  const [choosing, setChoosing] = useState<PythonChoice | null>(null);
+  const shownChoice = choosing ?? py?.choice;
+  const chooseWhich = (choice: PythonChoice) => {
+    setChoosing(choice);
+    setPyProblem(null);
+    void python
+      .setChoice(choice)
+      .then(() => refreshPython(), (e: unknown) => setPyProblem(String(e)))
+      .finally(() => setChoosing(null));
+  };
+  const ownDo = (job: () => Promise<string | null>) => {
+    setPyProblem(null);
+    void job().then((why) => why && setPyProblem(why));
+  };
+  const ownLine = (o: OwnPython): string =>
+    o.state === 'ready'
+      ? `Python ${o.python} with Qiskit ${o.qiskit}, Qiskit Aer and matplotlib, downloaded: ${megabytes(o.disk)} on this Mac.`
+      : o.state === 'downloading'
+        ? `Downloading: ${Math.round(o.got / 1e6)} of ${megabytes(o.size)}.`
+        : o.state === 'setting-up'
+          ? 'Downloaded. Setting up, once: about 15 seconds.'
+          : o.state === 'failed'
+            ? `Couldn’t download it: ${o.problem}. Press Download again.`
+            : `Python ${o.python} with Qiskit ${o.qiskit}, Qiskit Aer and matplotlib, kept by QuTeX. Downloaded once, when asked: ${megabytes(o.size)} to download, ${megabytes(o.disk)} on this Mac.`;
+  const ownButton = (o: OwnPython): [string, () => Promise<string | null>] | null =>
+    o.state === 'absent' ? ['Download now', downloadOwn] : o.state === 'downloading' ? ['Stop', stopOwn] : o.state === 'ready' ? ['Remove', removeOwn] : o.state === 'failed' ? ['Download again', downloadOwn] : null;
+  const ownAct = own && ownButton(own);
   const pythonPane = (
     <fieldset className="settings-group" disabled={py === null || pyBusy !== null}>
       <legend>Python, for Bloch spheres and Qiskit code</legend>
-      <p className="settings-about python-line">
-        {pyBusy ??
-          (py?.python
-            ? `Qiskit ${py.python.qiskit}, with the Python in ${pythonPlace(py.python.path, py.home)}${py.picked ? ', picked here' : ', found by QuTeX'}.`
-            : py?.problem
-              ? py.problem
-              : py
-                ? 'QuTeX found no Python with Qiskit and matplotlib. Install Qiskit, then look again, or choose its Python.'
-                : 'Looking for Python with Qiskit…')}
-      </p>
-      <div className="insp-actions">
+      <label className="settings-choice">
+        <input type="radio" tabIndex={0} name="python" value="auto" checked={shownChoice === 'auto'} onChange={() => chooseWhich('auto')} />
+        <span>
+          <span className="settings-label">Automatic</span>
+          <span className="settings-about">
+            {!py ? 'Looking for Python with Qiskit…' : yoursAt ? `Your Python with Qiskit, in ${yoursAt}. Without one, QuTeX’s own.` : 'QuTeX found no Python with Qiskit on this Mac, so QuTeX’s own.'}
+          </span>
+        </span>
+      </label>
+      <label className="settings-choice">
+        <input type="radio" tabIndex={0} name="python" value="yours" checked={shownChoice === 'yours'} onChange={() => chooseWhich('yours')} />
+        <span>
+          <span className="settings-label">Your Python</span>
+          <span className="settings-about python-line">
+            {pyBusy ??
+              (!py
+                ? 'Looking for Python with Qiskit…'
+                : yours && yoursAt
+                  ? `Qiskit ${yours.qiskit}, with the Python in ${yoursAt}${py.picked ? ', picked here' : ', found by QuTeX'}.`
+                  : (py.problem ?? 'QuTeX found none with Qiskit and matplotlib. Install Qiskit, then look again, or choose its Python.'))}
+          </span>
+        </span>
+      </label>
+      <div className="insp-actions settings-sub">
         <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void choosePython()}>
           Choose Python…
         </button>
         {py?.picked ? (
-          <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void pythonDo('Looking for Python with Qiskit…', () => python.forget().then(() => python.status(true)))}>
+          <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void pythonDo('Looking for Python with Qiskit…', () => python.forget().then(() => refreshPython(true)))}>
             Use the one QuTeX finds
           </button>
         ) : (
-          <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void pythonDo('Looking for Python with Qiskit…', () => python.status(true))}>
+          <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void pythonDo('Looking for Python with Qiskit…', () => refreshPython(true))}>
             Look again
           </button>
         )}
       </div>
+      <label className="settings-choice">
+        <input type="radio" tabIndex={0} name="python" value="own" checked={shownChoice === 'own'} onChange={() => chooseWhich('own')} />
+        <span>
+          <span className="settings-label">QuTeX’s own Python</span>
+          <span className="settings-about">{own ? ownLine(own) : 'QuTeX couldn’t tell whether its own Python is on this Mac.'}</span>
+        </span>
+      </label>
+      {own?.state === 'downloading' && <progress className="own-progress settings-sub" max={own.size} value={own.got} aria-label="QuTeX’s own Python downloaded" />}
+      {ownAct && (
+        <div className="insp-actions settings-sub">
+          <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => ownDo(ownAct[1])}>
+            {ownAct[0]}
+          </button>
+        </div>
+      )}
       {pyProblem && <p className="settings-note warn">{pyProblem}</p>}
     </fieldset>
   );

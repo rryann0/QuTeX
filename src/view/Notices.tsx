@@ -35,6 +35,14 @@ function NoticeView({ notice, onClose }: { notice: Notice; onClose: (key: string
     return () => clearTimeout(t);
   }, [notice.id, notice.key, notice.problem, notice.actions, notice.stay, held, onClose]);
   const Icon = notice.problem ? CircleAlert : Info;
+  const buttons = notice.actions?.map((a, i) => (
+    <button key={a.label} type="button" tabIndex={0} className={i === 0 ? 'text-btn primary notice-act' : 'text-btn bordered notice-act'} onMouseDown={(e) => e.preventDefault()} onClick={a.run}>
+      {a.label}
+    </button>
+  ));
+  // Two buttons beside a long text would squeeze it to a few words a line
+  // (v0.5 step 5, round 1: Download Python and Open Settings).
+  const below = (notice.actions?.length ?? 0) > 1 && notice.text.length > 60;
   return (
     <div
       className={notice.problem ? 'notice problem' : 'notice'}
@@ -44,12 +52,17 @@ function NoticeView({ notice, onClose }: { notice: Notice; onClose: (key: string
       onMouseLeave={() => setHeld(false)}
     >
       <Icon size={16} className="notice-icon" aria-hidden />
-      <span className="notice-text">{notice.text}</span>
-      {notice.actions?.map((a, i) => (
-        <button key={a.label} type="button" tabIndex={0} className={i === 0 ? 'text-btn primary notice-act' : 'text-btn bordered notice-act'} onMouseDown={(e) => e.preventDefault()} onClick={a.run}>
-          {a.label}
-        </button>
-      ))}
+      {below ? (
+        <span className="notice-body">
+          <span className="notice-text">{notice.text}</span>
+          <span className="notice-acts">{buttons}</span>
+        </span>
+      ) : (
+        <>
+          <span className="notice-text">{notice.text}</span>
+          {buttons}
+        </>
+      )}
       <button type="button" tabIndex={0} className="notice-close" aria-label="Close notice" onMouseDown={(e) => e.preventDefault()} onClick={() => onClose(notice.key)}>
         <X size={14} aria-hidden />
       </button>

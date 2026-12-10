@@ -1,0 +1,178 @@
+{
+ "python": {
+  "version": "3.14.11",
+  "file": "cpython-3.14.11+20261208-aarch64-apple-darwin-install_only_stripped.tar.gz",
+  "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.14.11%2B20261208-aarch64-apple-darwin-install_only_stripped.tar.gz",
+  "size": 23700110,
+  "sha256": "a69f847675d178c7569555ba9d5972eacbc35c537a9dae8cfe659aace7bff657"
+ },
+ "wheels": [
+  {
+   "name": "qiskit",
+   "version": "2.6.3",
+   "file": "qiskit-2.6.3-cp310-abi3-macosx_11_0_arm64.whl",
+   "url": "https://files.pythonhosted.org/packages/59/b9/33a3a59fe384dc165e827d34f580a7222a6bf59a2eb85c8a27282fd71f00/qiskit-2.6.3-cp310-abi3-macosx_11_0_arm64.whl",
+   "size": 9079498,
+   "sha256": "c48818c99f3639b9fdb08a396a241e1c6b6fa9ef7b27af58fd2fffa4fea885e9"
+  },
+  {
+   "name": "qiskit-aer",
+   "version": "0.18.4",
+   "file": "qiskit_aer-0.18.4-cp314-cp314-macosx_11_0_arm64.whl",
+   "url": "https://files.pythonhosted.org/packages/63/60/670ab0baeb1af29a3585c3d85517d1a1c850d7b2c45b18d6adc746886162/qiskit_aer-0.18.4-cp314-cp314-macosx_11_0_arm64.whl",
+   "size": 2119907,
+   "sha256": "dab8d7d32fd2f910bdd34ce0fdfd8c3e3a3afa7afac627e601c9d1230df0bc84"
+  },
+  {
+   "name": "matplotlib",
+   "version": "3.11.2",
+   "file": "matplotlib-3.11.2-cp314-cp314-macosx_11_0_arm64.whl",
+   "url": "https://files.pythonhosted.org/packages/4c/a0/bba05f0a25bfeb0475c2f2a87958b31103aa6b7a5386017afb1a96212825/matplotlib-3.11.2-cp314-cp314-macosx_11_0_arm64.whl",
+   "size": 9307932,
+   "sha256": "1a3040b209f3968b4e84161df7b174f07a9fad33b0f2d7e48ea3bbd3075e2863"
+  },
+  {
+   "name": "numpy",
+   "version": "2.5.5",
+   "file": "numpy-2.5.5-cp314-cp314-macosx_14_0_arm64.whl",
+   "url": "https://files.pythonhosted.org/packages/4c/e1/016c3d9c9c6e5a457d615cfbcf6bcd01a4cabde82c639776be23365186c1/numpy-2.5.5-cp314-cp314-macosx_14_0_arm64.whl",
+   "size": 5518338,
+   "sha256": "229743571f901a082f031f511dc4f926b4b4a714075d98b1ff2af62d836365ac"
+  },
+  {
+   "name": "scipy",
+   "version": "1.18.1",
+   "file": "scipy-1.18.1-cp314-cp314-macosx_14_0_arm64.whl",
+   "url": "https://files.pythonhosted.org/packages/70/e8/6b0c288c50942d78193696c9f15f9a0874f5178aa0ddf40f83d9924b3e8d/scipy-1.18.1-cp314-cp314-macosx_14_0_arm64.whl",
+   "size": 20466839,
+   "sha256": "011413b7426b75012840e35649e00fe0a2c3bae89fed433876e3a99251572efc"
+  },
+  {
+   "name": "rustworkx",
+   "version": "0.18.1",
+   "file": "rustworkx-0.18.1-cp310-abi3-macosx_11_0_arm64.whl",
+   "url": "https://files.pythonhosted.org/packages/54/e6/08c5d1e21d3f97f172210f409fa6de12684de1b36952ec7c1f4545cfb5af/rustworkx-0.18.1-cp310-abi3-macosx_11_0_arm64.whl",
+   "size": 2110294,
+   "sha256": "77103c119e71d816c04bcc60443184cae9550c1d49e5c28a046850252c0e9846"
+  },
+  {
+   "name": "pillow",
+   "version": "13.0.0",
+   "file": "pillow-13.0.0-cp314-cp314-macosx_11_0_arm64.whl",
+   "url": "https://files.pythonhosted.org/packages/b5/f4/0bf6f1ac9ba7ee2ffe9914aeb410a1035a0c1a3c42f122388d7fc950bc4b/pillow-13.0.0-cp314-cp314-macosx_11_0_arm64.whl",
+   "size": 4852269,
+   "sha256": "d9b0a2bee3f3e03e9f29057aedb807dbf1e1d96ee1b9d0f422d9db6c8583271d"
+  },
+  {
+   "name": "fonttools",
+   "version": "4.69.1",
+   "file": "fonttools-4.69.1-cp314-cp314-macosx_10_15_universal2.whl",
+   "url": "https://files.pythonhosted.org/packages/6f/dd/b08f1c88bd171d113220502036ed36c0ecdbc4a137aa15893fe2d5363403/fonttools-4.69.1-cp314-cp314-macosx_10_15_universal2.whl",
+   "size": 3757431,
+   "sha256": "10a0effa186298c2ad6f5e743d85387b7ccee3692d57c5c8a33258177f07fb8e"
+  },
+  {
+   "name": "contourpy",
+   "version": "1.4.0",
+   "file": "contourpy-1.4.0-cp314-cp314-macosx_11_0_arm64.whl",
+   "url": "https://files.pythonhosted.org/packages/04/5a/513484208742f65af2648c519f0b7ab034616e183c4403538024c136a1ab/contourpy-1.4.0-cp314-cp314-macosx_11_0_arm64.whl",
+   "size": 283729,
+   "sha256": "072a702e2e178f4fcf96f04775d0c059e4c917925abf0d3208ebb6865df3c23d"
+  },
+  {
+   "name": "kiwisolver",
+   "version": "1.5.1",
+   "file": "kiwisolver-1.5.1-cp314-cp314-macosx_11_0_arm64.whl",
+   "url": "https://files.pythonhosted.org/packages/e1/f4/b3007a3ed5c9be73f81161140684cf7d9bdb9c4b632f5f484d2a1c713fb9/kiwisolver-1.5.1-cp314-cp314-macosx_11_0_arm64.whl",
+   "size": 64720,
+   "sha256": "c2306e8bb53601979fcb3fa09cc65e031876d9ae01eff2fcbcd7a84ef94d5bc1"
+  },
+  {
+   "name": "psutil",
+   "version": "7.2.2",
+   "file": "psutil-7.2.2-cp36-abi3-macosx_11_0_arm64.whl",
+   "url": "https://files.pythonhosted.org/packages/80/c4/f5af4c1ca8c1eeb2e92ccca14ce8effdeec651d5ab6053c589b074eda6e1/psutil-7.2.2-cp36-abi3-macosx_11_0_arm64.whl",
+   "size": 129859,
+   "sha256": "1a7b04c10f32cc88ab39cbf606e117fd74721c831c98a27dc04578deb0c16979"
+  },
+  {
+   "name": "tzdata",
+   "version": "2026.6",
+   "file": "tzdata-2026.6-py2.py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl",
+   "size": 348210,
+   "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec"
+  },
+  {
+   "name": "packaging",
+   "version": "26.4",
+   "file": "packaging-26.4-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl",
+   "size": 140049,
+   "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2"
+  },
+  {
+   "name": "pyparsing",
+   "version": "3.3.3",
+   "file": "pyparsing-3.3.3-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/38/bb/d215ee7c73b61497b28a5503f9f53523f294fcc936762b7caf90e0c1c2b5/pyparsing-3.3.3-py3-none-any.whl",
+   "size": 126420,
+   "sha256": "ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4"
+  },
+  {
+   "name": "dill",
+   "version": "0.4.1",
+   "file": "dill-0.4.1-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/1e/77/dc8c558f7593132cf8fefec57c4f60c83b16941c574ac5f619abb3ae7933/dill-0.4.1-py3-none-any.whl",
+   "size": 120019,
+   "sha256": "1e1ce33e978ae97fcfcff5638477032b801c46c7c65cf717f95fbc2248f79a9d"
+  },
+  {
+   "name": "python-dateutil",
+   "version": "4.0.0",
+   "file": "python_dateutil-4.0.0-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/2f/a9/52b89563d154433d79b51ed1eb4842bf7334cb2696891a7fe135618853d7/python_dateutil-4.0.0-py3-none-any.whl",
+   "size": 92853,
+   "sha256": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c"
+  },
+  {
+   "name": "stevedore",
+   "version": "5.10.0",
+   "file": "stevedore-5.10.0-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/10/78/918aaff2864a8829d061db40acb9da04c89e5c3a01d65932b34432ebd78b/stevedore-5.10.0-py3-none-any.whl",
+   "size": 56789,
+   "sha256": "47c48dc09e75933106c1bba0a7690eef3b5acecdb807df6d47cc40b2532fa927"
+  },
+  {
+   "name": "typing-extensions",
+   "version": "4.16.0",
+   "file": "typing_extensions-4.16.0-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+   "size": 45571,
+   "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8"
+  },
+  {
+   "name": "cycler",
+   "version": "0.12.1",
+   "file": "cycler-0.12.1-py3-none-any.whl",
+   "url": "https://files.pythonhosted.org/packages/e7/05/c19819d5e3d95294a6f5947fb9b9629efb316b96de511b418c53d245aae6/cycler-0.12.1-py3-none-any.whl",
+   "size": 8321,
+   "sha256": "85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30"
+  }
+ ],
+ "trim": [
+  "lib/python3.14/idlelib",
+  "lib/python3.14/ensurepip",
+  "lib/python3.14/tkinter",
+  "lib/python3.14/turtledemo",
+  "lib/python3.14/pydoc_data",
+  "lib/python3.14/site-packages/pip",
+  "lib/tcl9.0",
+  "lib/tk9.0",
+  "lib/itcl4.3.9",
+  "lib/libtcl9.0.dylib",
+  "lib/libtcl9tk9.0.dylib"
+ ],
+ "size": 82329158,
+ "disk": 233000000
+}

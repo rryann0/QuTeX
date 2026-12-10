@@ -13,7 +13,7 @@ import { pasteQasm } from '../editor/circuits.ts';
 import { storageOf } from '../editor/plugins.ts';
 import { readPasted } from '../circuit/paste.ts';
 import { pythonPlace } from '../file/python.ts';
-import { usePythonStatus } from './pythonStatus.ts';
+import { downloadOwn, offersOwn, ownOffer, ownUnderway, usePythonStatus } from './pythonStatus.ts';
 
 const keep = (e: React.MouseEvent) => e.preventDefault();
 
@@ -194,6 +194,8 @@ function CodeCard({ editor, kind, onClose }: { editor: Editor; kind: 'qiskit' | 
   useDismiss(!running, card, onClose);
   const qiskit = storageOf(editor.storage).qiskit;
   const noPython = kind === 'qiskit' && status !== null && !status.python;
+  // QuTeX's own Python offered while there is none (v0.5 step 5).
+  const own = noPython && !status.problem && offersOwn(status) ? status : null;
   const go = async () => {
     if (!code.trim() || running) return;
     if (kind === 'qasm') {
@@ -250,14 +252,32 @@ function CodeCard({ editor, kind, onClose }: { editor: Editor; kind: 'qiskit' | 
       {kind === 'qiskit' && (
         <p className="code-card-note">
           {status?.python
-            ? `Each QuantumCircuit the code leaves in a variable becomes a circuit, labelled from its name. Runs with Qiskit ${status.python.qiskit}, in the Python in ${pythonPlace(status.python.path, status.home)}.`
+            ? `Each QuantumCircuit the code leaves in a variable becomes a circuit, labelled from its name. Runs with Qiskit ${status.python.qiskit}, ${status.python.own ? 'in QuTeX’s own Python' : `in the Python in ${pythonPlace(status.python.path, status.home)}`}.`
             : status
-              ? (status.problem ?? 'Qiskit code is run by Python with Qiskit, and QuTeX found none.')
+              ? (status.problem ??
+                ownUnderway(status) ??
+                (own ? ownOffer(own, 'Qiskit code is run by Python with Qiskit, and QuTeX found none.') : 'Qiskit code is run by Python with Qiskit, and QuTeX found none.'))
               : 'Looking for Python with Qiskit…'}
         </p>
       )}
+      {own && (
+        // The Python buttons on a row of their own, over Cancel and Run.
+        <div className="code-card-python">
+          {!ownUnderway(own) && (
+            <button type="button" tabIndex={0} className="text-btn primary" onClick={() => void downloadOwn().then((why) => why && setProblem(why))}>
+              {own.own.state === 'failed' ? 'Download again' : 'Download Python'}
+            </button>
+          )}
+          <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => qiskit?.choosePython()}>
+            Choose Python…
+          </button>
+          <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => qiskit?.installPage()}>
+            How to install Qiskit
+          </button>
+        </div>
+      )}
       <div className="code-card-actions">
-        {noPython && (
+        {noPython && !own && (
           <>
             <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => qiskit?.choosePython()}>
               Choose Python…

@@ -324,13 +324,18 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       return json(res, importImage(h('x-doc'), { bytes: await bytes(req), kind: h('x-kind') }, h('x-stem'), h('x-ext'), h('x-numbered') === 'yes'));
     }
     // The user's Python (dev-python.ts): JSON in, JSON out.
-    if (url.pathname.startsWith('/python-') || url.pathname === '/bloch-draw' || url.pathname === '/qiskit-run' || url.pathname === '/free-figure') {
+    if (url.pathname.startsWith('/python-') || url.pathname.startsWith('/own-python-') || url.pathname === '/bloch-draw' || url.pathname === '/qiskit-run' || url.pathname === '/free-figure') {
       if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json') throw new Error('Send JSON.');
       const r = JSON.parse(await body(req));
       if (url.pathname === '/python-status') return json(res, await python.status(!!r.again));
       if (url.pathname === '/python-pick') return json(res, await python.pick(r.path));
       if (url.pathname === '/python-forget') return json(res, python.forget() ?? null);
       if (url.pathname === '/python-off') return json(res, python.setOff(!!r.on) ?? null);
+      if (url.pathname === '/python-choice') return json(res, python.setChoice(r.choice) ?? null);
+      if (url.pathname === '/own-python-download') return json(res, python.ownDownload() ?? null);
+      if (url.pathname === '/own-python-stop') return json(res, python.ownStop() ?? null);
+      if (url.pathname === '/own-python-remove') return json(res, (await python.ownRemove()) ?? null);
+      if (url.pathname === '/own-python-test') return json(res, (await python.ownTest(r)) ?? null);
       if (url.pathname === '/bloch-draw') return json(res, (await python.drawBloch(r.doc, r.figure, r.v)) ?? null);
       if (url.pathname === '/qiskit-run') return json(res, await python.runQiskit(r.code));
       if (url.pathname === '/free-figure') return json(res, python.freeFigure(r.doc, r.stem, r.taken));

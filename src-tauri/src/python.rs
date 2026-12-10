@@ -36,6 +36,8 @@ pub struct Python {
     pub version: String,
     pub qiskit: String,
     pub matplotlib: String,
+    /// QuTeX's own Python (ownpython.rs, v0.5 step 5).
+    pub own: bool,
 }
 
 /// Where conda keeps its Pythons, under the home folder or not.
@@ -157,6 +159,13 @@ fn tail(text: &str, max: usize) -> String {
     text[start..].to_string()
 }
 
+/// The Python's own folder when `python` is QuTeX's own (it holds
+/// `ownpython::TREE_MARK` from unpacking on).
+fn own_tree(python: &Path) -> Option<PathBuf> {
+    let tree = python.parent()?.parent()?;
+    tree.join(crate::ownpython::TREE_MARK).is_file().then(|| tree.to_path_buf())
+}
+
 /// Runs `python` with `args` in `dir`, for up to `limit`.
 fn run(python: &Path, args: &[&str], dir: &Path, limit: Duration) -> Result<Ran, String> {
     let out_path = dir.join(".stdout");
@@ -164,15 +173,19 @@ fn run(python: &Path, args: &[&str], dir: &Path, limit: Duration) -> Result<Ran,
     let out = fs::File::create(&out_path).map_err(|e| e.to_string())?;
     let err = fs::File::create(&err_path).map_err(|e| e.to_string())?;
     let mut command = Command::new(python);
-    command
-        .args(args)
-        .current_dir(dir)
-        .env("MPLBACKEND", "Agg")
-        .env("PYTHONIOENCODING", "utf-8")
-        .env("PYTHONDONTWRITEBYTECODE", "1")
-        .stdin(Stdio::null())
-        .stdout(out)
-        .stderr(err);
+    command.args(args).current_dir(dir).env("MPLBACKEND", "Agg").env("PYTHONIOENCODING", "utf-8").stdin(Stdio::null()).stdout(out).stderr(err);
+    match own_tree(python) {
+        // QuTeX's own Python keeps its compiled files and matplotlib's
+        // settings in its own folder, and reads nothing of the user's.
+        Some(tree) => {
+            let mpl = tree.parent().unwrap_or(&tree).join("mplconfig");
+            command.env("MPLCONFIGDIR", mpl).env("PYTHONNOUSERSITE", "1").env_remove("PYTHONPATH").env_remove("PYTHONHOME").env_remove("PYTHONSTARTUP");
+        }
+        // The user's own: nothing written into it.
+        None => {
+            command.env("PYTHONDONTWRITEBYTECODE", "1");
+        }
+    }
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let start = Instant::now();
@@ -238,7 +251,23 @@ pub fn check(python: &Path, work: &Path) -> Result<Python, String> {
     let ran = run(python, &["-c", CHECK], &dir.0, TIME_LIMIT)?;
     let v: serde_json::Value = serde_json::from_str(&ran.answer).map_err(|_| why_not(&ran.said))?;
     let field = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
-    Ok(Python { path: python.to_string_lossy().into_owned(), version: field("version"), qiskit: field("qiskit"), matplotlib: field("matplotlib") })
+    Ok(Python { path: python.to_string_lossy().into_owned(), version: field("version"), qiskit: field("qiskit"), matplotlib: field("matplotlib"), own: false })
+}
+
+/// Sets QuTeX's own Python up once, right after it is unpacked (his pick 6 of
+/// 2026-12-09): its packages imported and a sphere drawn, so matplotlib
+/// builds its font list and Python compiles what it runs now, not at the
+/// first sphere. Gives its versions.
+pub fn warm_up(python: &Path, work: &Path) -> Result<Python, String> {
+    let found = check(python, work).map_err(|e| format!("it didn’t run: {e}"))?;
+    let dir = folder(work)?;
+    let ran = run(python, &["-c", "import qiskit_aer, qiskit.qasm2; print('ok')"], &dir.0, TIME_LIMIT)?;
+    if ran.answer != "ok" {
+        return Err(format!("Qiskit Aer didn’t load: {}", last_said(&ran.said)));
+    }
+    let doc = dir.0.join("warm-up.tex");
+    draw_bloch(python, &doc, "figures/warm-up.pdf", [0.0, 0.0, 1.0], work).map_err(|e| format!("it didn’t draw a sphere: {e}"))?;
+    Ok(Python { own: true, ..found })
 }
 
 /// The first Python with qiskit and matplotlib among the candidates.

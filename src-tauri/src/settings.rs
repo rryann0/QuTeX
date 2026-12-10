@@ -8,7 +8,8 @@
 //! Bloch spheres and Qiskit code (v0.3 step 4), and which TeX compiles
 //! (v0.4 step 2), and the windows open when it last quit (v0.4 step 4), and
 //! where each document's PDF window was (v0.5 step 1), and whether the PDF
-//! follows the cursor (v0.5 step 3).
+//! follows the cursor (v0.5 step 3), and which Python: the user's own or
+//! QuTeX's own (v0.5 step 5).
 //! Never in the `.tex`.
 
 use crate::files;
@@ -41,6 +42,11 @@ pub struct Settings {
     /// means QuTeX looks for one (python.rs).
     #[serde(default)]
     pub python: Option<String>,
+    /// Settings' Python choice (v0.5 step 5): "auto" (the user's own Python
+    /// with Qiskit, else QuTeX's own), "yours" or "own" (ownpython.rs,
+    /// `CHOICES`).
+    #[serde(default = "auto")]
+    pub python_choice: String,
     /// Settings' "TeX": "auto" (the installed TeX, else Tectonic),
     /// "installed" or "tectonic" (compile.rs, `TEX_CHOICES`).
     #[serde(default = "auto")]
@@ -88,7 +94,7 @@ fn auto() -> String {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false, python: None, tex: auto(), reopen: Vec::new(), hidden_samples: Vec::new(), pdf_windows: BTreeMap::new(), follow_cursor: on() }
+        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false, python: None, python_choice: auto(), tex: auto(), reopen: Vec::new(), hidden_samples: Vec::new(), pdf_windows: BTreeMap::new(), follow_cursor: on() }
     }
 }
 
