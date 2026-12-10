@@ -723,11 +723,19 @@ try {
     return td ? (td as HTMLElement).innerText.trim() : null;
   });
   check('→ from the cell before puts the cursor in a LaTeX cell, which shows its LaTeX', arrowed?.startsWith('\\shortstack') === true && (await drawn()) === 11, `  ${arrowed}`);
-  // With the whole table selected, a click on a drawn cell's empty part, held
-  // and moved a little as a hand does while the cell grows under it: the
-  // cursor goes to that cell's end (not a drag across cells), and WebKit
-  // doesn't go on painting the LaTeX shown as selected (texCells.ts).
+  // The table selected leaves no text selected in the page, so macOS's
+  // Writing Tools put no button over it (quietSelection.ts, his yes of
+  // 2026-12-09).
   await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  const quietTable = await page.evaluate(() => {
+    const s = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor.state.selection as { node?: { type: { name: string } } };
+    return { node: s.node?.type.name ?? null, collapsed: document.getSelection()?.isCollapsed ?? false };
+  });
+  check('the table selected, no text is selected in the page', quietTable.node === 'table' && quietTable.collapsed, `  ${JSON.stringify(quietTable)}`);
+  // With the table selected, a click on a drawn cell's empty part, held and
+  // moved a little as a hand does while the cell grows under it: the cursor
+  // goes to that cell's end, not a drag across cells (texCells.ts).
   const stack = page.locator('.tbl td[data-tex]').first();
   const box = (await stack.boundingBox())!;
   await page.mouse.move(box.x + 8, box.y + box.height - 8);
@@ -741,6 +749,12 @@ try {
     return { kind: s.constructor.name, empty: s.empty, tex: s.$from.parent.attrs.tex as boolean, atEnd: s.from === s.$from.end(), text: s.$from.parent.textContent };
   });
   check('the table selected, a click on a drawn cell puts the cursor at its end', landed.kind === 'TextSelection' && landed.empty && landed.tex && landed.atEnd && landed.text.startsWith('\\shortstack'), `  ${JSON.stringify(landed)}`);
+  // With everything selected (⌘A), a click into a LaTeX cell: WebKit doesn't
+  // go on painting the LaTeX it shows as selected (texCells.ts).
+  await page.keyboard.press('Meta+a');
+  await page.waitForTimeout(200);
+  await stack.locator('.tex-printed').click();
+  await page.waitForTimeout(300);
   const shot = await page.screenshot({ clip: (await stack.boundingBox())! });
   const painted = await page.evaluate(async (b64) => {
     const img = new Image();
@@ -756,7 +770,43 @@ try {
     for (let i = 0; i < d.length; i += 4) if (d[i + 2] > 200 && d[i] < 200 && d[i + 2] - d[i] > 40) n++;
     return n;
   }, shot.toString('base64'));
-  check('…and its LaTeX isn’t painted as selected', painted === 0, `  ${painted} selection-blue pixels`);
+  const into = await stack.innerText();
+  check('everything selected, a click into a LaTeX cell shows its LaTeX not painted as selected', into.startsWith('\\shortstack') && painted === 0, `  ${painted} selection-blue pixels; ${into.slice(0, 20)}`);
+
+  // A selected block leaves the page's caret where ProseMirror doesn't read
+  // it, so the browser's selection comes to rest. v0.4 step 1 left it inside
+  // the block: ProseMirror read it and wrote its own back, and the caret was
+  // put back, without end while an equation was selected (quietSelection.ts,
+  // found 2026-12-09).
+  for (const [file, kind] of [['grover-sample.tex', 'equation'], ['tables-latex.tex', 'table'], ['images.tex', 'image'], ['circuits.tex', 'circuit'], ['theorems-ieee.tex', 'theorem']] as const) {
+    await open(page, file);
+    await page.evaluate((kind) => {
+      const ed = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor;
+      let pos = -1;
+      ed.state.doc.forEach((n, p) => {
+        if (pos < 0 && n.type.name === kind) pos = p;
+      });
+      ed.chain().focus().setNodeSelection(pos).run();
+    }, kind);
+    await page.waitForTimeout(200);
+    const rest = await page.evaluate(async () => {
+      let changes = 0;
+      const count = () => changes++;
+      document.addEventListener('selectionchange', count);
+      await new Promise((r) => setTimeout(r, 400));
+      document.removeEventListener('selectionchange', count);
+      const s = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor.state.selection as { node?: { type: { name: string } } };
+      return { node: s.node?.type.name ?? null, collapsed: document.getSelection()?.isCollapsed ?? false, changes };
+    });
+    check(`the ${kind} selected: no text is selected in the page, and the selection rests`, rest.node === kind && rest.collapsed && rest.changes === 0, `  ${JSON.stringify(rest)}`);
+    await page.locator('.blocks p.block').first().click({ position: { x: 3, y: 6 } });
+    await page.waitForTimeout(200);
+    const away = await page.evaluate(() => {
+      const s = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor.state.selection;
+      return { kind: s.constructor.name, empty: s.empty, block: s.$from.parent.type.name };
+    });
+    check(`the ${kind} selected, a click on a paragraph puts the cursor in it`, away.kind === 'TextSelection' && away.empty && away.block === 'paragraph', `  ${JSON.stringify(away)}`);
+  }
 } finally {
   await browser.close();
   await server.close();

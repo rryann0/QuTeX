@@ -275,13 +275,13 @@ try {
     page.evaluate(() => {
       const s = getSelection()!;
       const ed = (window as unknown as { qutexEditor: { state: { selection: { toJSON(): { type: string } } } } }).qutexEditor;
-      return { text: s.toString(), collapsed: s.isCollapsed, inBlock: !!s.anchorNode && !!document.querySelector('.b-refs')?.contains(s.anchorNode), app: ed.state.selection.toJSON().type };
+      return { text: s.toString(), collapsed: s.isCollapsed, quiet: !!(s.anchorNode as Element | null)?.closest?.('.quiet-caret'), app: ed.state.selection.toJSON().type };
     });
   const clicked = await until(pageSelection, (q) => q.collapsed);
-  check('selected, the block leaves no text selected in the page, and stays selected', clicked.collapsed && clicked.inBlock && clicked.text === '' && clicked.app === 'node', JSON.stringify(clicked));
+  check('selected, the block leaves no text selected in the page, and stays selected', clicked.collapsed && clicked.quiet && clicked.text === '' && clicked.app === 'node', JSON.stringify(clicked));
   await page.locator('.b-refs .refs-list li').nth(2).dblclick();
   const doubled = await until(pageSelection, (q) => q.collapsed);
-  check('a double click on the list does the same (and opens the panel)', doubled.collapsed && doubled.inBlock && doubled.text === '' && doubled.app === 'node' && (await panel(page).count()) === 1, JSON.stringify(doubled));
+  check('a double click on the list does the same (and opens the panel)', doubled.collapsed && doubled.quiet && doubled.text === '' && doubled.app === 'node' && (await panel(page).count()) === 1, JSON.stringify(doubled));
   await page.keyboard.press('Escape');
   await selectReferences(page);
   await page.keyboard.press('Enter');

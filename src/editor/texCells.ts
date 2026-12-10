@@ -104,8 +104,9 @@ function build(state: EditorState, editing: number | null, ns: NumbersState | un
 
 export const texCellsKey = new PluginKey('texCells');
 
-// WebKit's slip: when the selection before covered a cell (the whole table
-// selected, or everything) and the cursor then goes into it, the LaTeX the
+// WebKit's slip: when the browser's selection before covered a cell
+// (everything selected by ⌘A; a selected table no longer spreads it, by
+// quietSelection.ts) and the cursor then goes into it, the LaTeX the
 // cell starts to show is painted as still selected, until the cell is laid
 // out afresh. So the cells showing their LaTeX leave the layout for a moment
 // and come back. A style sheet outside the editor does it, so ProseMirror
