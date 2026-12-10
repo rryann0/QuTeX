@@ -368,6 +368,45 @@ for (const [file, word, expect] of [
   await page.close();
 }
 
+// ---- A paragraph's last line led by a formula ----
+// TeX breaks "a $\theta$-rotation." at its hyphen in one paragraph and not
+// in the other (both TeXs, measured 2026-12-09). Alone on the last line,
+// "rotation." is recorded on the equation's first line and given back by
+// its text; "θ-rotation." stays its paragraph's, as the formula's own
+// pieces carry the paragraph's line.
+{
+  const filler = 'the state turns by an angle each time the oracle and the diffusion step are applied in turn so that after a few steps'.split(' ');
+  const text = ['\\documentclass{article}', '\\begin{document}', ...[11, 12].flatMap((n) => ['', `Case ${n}: ${filler.slice(0, n).join(' ')} gives a $\\theta$-rotation.`, '\\begin{equation}', '  U = R(\\theta)', '\\end{equation}']), '', '\\end{document}', ''].join('\n');
+  const page = await context.newPage();
+  await page.goto(`http://localhost:${PORT}/`);
+  await open(page, 'formula-last.tex', text);
+  await inPage(page, (q) => q.setLayout('panes'), null);
+  await compiled(page);
+  await page.waitForSelector('.rightpane canvas.pdf-page[data-rendered="yes"]', { timeout: 15000 });
+  const words = await pdfWords(page);
+  const alone = (w: Word) => words.filter((o) => o.page === w.page && Math.abs(o.y - w.y) < 1).length;
+  const ends = words.filter((w) => /rotation\.$/.test(w.text));
+  const lone = ends.find((w) => w.text === 'rotation.' && alone(w) === 1);
+  const led = ends.find((w) => w.text !== 'rotation.' && alone(w) <= 2 && words.some((o) => o.page === w.page && Math.abs(o.y - w.y) < 1 && o.text.startsWith('θ')));
+  check('the test text still sets “rotation.” alone and “θ-rotation.” alone', !!lone && !!led, JSON.stringify(ends.map((w) => [w.text, alone(w)])));
+  for (const [w, n] of [[lone, 11], [led, 12]] as const) {
+    if (!w) continue;
+    await clickWord(page, { ...w, x: w.x + 60 });
+    await page.waitForTimeout(400);
+    const c = await cursor(page);
+    check(`case ${n}: right of its last line, the paragraph’s end`, c.type === 'paragraph' && c.after === '' && c.text.startsWith(`Case ${n}`), JSON.stringify(c));
+    await page.waitForTimeout(300);
+    check(`case ${n}: the bar takes in its last line`, (await page.locator('.sync-bar').count()) >= 1 && (await beside(page, '.sync-bar', w)));
+    // The equation after it: selected, its bar without that line.
+    const eq = words.filter((o) => o.page === w.page && o.y > w.y && o.text === '(' + (n - 10) + ')')[0] ?? words.find((o) => o.page === w.page && o.y > w.y + 5);
+    await clickWord(page, eq);
+    await page.waitForTimeout(400);
+    const e = await cursor(page);
+    check(`case ${n}: the equation after it, and its bar leaves the line out`, e.type === 'equation' && e.selected && !(await beside(page, '.sync-bar', w)), JSON.stringify(e));
+  }
+  await page.close();
+}
+
 // ---- Page's PDF window ----
 {
   const page = await context.newPage();

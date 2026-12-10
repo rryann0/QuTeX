@@ -485,6 +485,8 @@ describe('the editor', () => {
       return state.doc.textBetween(selection.from, selection.$from.end());
     };
     expect(at({ before: 'the ', after: 'marked item with', near: 1 })).toMatch(/^marked item with/);
+    // Past the paragraph's last word: its end, after the full stop.
+    expect(at({ before: 'with high probability after about π 4 √N queries.', after: '2 One iteration', near: 1 })).toBe('');
     expect(at({ before: 'is ', after: 'marked. Checking', near: 0 })).toMatch(/^marked\. Checking/);
     // Text not found: as far in as the line clicked, at a word's start.
     const { selection: far } = selectionFor(state, id, { before: 'qqqq', after: 'zzzz', near: 0.75 })!;

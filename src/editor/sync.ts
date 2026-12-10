@@ -83,7 +83,8 @@ export function selectionFor(state: EditorState, id: string, spot?: TextSpot): {
     const letters = blockLetters(node, pos);
     const i = findSpot(letters, spot.before, spot.after, spot.near);
     if (i !== null && letters.at.length) {
-      const at = i < letters.at.length ? letters.at[i] : letters.at[letters.at.length - 1] + 1;
+      // Past the block's last letter: its end, after the closing full stop.
+      const at = i < letters.at.length ? letters.at[i] : pos + node.nodeSize - 1;
       return { selection: TextSelection.create(state.doc, at), pos };
     }
     if (spot.near !== undefined && letters.at.length) {
