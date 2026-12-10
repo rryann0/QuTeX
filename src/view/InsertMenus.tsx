@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
-import { Atom, ChevronDown, Code, FileCode, Image, Orbit } from 'lucide-react';
+import { Atom, Check, ChevronDown, Code, FileCode, Image, Orbit } from 'lucide-react';
 import { insertBlock } from '../editor/commands.ts';
 import { pasteQasm } from '../editor/circuits.ts';
 import { storageOf } from '../editor/plugins.ts';
@@ -17,15 +17,17 @@ import { usePythonStatus } from './pythonStatus.ts';
 
 const keep = (e: React.MouseEvent) => e.preventDefault();
 
-interface Item {
+export interface Item {
   label: string;
   kind: string; // its colour (styles.css)
   icon: ReactNode;
   pick: () => void;
+  checked?: boolean; // one of a choice (a table's Lines menu): a tick in the icon's place when picked
+  disabled?: boolean;
 }
 
 // Closes on a click elsewhere, on Esc, and when the keyboard leaves it.
-function useDismiss(open: boolean, box: React.RefObject<HTMLElement | null>, close: (back: boolean) => void) {
+export function useDismiss(open: boolean, box: React.RefObject<HTMLElement | null>, close: (back: boolean) => void) {
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && close(false);
@@ -48,13 +50,13 @@ function useDismiss(open: boolean, box: React.RefObject<HTMLElement | null>, clo
 }
 
 // A menu of items under a button: ↑ ↓ move, Return picks, Esc closes.
-function Menu({ label, items, onClose }: { label: string; items: Item[]; onClose: (back: boolean) => void }) {
+export function Menu({ label, items, onClose }: { label: string; items: Item[]; onClose: (back: boolean) => void }) {
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => list.current?.querySelector<HTMLButtonElement>('button')?.focus(), []);
+  useEffect(() => list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus(), []);
   const move = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
-    const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
+    const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
     buttons[(at + (e.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length]?.focus();
   };
@@ -65,7 +67,9 @@ function Menu({ label, items, onClose }: { label: string; items: Item[]; onClose
           key={it.label}
           type="button"
           tabIndex={-1}
-          role="menuitem"
+          role={it.checked === undefined ? 'menuitem' : 'menuitemradio'}
+          aria-checked={it.checked}
+          disabled={it.disabled}
           className="pop-item"
           data-kind={it.kind}
           onMouseDown={keep}
@@ -75,7 +79,7 @@ function Menu({ label, items, onClose }: { label: string; items: Item[]; onClose
           }}
         >
           <span className="pop-icon" aria-hidden>
-            {it.icon}
+            {it.checked === undefined ? it.icon : it.checked && <Check size={15} />}
           </span>
           {it.label}
         </button>

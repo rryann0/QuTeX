@@ -1,0 +1,98 @@
+% Table blocks (sample content, v0.5 step 4): booktabs and \hline rules,
+% l, c, r and p columns with | and @{} between, a size and spacing lines,
+% the caption above and below, a label in the caption, cells the inline
+% markup doesn't cover, and two tables that stay raw LaTeX.
+\documentclass{article}
+\usepackage{amsmath}
+\usepackage{braket}
+\usepackage{booktabs}
+
+\begin{document}
+
+\section{Gates and iterations}
+
+Table~\ref{tab:gates} lists the gates of Grover's search on three qubits, and Table~\ref{tab:iterations} the iterations it needs.
+
+\begin{table}[ht]
+  \centering
+  \caption{The gates of one iteration.}
+  \label{tab:gates}
+  \begin{tabular}{lcc}
+    \toprule
+    \textbf{Gate} & \textbf{Qubits} & \textbf{Matrix} \\
+    \midrule
+    Hadamard      & 1               & $\frac{1}{\sqrt{2}}\begin{pmatrix}1&1\\1&-1\end{pmatrix}$ \\
+    $X$           & 1               & $\begin{pmatrix}0&1\\1&0\end{pmatrix}$ \\
+    CNOT          & 2               & see Section~\ref{sec:gates} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{|c|c|c|}
+\hline
+$n$ & $N = 2^n$ & Iterations \\ \hline
+3 & 8 & 2 \\ \hline
+4 & 16 & 3 \\ \hline
+5 & 32 & 4 \\ \hline
+\end{tabular}
+\caption{Iterations $\lfloor \frac{\pi}{4}\sqrt{N} \rfloor$ for $n$ qubits.}
+\label{tab:iterations}
+\end{table}
+
+\section{The chance of success}\label{sec:gates}
+
+\begin{table*}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \renewcommand{\arraystretch}{1.2}
+  \caption{The chance of measuring the marked item after the iterations of Table~\ref{tab:iterations}.\label{tab:chance}}
+  \begin{tabular}{@{}rrp{5cm}@{}}
+    \toprule
+    $N$ & Chance & Note \\
+    \cmidrule(lr){1-2}
+    8  & 0.9453 & Two iterations; a third would overshoot. \\
+    16 & 0.9613 & \\
+    32 & 0.9992 & The closest of the four to $1$. \\
+    64 & 0.9966 & \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\begin{table}
+  \begin{tabular}{l||r}
+    \hline\hline
+    Register & Width\,(qubits) \\[2pt]
+    \cline{2-2}
+    \texttt{q} & 3 \\
+    \addlinespace[4pt]
+    \texttt{anc} & 1
+  \end{tabular}
+\end{table}
+
+These two stay raw LaTeX: one merges cells, the other has a comment.
+
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{lcc}
+    \toprule
+    & \multicolumn{2}{c}{Qubits} \\
+    Gate & control & target \\
+    \midrule
+    CNOT & 1 & 1 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{ll}
+    Gate & Qubits \\
+    % Toffoli & 3 \\
+    $H$ & 1 \\
+  \end{tabular}
+\end{table}
+
+\end{document}

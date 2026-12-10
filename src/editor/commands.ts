@@ -12,6 +12,7 @@ import { currentKey, currentTopPos, startInlineMath, storageOf } from './plugins
 import { insertCircuit } from './circuits.ts';
 import { envFor } from '../latex/theorem.ts';
 import { insertTheorem, proofEnv, theoremsIn } from './theorems.ts';
+import { insertTable } from './tables.ts';
 
 export type Style = 'paragraph' | 1 | 2 | 3;
 
@@ -77,7 +78,7 @@ export function setStyle(editor: Editor, style: Style) {
 // A theorem by the name it prints ('thm:Lemma'), in the document's own
 // environment for that name when it has one; 'proof' as the document's
 // proof is written.
-export type InsertKind = 'paragraph' | 'equation' | 'list' | 'raw' | 'circuit' | 'image' | 'bloch' | 'references' | 'proof' | `thm:${string}` | 1 | 2 | 3;
+export type InsertKind = 'paragraph' | 'equation' | 'list' | 'raw' | 'circuit' | 'image' | 'bloch' | 'table' | 'references' | 'proof' | `thm:${string}` | 1 | 2 | 3;
 
 // Inserts a new block after the block holding the cursor, or in place of an
 // empty paragraph, and puts the cursor in it. An equation opens for typing
@@ -86,6 +87,7 @@ export type InsertKind = 'paragraph' | 'equation' | 'list' | 'raw' | 'circuit' |
 // State panel (the window finds it a file in figures/ first).
 export function insertBlock(editor: Editor, kind: InsertKind, latex = '') {
   if (kind === 'circuit') return insertCircuit(editor.view);
+  if (kind === 'table') return insertTable(editor);
   if (kind === 'image') return void storageOf(editor.storage).images?.pick();
   if (kind === 'bloch') return void storageOf(editor.storage).bloch?.insert();
   if (kind === 'references') return void storageOf(editor.storage).references?.insert();

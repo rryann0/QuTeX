@@ -1,0 +1,36 @@
+% Table cells kept as LaTeX (sample content, v0.5 step 4): siunitx's numbers
+% and units, an accent, a typewriter name, lines stacked in a cell, a minus
+% set out to the left, a strut, and the file's own macro. The editor draws
+% each as printed, and shows its LaTeX while the cursor is in it.
+\documentclass{article}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\newcommand{\qpu}[1]{\textsc{qpu}-#1}
+
+\begin{document}
+
+\section{Two devices}
+
+Table~\ref{tab:devices} compares the two devices; Section~\ref{sec:fits} says how the times were fitted.
+
+\begin{table}[ht]
+  \centering
+  \caption{Coherence and gate times of the two devices.}
+  \label{tab:devices}
+  \begin{tabular}{lrrl}
+    \toprule
+    Device & \shortstack{$T_1$\\(\si{\micro\second})} & Gate time & Fit \\
+    \midrule
+    \qpu{A} & \num{133.9} & \SI{24.0}{\nano\second} & Pad\'{e}, Section~\ref{sec:fits} \\
+    \qpu{B} & \num{12345.6} & \SI{68.2}{\nano\second} & \texttt{echo\_fit} \\
+    Change & \llap{$-$}\num{12.5} & \SI{1.2+-0.3}{\percent} & \rule[-1ex]{0pt}{3.5ex}a taller row \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Fits}\label{sec:fits}
+
+Each time is the mean of ten runs.
+
+\end{document}

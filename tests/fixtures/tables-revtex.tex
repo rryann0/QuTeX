@@ -1,0 +1,27 @@
+% A table block in REVTeX (sample content, v0.5 step 4): ruledtabular, the
+% caption above, numbered TABLE I, and \ref printing I.
+\documentclass[aps,pra,reprint]{revtex4-2}
+\usepackage{amsmath}
+
+\begin{document}
+
+\title{Tables}
+\maketitle
+
+\section{Gates}
+
+Table~\ref{tab:revtex-gates} lists two gates.
+
+\begin{table}
+\caption{\label{tab:revtex-gates}Two single-qubit gates.}
+\begin{ruledtabular}
+\begin{tabular}{lc}
+Gate & Qubits \\
+\hline
+Hadamard & 1 \\
+Pauli $X$ & 1 \\
+\end{tabular}
+\end{ruledtabular}
+\end{table}
+
+\end{document}

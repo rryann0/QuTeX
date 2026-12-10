@@ -12,6 +12,8 @@ import { CIRCUIT_PACKAGES } from '../latex/circuit.ts';
 import { HISTOGRAM_PACKAGES } from '../latex/histogram.ts';
 import { IMAGE_PACKAGES } from '../latex/image.ts';
 import { BLOCH_PACKAGES } from '../latex/bloch.ts';
+import { tablePackages } from '../latex/table.ts';
+import type { TableRule } from '../latex/table.ts';
 
 const KET = /\\(ket|bra|braket|Ket|Bra|Braket)(?![A-Za-z])/;
 // amsmath's in inline math: its matrices and cases (the |ψ⟩ menu puts a
@@ -21,7 +23,8 @@ const AMS = /\\begin\{(pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|matrix|smallmatri
 // What a top-level block needs: amsmath for an equation (equation*, align),
 // \eqref and amsmath's own in inline math, braket for \ket and \bra in math,
 // enumitem for a lettered list, TikZ, quantikz2 and adjustbox for a circuit,
-// pgfplots for a histogram, graphicx for an image.
+// pgfplots for a histogram, graphicx for an image, booktabs for a table with
+// its rules.
 export function nodeNeeds(node: PMNode): Package[] {
   const needs = new Set<Package>();
   const math = (latex: unknown) => {
@@ -40,6 +43,7 @@ export function nodeNeeds(node: PMNode): Package[] {
     else if (n.type.name === 'histogram') for (const p of HISTOGRAM_PACKAGES) needs.add(p);
     else if (n.type.name === 'image') for (const p of IMAGE_PACKAGES) needs.add(p);
     else if (n.type.name === 'bloch') for (const p of BLOCH_PACKAGES) needs.add(p);
+    else if (n.type.name === 'table') for (const p of tablePackages({ rules: a.rules as TableRule[][] })) needs.add(p);
   };
   visit(node);
   node.descendants((n) => void visit(n));

@@ -9,7 +9,7 @@
 import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
 import { NEW_CIRCUIT_QASM } from '../latex/circuit.ts';
 
-export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'front', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram', 'image', 'bloch', 'references', 'theorem'] as const;
+export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'front', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram', 'image', 'bloch', 'references', 'theorem', 'table'] as const;
 
 // The blocks that are figures with a caption typed under their picture.
 export const FIGURES = new Set(['circuit', 'histogram', 'image', 'bloch']);
@@ -415,6 +415,88 @@ const References = Node.create({
   renderHTML: ({ HTMLAttributes }) => ['section', mergeAttributes({ class: 'block b-refs', 'data-type': 'references', 'data-kind': 'References' }, HTMLAttributes)],
 });
 
+// A table (docs/SPEC.md, "Table"; src/latex/table.ts): its caption and its
+// grid of cells, in the file's order (above, as tables mostly have it, or
+// below). What the tabular's column list says, the rules between its rows,
+// the lines around the tabular (`frame`: \centering, \small and the like) and
+// the float's settings are attributes; a row's \\[2pt] is its own.
+const Table = Node.create({
+  name: 'table',
+  group: 'block',
+  content: 'tableCaption tableGrid | tableGrid tableCaption',
+  isolating: true,
+  defining: true,
+  selectable: true,
+  // No gap cursor between a table's parts or its cells: → at a cell's end
+  // goes straight to the next cell, as in Tiptap's own tables.
+  allowGapCursor: false,
+  addAttributes: () => ({
+    placement: json('placement', 'ht'),
+    wide: json('wide', false),
+    frame: json('frame', ['centering', 'caption', 'label', 'tabular']),
+    label: json('label', null),
+    ruled: json('ruled', false),
+    columns: json('columns', []),
+    seps: json('seps', []),
+    rules: json('rules', []),
+  }),
+  parseHTML: () => [{ tag: 'div[data-type="table"]' }],
+  renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes({ class: 'block b-table', 'data-type': 'table', 'data-kind': 'Table' }, HTMLAttributes), 0],
+});
+
+// A table's caption, typed like a paragraph; "Table 1:" before it is drawn
+// from the numbers (plugins.ts).
+const TableCaption = Node.create({
+  name: 'tableCaption',
+  content: 'inline*',
+  isolating: true,
+  parseHTML: () => [{ tag: 'div.tbl-caption', contentElement: '.caption-text' }],
+  renderHTML: () => ['div', { class: 'tbl-caption' }, ['span', { class: 'caption-text' }, 0]],
+});
+
+// The grid, its rows and cells, as prosemirror-tables knows them (their
+// roles, below), which gives the cell selection and the keys between cells.
+const TableGrid = Node.create({
+  name: 'tableGrid',
+  content: 'tableRow+',
+  isolating: true,
+  allowGapCursor: false,
+  parseHTML: () => [{ tag: 'table' }],
+  renderHTML: () => ['div', { class: 'tbl-scroll' }, ['table', { class: 'tbl' }, ['tbody', 0]]],
+});
+const TableRow = Node.create({
+  name: 'tableRow',
+  content: 'tableCell+',
+  allowGapCursor: false,
+  addAttributes: () => ({ space: json('space', null) }),
+  parseHTML: () => [{ tag: 'tr' }],
+  renderHTML: ({ HTMLAttributes }) => ['tr', HTMLAttributes, 0],
+});
+// A cell: inline markup as in a paragraph; or, with `tex`, LaTeX the inline
+// markup doesn't cover, kept as typed and shown as code. colspan, rowspan and
+// colwidth are prosemirror-tables' own; a table with merged cells stays raw
+// LaTeX, so they are always 1, 1 and none.
+const TableCell = Node.create({
+  name: 'tableCell',
+  content: 'inline*',
+  isolating: true,
+  addAttributes: () => ({
+    tex: { default: false, parseHTML: (el) => el.getAttribute('data-tex') === 'true', renderHTML: (a) => (a.tex ? { 'data-tex': 'true' } : {}) },
+    colspan: { default: 1, parseHTML: () => 1, renderHTML: () => ({}) },
+    rowspan: { default: 1, parseHTML: () => 1, renderHTML: () => ({}) },
+    colwidth: { default: null, parseHTML: () => null, renderHTML: () => ({}) },
+  }),
+  parseHTML: () => [{ tag: 'td' }, { tag: 'th' }],
+  renderHTML: ({ HTMLAttributes }) => ['td', HTMLAttributes, 0],
+});
+
+// prosemirror-tables finds the grid, rows and cells by their spec's tableRole.
+const ROLES: Record<string, string> = { tableGrid: 'table', tableRow: 'row', tableCell: 'cell' };
+const TableRoles = Extension.create({
+  name: 'tableRoles',
+  extendNodeSchema: (ext) => (ext.name in ROLES ? { tableRole: ROLES[ext.name] } : {}),
+});
+
 // Inline math, $…$ or \(…\).
 const MathInline = Node.create({
   name: 'math',
@@ -507,6 +589,12 @@ export const schemaExtensions = [
   Image,
   Bloch,
   References,
+  Table,
+  TableCaption,
+  TableGrid,
+  TableRow,
+  TableCell,
+  TableRoles,
   MathInline,
   Ref,
   RunIn, // first, so a run-in title made of several styles is one bold span

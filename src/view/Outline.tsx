@@ -1,6 +1,6 @@
 // The outline in the sidebar: the title, the abstract, headings with their
 // numbers, theorems (not proofs) with theirs, numbered equations (in a
-// theorem too), figures and the References block, in document order.
+// theorem too), figures, tables and the References block, in document order.
 // Clicking one goes there.
 
 import type { Editor } from '@tiptap/core';
@@ -80,6 +80,10 @@ function outlineItems(state: EditorState): Item[] {
       const n = numbers.figure.get(id);
       const what = name === 'bloch' ? 'Bloch sphere' : name;
       items.push({ kind: name, label: n ? `Figure ${n}, ${what}` : `${what[0].toUpperCase()}${what.slice(1)}, no caption`, num: '', depth: 1, pos, active: false });
+    } else if (name === 'table') {
+      // Numbered at its caption too: Table 1 (IEEE and REVTeX: Table I).
+      const n = numbers.table.get(id);
+      items.push({ kind: name, label: n ? `Table ${n}` : 'Table, no caption', num: '', depth: 1, pos, active: false });
     } else if (name === 'references') {
       // No dot: the row's word says what it is (his pick of 2026-12-07).
       items.push({ kind: name, label: 'References', num: '', depth: 0, pos, active: false });
@@ -98,8 +102,8 @@ export function Outline({ editor }: { editor: Editor }) {
     const { state, view } = editor;
     const node = state.doc.nodeAt(pos);
     if (!node) return;
-    // A figure is selected whole; its caption could be empty.
-    const sel = node.isAtom || FIGURES.has(node.type.name) ? NodeSelection.create(state.doc, pos) : TextSelection.near(state.doc.resolve(pos + 1));
+    // A figure or a table is selected whole; its caption could be empty.
+    const sel = node.isAtom || FIGURES.has(node.type.name) || node.type.name === 'table' ? NodeSelection.create(state.doc, pos) : TextSelection.near(state.doc.resolve(pos + 1));
     view.dispatch(state.tr.setSelection(sel));
     (view.nodeDOM(pos) as HTMLElement | null)?.scrollIntoView({ block: 'center' });
     view.focus();

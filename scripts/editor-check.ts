@@ -10,6 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { webkit } from 'playwright';
 import type { Page } from 'playwright';
+import { readDocument } from '../src/latex/read.ts';
+import { tableLatex } from '../src/latex/table.ts';
+import type { TableData } from '../src/latex/table.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fixtures = new URL('../tests/fixtures/', import.meta.url);
@@ -72,6 +75,18 @@ const active = (page: Page) =>
   });
 
 type Case = { name: string; file: string; run: (page: Page) => Promise<void>; expect: (original: string) => string };
+
+// The file with its `n`th table (from 0) changed and written fresh, as the
+// editor writes an edited table (src/latex/table.ts; its exact output is
+// checked in tests/table.test.ts).
+function freshTable(t: string, n: number, change: (d: TableData) => void): string {
+  const b = readDocument(t).blocks.filter((x) => x.kind === 'table')[n] as TableData & { source: string };
+  const d = structuredClone(b);
+  change(d);
+  return t.replace(b.source, tableLatex(d, '\n'));
+}
+const plain = (text: string) => ({ content: text ? [{ type: 'text' as const, text, marks: [] }] : [] });
+const emptyRow = (n: number) => ({ cells: Array.from({ length: n }, () => plain('')) });
 
 const cases: Case[] = [
   {
@@ -484,6 +499,160 @@ const cases: Case[] = [
     },
     expect: (t) => t.replace('\\end{IEEEkeywords}\n', '\\end{IEEEkeywords}\n\nThen.\n'),
   },
+  // Table blocks (v0.5 step 4): typing in cells, the keys, and the block's
+  // controls by real clicks.
+  {
+    name: 'a cell kept as LaTeX, clicked, takes what is typed into its LaTeX',
+    file: 'tables-latex.tex',
+    run: async (page) => {
+      await page.locator('.tex-printed', { hasText: '24.0' }).click();
+      await page.keyboard.type('!');
+    },
+    expect: (t) => freshTable(t, 0, (d) => void (d.rows[1].cells[2] = { latex: '\\SI{24.0}{\\nano\\second}!' })),
+  },
+  {
+    name: 'typing in a table’s cell writes that table fresh',
+    file: 'tables.tex',
+    run: async (page) => {
+      await cursorAt(page, 'CNOT');
+      await page.keyboard.type(' gate');
+    },
+    expect: (t) => freshTable(t, 0, (d) => void (d.rows[3].cells[0] = plain('CNOT gate'))),
+  },
+  {
+    name: 'Tab selects the next cell’s text, which typing replaces, bold kept',
+    file: 'tables.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Qubits');
+      await page.keyboard.press('Tab');
+      await page.keyboard.type('Unitary');
+    },
+    expect: (t) => freshTable(t, 0, (d) => void (d.rows[0].cells[2] = { content: [{ type: 'text', text: 'Unitary', marks: ['bold'] }] })),
+  },
+  {
+    name: 'Tab in a table’s last cell makes a row, with the grid’s rules',
+    file: 'tables.tex',
+    run: async (page) => {
+      await cursorAt(page, '32');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await page.keyboard.type('6');
+      await page.keyboard.press('Tab');
+      await page.keyboard.type('64');
+      await page.keyboard.press('Tab');
+      await page.keyboard.type('6');
+    },
+    expect: (t) =>
+      freshTable(t, 1, (d) => {
+        d.rows.push({ cells: ['6', '64', '6'].map(plain) });
+        d.rules.push([{ kind: 'hline' }]);
+      }),
+  },
+  {
+    name: '↩ in a table’s last row goes to a new line after it',
+    file: 'tables.tex',
+    run: async (page) => {
+      await cursorAt(page, 'CNOT');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('After.');
+    },
+    expect: (t) => t.replace('    \\bottomrule\n  \\end{tabular}\n\\end{table}\n', '    \\bottomrule\n  \\end{tabular}\n\\end{table}\n\nAfter.\n'),
+  },
+  {
+    name: 'Esc in a cell selects the table; Backspace removes it',
+    file: 'tables.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Register');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Backspace');
+    },
+    expect: (t) => t.replace(/\n\\begin\{table\}\n {2}\\begin\{tabular\}\{l\|\|r\}[\s\S]*?\\end\{table\}\n/, ''),
+  },
+  {
+    name: 'Row ▾ Insert row below, clicked, puts an empty row under the cursor’s',
+    file: 'tables.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Hadamard');
+      await page.getByRole('button', { name: 'Row', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Insert row below' }).click();
+      await page.keyboard.type('S');
+    },
+    expect: (t) =>
+      freshTable(t, 0, (d) => {
+        d.rows.splice(2, 0, { cells: [plain('S'), plain(''), plain('')] });
+        d.rules.splice(2, 0, []);
+      }),
+  },
+  {
+    name: 'Column ▾ Delete column, clicked, takes the cursor’s column out',
+    file: 'tables.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Iterations');
+      await page.getByRole('button', { name: 'Column', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Delete column C' }).click();
+    },
+    expect: (t) =>
+      freshTable(t, 1, (d) => {
+        d.columns.pop();
+        d.seps.pop();
+        for (const r of d.rows) r.cells.pop();
+      }),
+  },
+  {
+    name: 'Lines ▾ Grid, clicked, rules every row and column',
+    file: 'tables.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Hadamard');
+      await page.getByRole('button', { name: 'Lines', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: 'Grid' }).click();
+    },
+    expect: (t) =>
+      freshTable(t, 0, (d) => {
+        d.seps = ['|', '|', '|', '|'];
+        d.rules = d.rules.map(() => [{ kind: 'hline' }]);
+      }),
+  },
+  {
+    name: 'the alignment buttons align the cursor’s column',
+    file: 'tables.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Hadamard');
+      await page.getByRole('radio', { name: 'Right' }).click();
+    },
+    expect: (t) => freshTable(t, 0, (d) => void (d.columns[0] = { align: 'r' })),
+  },
+  {
+    name: 'Table in the toolbar puts in a table, and \\usepackage{booktabs} for its rules',
+    file: 'grover-sample.tex',
+    run: async (page) => {
+      await cursorAt(page, 'queries.');
+      await page.keyboard.press('Enter');
+      await page.getByRole('button', { name: 'Table', exact: true }).click();
+      await page.keyboard.type('Gate');
+    },
+    expect: (t) =>
+      t
+        .replace('\\usetikzlibrary{quantikz2}\n', '\\usetikzlibrary{quantikz2}\n\\usepackage{booktabs}\n')
+        .replace(
+          'queries.\n',
+          'queries.\n\n' +
+            tableLatex(
+              {
+                kind: 'table',
+                placement: 'ht',
+                wide: false,
+                frame: ['centering', 'caption', 'label', 'tabular'],
+                ruled: false,
+                columns: [{ align: 'l' }, { align: 'l' }, { align: 'l' }],
+                seps: ['', '', '', ''],
+                rows: [{ cells: [plain('Gate'), plain(''), plain('')] }, emptyRow(3), emptyRow(3)],
+                rules: [[{ kind: 'toprule' }], [{ kind: 'midrule' }], [], [{ kind: 'bottomrule' }]],
+              },
+              '\n',
+            ) +
+            '\n',
+        ),
+  },
   {
     name: 'Esc in a raw LaTeX block selects it; Backspace removes it',
     file: 'homework-sample.tex',
@@ -530,6 +699,64 @@ try {
   check('↓ at the end of a paragraph moves into the raw LaTeX block below', (await active(page)).includes('cm-content'));
   await page.keyboard.press('ArrowUp');
   check('↑ on its first line moves back to the paragraph', (await active(page)).includes('ProseMirror'));
+
+  // A table's cells kept as LaTeX are drawn as printed, and show their LaTeX
+  // while the cursor is in one (his ask, 2026-12-09).
+  await open(page, 'tables-latex.tex');
+  const drawn = () => page.locator('.tbl td[data-printed]').count();
+  const shown = (text: string) => page.locator('.tex-printed', { hasText: text }).first().innerText();
+  check('every cell kept as LaTeX is drawn as printed', (await drawn()) === 12, `  ${await drawn()} drawn`);
+  check('siunitx: \\SI{24.0}{\\nano\\second} is drawn as 24.0 ns', (await shown('24.0')).replace(/\s/g, '') === '24.0ns');
+  check('the file’s own macro: \\qpu{A} is drawn as qpu-A in small capitals', (await page.locator('.tex-printed .p-sc', { hasText: 'qpu' }).count()) === 2);
+  await page.locator('.tex-printed', { hasText: '24.0' }).click();
+  const editing = await page.evaluate(() => {
+    const td = [...document.querySelectorAll('.tbl td[data-tex]')].find((x) => !x.hasAttribute('data-printed') && x.textContent?.includes('nano'));
+    return td ? (td as HTMLElement).innerText.trim() : null;
+  });
+  check('clicked, the cell shows its LaTeX and the others stay drawn', editing === '\\SI{24.0}{\\nano\\second}' && (await drawn()) === 11, `  ${editing}, ${await drawn()} drawn`);
+  await page.keyboard.press('Escape');
+  check('Esc selects the table, and the cell is drawn again', (await drawn()) === 12);
+  await cursorAt(page, 'Device');
+  await page.keyboard.press('ArrowRight');
+  const arrowed = await page.evaluate(() => {
+    const td = [...document.querySelectorAll('.tbl td[data-tex]')].find((x) => !x.hasAttribute('data-printed'));
+    return td ? (td as HTMLElement).innerText.trim() : null;
+  });
+  check('→ from the cell before puts the cursor in a LaTeX cell, which shows its LaTeX', arrowed?.startsWith('\\shortstack') === true && (await drawn()) === 11, `  ${arrowed}`);
+  // With the whole table selected, a click on a drawn cell's empty part, held
+  // and moved a little as a hand does while the cell grows under it: the
+  // cursor goes to that cell's end (not a drag across cells), and WebKit
+  // doesn't go on painting the LaTeX shown as selected (texCells.ts).
+  await page.keyboard.press('Escape');
+  const stack = page.locator('.tbl td[data-tex]').first();
+  const box = (await stack.boundingBox())!;
+  await page.mouse.move(box.x + 8, box.y + box.height - 8);
+  await page.mouse.down();
+  await page.waitForTimeout(80);
+  await page.mouse.move(box.x + 11, box.y + box.height - 5);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const landed = await page.evaluate(() => {
+    const s = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor.state.selection;
+    return { kind: s.constructor.name, empty: s.empty, tex: s.$from.parent.attrs.tex as boolean, atEnd: s.from === s.$from.end(), text: s.$from.parent.textContent };
+  });
+  check('the table selected, a click on a drawn cell puts the cursor at its end', landed.kind === 'TextSelection' && landed.empty && landed.tex && landed.atEnd && landed.text.startsWith('\\shortstack'), `  ${JSON.stringify(landed)}`);
+  const shot = await page.screenshot({ clip: (await stack.boundingBox())! });
+  const painted = await page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext('2d')!;
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 2] > 200 && d[i] < 200 && d[i + 2] - d[i] > 40) n++;
+    return n;
+  }, shot.toString('base64'));
+  check('…and its LaTeX isn’t painted as selected', painted === 0, `  ${painted} selection-blue pixels`);
 } finally {
   await browser.close();
   await server.close();

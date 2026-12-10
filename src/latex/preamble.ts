@@ -148,13 +148,14 @@ export function loadedPackages(preamble: string): { names: Set<string>; lastEnd:
 // 'quantikz2' is TikZ's library, loaded with \usetikzlibrary, not a package.
 // 'pgfplots' (a histogram) comes with its compat line, without which pgfplots
 // warns that it runs in an old mode. 'graphicx' is for an image figure;
-// 'natbib', with [numbers], for the cite popup's Use natbib.
-export type Package = 'amsmath' | 'amsthm' | 'braket' | 'enumitem' | 'graphicx' | 'tikz' | 'quantikz2' | 'adjustbox' | 'pgfplots' | 'natbib';
+// 'booktabs' for a table's rules; 'natbib', with [numbers], for the cite
+// popup's Use natbib.
+export type Package = 'amsmath' | 'amsthm' | 'braket' | 'enumitem' | 'graphicx' | 'booktabs' | 'tikz' | 'quantikz2' | 'adjustbox' | 'pgfplots' | 'natbib';
 
 // The order lines are added in when several are added at once: braket before
 // TikZ (quantikz2 defines a \braket of its own only when nothing has yet), and
 // TikZ before its library.
-const ORDER: Package[] = ['amsmath', 'amsthm', 'braket', 'enumitem', 'graphicx', 'tikz', 'quantikz2', 'adjustbox', 'pgfplots', 'natbib'];
+const ORDER: Package[] = ['amsmath', 'amsthm', 'braket', 'enumitem', 'graphicx', 'booktabs', 'tikz', 'quantikz2', 'adjustbox', 'pgfplots', 'natbib'];
 
 // The line that loads it (two for pgfplots, joined by \n). natbib comes
 // with numbers, so the cites print as they did without it (the cite

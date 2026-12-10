@@ -1149,8 +1149,10 @@ button.compile-state:hover {
 .titlebar.tight .tb-group .text-btn .lbl {
   display: none;
 }
+/* Table (v0.5 step 4) took 25px more: the icons sit a point closer each
+   side (23px buttons, here and below), so the sample keeps one row at 1470. */
 .titlebar.tight .tb-group .text-btn {
-  padding: 0 5px;
+  padding: 0 4px;
 }
 /* With icons only, the menus' chevrons sit close and small (v0.3 step 4), so
    Circuit's chevron and Figure's cost about 20px, not 37 (the kets' button's
@@ -1193,13 +1195,14 @@ button.compile-state:hover {
   }
 }
 .titlebar.tight .tb-group {
-  padding: 0 6px;
+  padding: 0 5px;
 }
 /* The Cite button (v0.3 step 5): with icons only, the buttons in the text
    and insert groups are 26px wide, not 28 and 30, which takes back the room
-   Cite takes, so the toolbar keeps its steps at the widths it had. */
+   Cite takes, so the toolbar keeps its steps at the widths it had; 23px since
+   Table (v0.5 step 4). */
 .titlebar.tight .tb-group .icon-btn {
-  width: 26px;
+  width: 23px;
 }
 .titlebar.tight .menu-box > .text-btn[aria-haspopup] {
   padding-right: 3px;
@@ -2859,9 +2862,9 @@ kbd {
   border-left: 0;
 }
 /* The second row near the window's narrowest: its buttons and groups sit
-   closer, and the menus' chevrons too, so they keep their words down to 720
-   (with Figure ▾, Circuit's chevron and Cite the row needs about 805px at
-   the usual spacing). */
+   closer, and the menus' chevrons too, so they keep their words while they
+   fit (with Figure ▾, Circuit's chevron, Cite and Table the row needs about
+   780px so; it needed 720 before Table, v0.5 step 4). */
 @container (max-width: 820px) {
   .toolrow .text-btn {
     padding: 0 4px;
@@ -2883,7 +2886,7 @@ kbd {
     width: 14px;
   }
 }
-@container (max-width: 660px) {
+@container (max-width: 769px) {
   .toolrow .text-btn .lbl {
     display: none;
   }
@@ -4088,4 +4091,353 @@ kbd {
   100% {
     background-color: transparent;
   }
+}
+
+/* ---- Table blocks (v0.5 step 4) --------------------------------------------
+   The grid as the PDF prints it, in the page's em (10 pt): \tabcolsep 6 pt
+   each side of a cell, rows 12 pt apart times \arraystretch, booktabs' rules
+   (top and bottom 0.08em, mid 0.05em, with their space around), \hline,
+   | between columns. Each cell's look comes from decorations (tables.ts):
+   data-a, data-t, data-b, data-ts, data-l, data-r, data-nl, data-nr. ---- */
+.b-table-view {
+  position: relative;
+}
+/* Room above and below, as LaTeX leaves around a table placed here, so the
+   rule at its foot stays clear of the selected outline. */
+.b-table .tbl-body {
+  padding: 6px 0;
+}
+/* IEEEtran sets a table's contents in \footnotesize, REVTeX in \small; a
+   size in the file comes after and wins, as in LaTeX. */
+[data-cls='ieee'] .b-table .tbl-body {
+  font-size: 0.8em;
+}
+[data-cls='revtex'] .b-table .tbl-body {
+  font-size: 0.9em;
+}
+.b-table[data-size='footnotesize'] .tbl-body {
+  font-size: 0.8em;
+}
+.b-table[data-size='small'] .tbl-body {
+  font-size: 0.9em;
+}
+.b-table[data-size='scriptsize'] .tbl-body {
+  font-size: 0.7em;
+}
+.b-table[data-size='tiny'] .tbl-body {
+  font-size: 0.5em;
+}
+.b-table[data-size='large'] .tbl-body {
+  font-size: 1.2em;
+}
+/* The caption: centred when it fits a line, else a paragraph as wide as the
+   text, as LaTeX sets it; "Table 1:" before it as article prints it. */
+.tbl-caption {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  text-align: left;
+}
+.tbl-caption:first-child {
+  margin-bottom: 0.6em;
+}
+.tbl-caption:last-child {
+  margin-top: 0.6em;
+}
+.tbl-caption[data-num]::before {
+  content: 'Table ' attr(data-num) ':';
+  margin-right: 0.3em;
+}
+.tbl-caption[data-empty] {
+  min-width: 10em;
+  color: var(--faint);
+}
+/* An empty caption holds only ProseMirror's line break, which would put the
+   hint on the next line; boxed, the break stays inside. */
+.tbl-caption[data-empty] .caption-text {
+  display: inline-block;
+  min-width: 1px;
+}
+.tbl-caption[data-empty]::after {
+  content: 'Type a caption';
+  pointer-events: none;
+}
+.tbl-caption .caption-text {
+  color: var(--text);
+}
+/* REVTeX: "TABLE I." and the caption, a paragraph over the table. */
+[data-cls='revtex'] .tbl-caption[data-num]::before {
+  content: 'TABLE ' attr(data-num) '.';
+  margin-right: 0.5em;
+}
+/* IEEEtran: "TABLE I" on a line of its own, then the caption in small
+   capitals, both centred and small. */
+[data-cls='ieee'] .tbl-caption {
+  font-variant: small-caps;
+  text-align: center;
+}
+[data-cls='ieee'] .tbl-caption[data-num]::before {
+  content: 'TABLE ' attr(data-num);
+  display: block;
+  margin: 0;
+  font-variant: normal;
+}
+/* Centred, as \centering sets it; a grid wider than the page scrolls. */
+.tbl-scroll {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  overflow-x: auto;
+}
+table.tbl {
+  border-collapse: collapse;
+  line-height: calc(1.2 * var(--tbl-stretch, 1));
+}
+.tbl td {
+  padding: 0 var(--tbl-colsep, 0.6em);
+  /* A row's cells share a baseline, as LaTeX sets them: a word beside a
+     matrix sits at its middle. */
+  vertical-align: baseline;
+  white-space: pre;
+  min-width: 1em;
+}
+.tbl td[data-a='c'] {
+  text-align: center;
+}
+.tbl td[data-a='r'] {
+  text-align: right;
+}
+.tbl td[data-a='p'] {
+  white-space: pre-wrap;
+}
+.tbl td[data-nl] {
+  padding-left: 0;
+}
+.tbl td[data-nr] {
+  padding-right: 0;
+}
+/* Rules above a cell; the one under the last row. */
+.tbl td[data-t='heavy'] {
+  border-top: max(1px, 0.08em) solid var(--text);
+  padding-top: 0.3em;
+}
+.tbl td[data-t='mid'],
+.tbl td[data-t^='cmid'] {
+  border-top: max(1px, 0.05em) solid var(--text);
+  padding-top: 0.3em;
+}
+.tbl td[data-t='thin'] {
+  border-top: 1px solid var(--text);
+}
+.tbl td[data-t='double'] {
+  border-top: 3px double var(--text);
+}
+.tbl td[data-b='heavy'] {
+  border-bottom: max(1px, 0.08em) solid var(--text);
+  padding-bottom: 0.2em;
+}
+.tbl td[data-b='mid'],
+.tbl td[data-b^='cmid'] {
+  border-bottom: max(1px, 0.05em) solid var(--text);
+  padding-bottom: 0.2em;
+}
+.tbl td[data-b='thin'] {
+  border-bottom: 1px solid var(--text);
+}
+.tbl td[data-b='double'] {
+  border-bottom: 3px double var(--text);
+}
+/* booktabs leaves space above a mid rule too, and \addlinespace its own. */
+.tbl tr:has(+ tr > td[data-t='mid']) td,
+.tbl tr:has(+ tr > td[data-t^='cmid']) td,
+.tbl tr:has(+ tr > td[data-t='heavy']) td {
+  padding-bottom: 0.2em;
+}
+.tbl td[data-ts] {
+  padding-top: 0.5em;
+}
+/* | and || between columns. */
+.tbl td[data-l='1'] {
+  border-left: 1px solid var(--text);
+}
+.tbl td[data-r='1'] {
+  border-right: 1px solid var(--text);
+}
+.tbl td[data-l='2'] {
+  border-left: 3px double var(--text);
+}
+.tbl td[data-r='2'] {
+  border-right: 3px double var(--text);
+}
+/* REVTeX's ruledtabular: as wide as the column, double rules at its top and
+   foot. */
+.b-table[data-ruled] .tbl-scroll,
+.b-table[data-ruled] table.tbl {
+  width: 100%;
+}
+.b-table[data-ruled] table.tbl {
+  border-top: 3px double var(--text);
+  border-bottom: 3px double var(--text);
+}
+/* A cell kept as LaTeX: its LaTeX, as raw LaTeX shows it, while the cursor
+   is in it or when it holds what can't be drawn; else drawn as printed
+   (texCells.ts), its LaTeX hidden. */
+.tbl td[data-tex] {
+  font: 0.8em/1.6 var(--mono);
+  color: var(--k-raw);
+}
+.tbl td[data-tex][data-printed] {
+  font: inherit;
+  color: inherit;
+}
+.tbl td[data-printed] .tex-src {
+  display: none;
+}
+.tbl td[data-printed]:hover {
+  background: color-mix(in srgb, var(--k-raw) 7%, transparent);
+}
+.tex-printed .p-bold {
+  font-weight: bold;
+}
+.tex-printed .p-medium {
+  font-weight: normal;
+}
+.tex-printed .p-italic {
+  font-style: italic;
+}
+.tex-printed .p-slanted {
+  font-style: oblique;
+}
+.tex-printed .p-upright {
+  font-style: normal;
+}
+.tex-printed .p-tt {
+  font-family: 'KaTeX_Typewriter', var(--mono);
+}
+.tex-printed .p-sf {
+  font-family: 'KaTeX_SansSerif', var(--paper);
+}
+.tex-printed .p-rm {
+  font-family: var(--paper);
+}
+.tex-printed .p-sc {
+  font-variant: small-caps;
+}
+.tex-printed .p-underline {
+  text-decoration: underline;
+}
+.tex-printed sup,
+.tex-printed sub {
+  font-size: 0.7em;
+  line-height: 0;
+}
+.tex-printed .p-size[data-size='tiny'] {
+  font-size: 0.5em;
+}
+.tex-printed .p-size[data-size='scriptsize'] {
+  font-size: 0.7em;
+}
+.tex-printed .p-size[data-size='footnotesize'] {
+  font-size: 0.8em;
+}
+.tex-printed .p-size[data-size='small'] {
+  font-size: 0.9em;
+}
+.tex-printed .p-size[data-size='large'] {
+  font-size: 1.2em;
+}
+.tex-printed .p-size[data-size='Large'] {
+  font-size: 1.44em;
+}
+.tex-printed .p-size[data-size='LARGE'] {
+  font-size: 1.728em;
+}
+.tex-printed .p-size[data-size='huge'] {
+  font-size: 2.074em;
+}
+.tex-printed .p-size[data-size='Huge'] {
+  font-size: 2.488em;
+}
+/* Lines stacked: a one-column tabular, \shortstack, \makecell. */
+.tex-printed .p-lines {
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: middle;
+}
+.tex-printed .p-lines[data-valign='t'] {
+  vertical-align: top;
+}
+.tex-printed .p-lines[data-valign='b'] {
+  vertical-align: bottom;
+}
+.tex-printed .p-lines[data-align='l'] {
+  align-items: flex-start;
+}
+.tex-printed .p-lines[data-align='c'] {
+  align-items: center;
+}
+.tex-printed .p-lines[data-align='r'] {
+  align-items: flex-end;
+}
+/* \llap, \rlap, \clap: drawn over what is beside them, taking no width. */
+.tex-printed .p-lap {
+  display: inline-flex;
+  width: 0;
+  white-space: nowrap;
+}
+.tex-printed .p-lap[data-lap='l'] {
+  justify-content: flex-end;
+}
+.tex-printed .p-lap[data-lap='c'] {
+  justify-content: center;
+}
+.tex-printed .p-phantom {
+  visibility: hidden;
+}
+.tex-printed .p-space,
+.tex-printed .p-rule {
+  display: inline-block;
+}
+.tex-printed .p-rule {
+  background: currentColor;
+}
+/* Cells selected together (a row, a column, or by dragging). */
+.tbl td.selectedCell {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.b-table .selectedCell ::selection {
+  background: transparent;
+}
+.tbl-tools {
+  margin-bottom: 12px;
+  container-type: inline-size;
+}
+/* Where the toolbar may not fit on one line (it needs about 550 points, so
+   in Page below about 1000 wide), it breaks after the alignment, the rows
+   and columns above Lines and Settings, rather than wherever it runs out,
+   which left a divider at a line's end. */
+@container (max-width: 560px) {
+  .tbl-tools .block-toolbar {
+    flex-wrap: wrap;
+  }
+  .tbl-tools .block-toolbar .sep.break {
+    flex-basis: 100%;
+    height: 0;
+    margin: 1px 0;
+    background: none;
+  }
+}
+.insert-menu .pop-item[role='menuitemradio'] .pop-icon {
+  width: 15px;
+}
+.insert-menu .pop-item:disabled {
+  color: var(--faint);
+}
+.seg-pick.icons button {
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+}
+.seg-pick button:disabled {
+  color: var(--faint);
 }

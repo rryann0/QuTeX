@@ -95,6 +95,7 @@ const CONTROLS: [string, string][] = [
   ['button', 'List'],
   ['button', 'Raw LaTeX'],
   ['button', 'Circuit'],
+  ['button', 'Table'],
   ['button', 'Kets, states and gates'],
   ['button', 'Save…'],
   ['button', 'Compile'],
@@ -130,7 +131,9 @@ try {
     check(`at ${w} the toolbar fits${wantRows ? ', in two rows' : ' in one row'}`, b.fits && b.rowFits && (b.step === 3) === wantRows, JSON.stringify(b));
     const bad = await outside(page);
     check(`at ${w} every control is there and inside the window`, bad.length === 0, bad.join(', '));
-    if (wantRows) check(`at ${w} the file name is whole and the insert buttons keep their words`, !b.cut && b.words, JSON.stringify(b));
+    // Since Table (v0.5 step 4) the second row keeps its words down to about
+    // 790; below, its buttons show their icons, with their tooltips.
+    if (wantRows) check(`at ${w} the file name is whole and the insert buttons ${w >= 790 ? 'keep their words' : 'show their icons'}`, !b.cut && b.words === w >= 790, JSON.stringify(b));
   }
   console.log('steps by width:', steps.join(' '));
   await width(page, 1470);

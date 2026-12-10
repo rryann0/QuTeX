@@ -17,8 +17,10 @@ import { citeStyle, citeText, isCite } from '../latex/cites.ts';
 import type { NatbibSetup } from '../latex/cites.ts';
 import { printing } from '../latex/references.ts';
 import type { Printing } from '../latex/references.ts';
+import type { Macros } from '../latex/printed.ts';
 import { nodeData } from './convert.ts';
 import { enterCaption, pasteQasm } from './circuits.ts';
+import { enterTable } from './tables.ts';
 import { looksLikeQiskit } from '../circuit/qiskit.ts';
 import { fileSource } from '../file/images.ts';
 import type { ImageSource } from '../file/images.ts';
@@ -141,6 +143,8 @@ export interface NumberingContext {
   bbl: string | null;
   natbib?: NatbibSetup | null;
   bst?: string | null; // the preamble's \bibliographystyle
+  // The preamble's own macros, for drawing LaTeX kept in a table's cell.
+  macros?: Macros;
 }
 
 export interface NumbersState {
@@ -154,6 +158,14 @@ export interface NumbersState {
 }
 
 export const numbersKey = new PluginKey<NumbersState>('numbers');
+
+// What a \ref, an \eqref or a cite prints: the label's number, or the cite
+// as the list and the style print it (a theorem's note, a table's cell).
+export function refText(ns: Pick<NumbersState, 'numbers' | 'printing' | 'ctx'>, command: string, key: string, notes: string[] = []): string {
+  if (isCite(command)) return citeText({ command, key, notes }, ns.printing?.cites ?? null, ns.printing?.style ?? citeStyle(ns.ctx.natbib ?? null, null, null)).text;
+  const n = ns.numbers.labels.get(key) ?? '??';
+  return command === 'eqref' ? `(${n})` : n;
+}
 
 export function setNumbering(view: EditorView, ctx: NumberingContext) {
   view.dispatch(view.state.tr.setMeta(numbersKey, ctx).setMeta('addToHistory', false));
@@ -220,6 +232,11 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
         blocks.push({ id, before: 'paragraph', kind: 'image', path: '', width: null, unit: 'linewidth', centered: true, captionAbove: false, placement: null, wide: false, label, caption: captioned(node) });
       else if (node.type.name === 'bloch')
         blocks.push({ id, before: 'paragraph', kind: 'bloch', marker: a.marker, state: a.state, vector: a.vector, path: '', width: null, unit: 'linewidth', centered: true, captionAbove: false, placement: null, wide: false, label, caption: captioned(node) });
+      else if (node.type.name === 'table') {
+        let caption: Inline[] | undefined;
+        node.forEach((c) => void (c.type.name === 'tableCaption' && (caption = captioned(c))));
+        blocks.push({ id, before: 'paragraph', kind: 'table', placement: null, wide: false, frame: [], ruled: false, columns: [], seps: [], rows: [], rules: [], label, caption });
+      }
     });
     return blocks;
   };
@@ -249,8 +266,7 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
       };
       for (const n of node.attrs.note ? (parseInline(node.attrs.note as string) ?? []) : []) {
         if (n.type !== 'ref') continue;
-        const n2 = numbers.labels.get(n.key) ?? '??';
-        heading.refs[`${n.command}:${n.key}`] = isCite(n.command) ? citeText({ command: n.command, key: n.key, notes: n.notes ?? [] }, printed?.cites ?? null, style).text : n.command === 'eqref' ? `(${n2})` : n2;
+        heading.refs[`${n.command}:${n.key}`] = refText({ numbers, printing: printed, ctx }, n.command, n.key, n.notes);
       }
       const attrs: Record<string, string> = { 'data-kind': heading.title, 'data-look': heading.look, 'data-style': heading.style };
       if (heading.proof) attrs['data-proof'] = '';
@@ -262,6 +278,15 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
       decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { nums: numbers.equation.get(id) ?? [] }));
     } else if (FIGURES.has(node.type.name)) {
       decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { figure: numbers.figure.get(id) ?? '' }));
+    } else if (node.type.name === 'table') {
+      // "Table 1:" before its caption, by the class (styles.css), and the
+      // hint while it is empty.
+      const n = numbers.table.get(id);
+      node.forEach((c, offset) => {
+        if (c.type.name !== 'tableCaption') return;
+        const at = pos + 1 + offset;
+        decos.push(Decoration.node(at, at + c.nodeSize, { ...(n && { 'data-num': n }), ...(c.content.size === 0 && { 'data-empty': '' }) }));
+      });
     } else if (node.type.name === 'references') {
       decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { printing: printed }));
     }
@@ -491,6 +516,10 @@ function keysPlugin(storage: () => QutexStorage) {
         if (event.key === 'Enter' && sel instanceof NodeSelection && FIGURES.has(sel.node.type.name)) {
           event.preventDefault();
           return enterCaption(view, sel.from);
+        }
+        if (event.key === 'Enter' && sel instanceof NodeSelection && sel.node.type.name === 'table') {
+          event.preventDefault();
+          return enterTable(view, sel.from);
         }
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return false;
         const dir = event.key === 'ArrowDown' ? 1 : -1;

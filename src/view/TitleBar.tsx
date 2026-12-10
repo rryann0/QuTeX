@@ -16,7 +16,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
-import { Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, House, Italic, List, PanelLeft, PanelRight, Play, Quote, Radical, Sigma } from 'lucide-react';
+import { Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, House, Italic, List, PanelLeft, PanelRight, Play, Quote, Radical, Sigma, Table } from 'lucide-react';
 import { currentStyle, inText, insertBlock, insertInlineMath, isItalic, setStyle, toggleItalic } from '../editor/commands.ts';
 import type { InsertKind, Style } from '../editor/commands.ts';
 import { currentTopPos } from '../editor/plugins.ts';
@@ -323,6 +323,7 @@ export function TitleBar(props: {
         <InsertButton editor={editor} kind="raw" icon={<Braces size={15} aria-hidden />} label="Raw LaTeX" keys="⇧⌘L" />
         <CircuitButtons editor={editor} />
         <FigureMenu editor={editor} />
+        <InsertButton editor={editor} kind="table" icon={<Table size={15} aria-hidden />} label="Table" />
         <KetButton editor={editor} />
       </div>
     </>

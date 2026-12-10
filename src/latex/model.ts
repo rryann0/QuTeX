@@ -8,6 +8,7 @@
 // fresh from its data (write.ts).
 
 import type { CiteCommand } from './cites.ts';
+import type { TableData } from './table.ts';
 
 // How a block joins the one above it. 'paragraph': a blank line (a new LaTeX
 // paragraph). 'join': a single line break (the same LaTeX paragraph), as when
@@ -69,6 +70,7 @@ export type BlockData =
   | BlochData
   | ReferencesData
   | TheoremData
+  | TableData
   | { kind: 'raw'; latex: string };
 
 // A theorem-like environment or a proof (docs/SPEC.md, "Theorem";

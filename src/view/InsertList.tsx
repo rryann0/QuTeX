@@ -3,7 +3,7 @@
 
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
-import { Atom, BookMarked, Braces, Heading, Image, List, Orbit, Pilcrow, Plus, ScrollText, Sigma, Square } from 'lucide-react';
+import { Atom, BookMarked, Braces, Heading, Image, List, Orbit, Pilcrow, Plus, ScrollText, Sigma, Square, Table } from 'lucide-react';
 import { insertBlock } from '../editor/commands.ts';
 import type { InsertKind } from '../editor/commands.ts';
 
@@ -16,6 +16,7 @@ const ITEMS: { kind: InsertKind; label: string; icon: ReactNode }[] = [
   { kind: 'circuit', label: 'Circuit', icon: <Atom size={15} /> },
   { kind: 'image', label: 'Image', icon: <Image size={15} /> },
   { kind: 'bloch', label: 'Bloch sphere', icon: <Orbit size={15} /> },
+  { kind: 'table', label: 'Table', icon: <Table size={15} /> },
   { kind: 'references', label: 'References', icon: <BookMarked size={15} /> },
   // Its kind is changed on the block (Lemma, Definition, …).
   { kind: 'thm:Theorem', label: 'Theorem', icon: <ScrollText size={15} /> },

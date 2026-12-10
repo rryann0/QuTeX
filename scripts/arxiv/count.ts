@@ -9,6 +9,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { readDocument } from '../../src/latex/read.ts';
 import { findEnvEnd, readEnvName } from '../../src/latex/scan.ts';
+import { readTableWhy } from '../../src/latex/table.ts';
 
 const root = resolve(import.meta.dirname, '../../arxiv');
 const { papers } = JSON.parse(readFileSync(join(root, 'papers.json'), 'utf8')) as { papers: { id: string; folder: string }[] };
@@ -60,6 +61,8 @@ const t = {
   body: new Tally(), // what a theorem's or proof's body holds
   proof: new Tally(),
   tables: new Tally(),
+  tableRead: new Tally(), // each table environment: read as a table block, or why not
+  tableCells: new Tally(), // the cells of tables read: inline markup or LaTeX kept
   raw: new Tally(), // raw blocks of the main file, by how they start
   kinds: new Tally(), // all blocks of the main file
   setups: new Tally(), // class and theorem package, papers with theorems
@@ -183,6 +186,19 @@ for (const p of papers) {
   // Tables, for step 4.
   for (const m of all.matchAll(/\\begin\{(table\*?|tabular\*?|tabularx|longtable|tabulary|array)\}/g)) t.tables.add(`\\begin{${m[1]}}`, p.id);
   for (const m of all.matchAll(/\\(toprule|midrule|bottomrule|hline|cline|multicolumn|multirow|cmidrule|rowcolor|cellcolor)\b/g)) t.tables.add(`\\${m[1]}`, p.id);
+  // Step 4: each table and table* as the reader takes it (comments kept, as
+  // a comment keeps a table raw), in every file of the paper.
+  for (const { s } of files)
+    for (const m of s.matchAll(/\\begin\{(table\*?)\}/g)) {
+      const after = m.index + m[0].length;
+      const end = findEnvEnd(s, after, m[1]);
+      if (!end) continue;
+      const inner = s.slice(after, end.start);
+      const placement = /^\[([^\]\n]*)\]/.exec(inner);
+      const r = readTableWhy(m[1] as 'table' | 'table*', placement?.[1] ?? null, inner.slice(placement?.[0].length ?? 0));
+      t.tableRead.add('data' in r ? 'read as a table block' : `raw: ${r.why}`, p.id);
+      if ('data' in r) for (const row of r.data.rows) for (const c of row.cells) t.tableCells.add('latex' in c ? 'LaTeX kept' : 'inline markup', p.id);
+    }
 
   // What the app reads the main file as.
   const doc = readDocument(main.s);

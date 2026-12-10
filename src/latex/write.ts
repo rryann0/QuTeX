@@ -8,6 +8,7 @@ import { writeInline } from './inline.ts';
 import { circuitLatex } from './circuit.ts';
 import { histogramLatex } from './histogram.ts';
 import { imageLatex } from './image.ts';
+import { tableLatex } from './table.ts';
 import { blochLatex } from './bloch.ts';
 import { referencesLatex } from './references.ts';
 import { gapKind } from './read.ts';
@@ -78,6 +79,8 @@ export function blockLatex(b: Block, nl = '\n'): string {
       return referencesLatex(b, nl);
     case 'theorem':
       return theoremLatex(b, nl);
+    case 'table':
+      return tableLatex(b, nl);
     case 'raw':
       return b.latex;
   }

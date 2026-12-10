@@ -22,6 +22,7 @@
 //   node scripts/shoot.ts settings-tabs settings-tabs  Settings in tabs (look A, his pick): each pane, and the no-Python note's Open Settings
 //   node scripts/shoot.ts v0.5-step-2 theorems  v0.5 step 2: theorem blocks beside each setup's PDF, and changed in place
 //   node scripts/shoot.ts v0.5-step-3-round-2 sync  v0.5 step 3: going between the PDF and the text (look B, his pick)
+//   node scripts/shoot.ts v0.5-step-4 tables  v0.5 step 4: table blocks beside each class's PDF, their toolbar, and cells kept as LaTeX drawn as printed (round 1, with look B: v0.5-step-4-round-1)
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -3061,7 +3062,131 @@ const sync: CompileShot[] = [
   },
 ];
 
-const compileShots = only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
+// v0.5 step 4: table blocks (docs/SPEC.md, "Table"), beside each class's
+// PDF, their toolbar (round 1's look A, his pick), and cells kept as LaTeX
+// drawn as printed (his ask). The test files are sample content.
+const TBL = { article: fixture('tables.tex'), ieee: fixture('tables-ieee.tex'), revtex: fixture('tables-revtex.tex'), latex: fixture('tables-latex.tex') };
+const openTbl = (page: Page, which: keyof typeof TBL) => openIn(page, `~/Documents/Papers/tables/${which}.tex`, TBL[which]);
+const tblBeside = (which: keyof typeof TBL, nth: number) => async (page: Page) => {
+  await openTbl(page, which);
+  await toPanes(page);
+  await pdfDrawn(page);
+  await bringUp(page, '.b-table', nth);
+  await page.waitForTimeout(300);
+};
+// The cursor in the first table's "Qubits" header cell, in Page.
+const inGates = async (page: Page) => {
+  await openTbl(page, 'article');
+  await cursorAt(page, 'Qubits');
+  await bringUp(page, '.b-table', 0);
+  await page.waitForTimeout(200);
+};
+const tables: CompileShot[] = [
+  {
+    png: 'article-pdf.png',
+    about: 'The article test file beside its PDF, nothing selected: Table 1 with booktabs’ rules, its caption above, math in its cells and a \\ref drawn as its number; Table 2 a grid of \\hline and |, its caption below, as the file has it. The \\ref chips in the paragraph print 1 and 2.',
+    run: tblBeside('article', 0),
+  },
+  {
+    png: 'article-pdf-2.png',
+    about: 'Further down: Table 3, a table* in \\small with \\tabcolsep 4pt and \\arraystretch 1.2, its label inside the caption, columns r r p{5cm} with @{} at both ends and a \\cmidrule under the first two. Then a table with no caption (so no number), l||r, \\hline\\hline, \\cline{2-2}, \\addlinespace, and cells kept as LaTeX (\\texttt, Width\\,(qubits)) drawn as printed. The last two tables stay raw LaTeX: one merges cells (\\multicolumn), the other has a comment.',
+    run: tblBeside('article', 2),
+  },
+  {
+    png: 'ieee-pdf.png',
+    about: 'IEEEtran (conference): “TABLE I” on a line of its own over the caption in small capitals, as the PDF prints it; \\ref prints I.',
+    run: tblBeside('ieee', 0),
+  },
+  {
+    png: 'revtex-pdf.png',
+    about: 'REVTeX (aps, pra, reprint) with ruledtabular: “TABLE I.” and the caption over the table, double rules at its top and foot, as wide as the column.',
+    run: tblBeside('revtex', 0),
+  },
+  {
+    png: 'latex-cells.png',
+    about: 'Cells kept as LaTeX, drawn as the PDF prints them while the cursor is elsewhere: siunitx (\\num{12345.6} with its thin space, \\SI{24.0}{\\nano\\second}, \\SI{1.2+-0.3}{\\percent} as 1.2(3) %), the file’s own \\qpu{A} (\\newcommand in the preamble) in small capitals, \\shortstack’s two lines, Pad\\\'{e}, \\texttt, a minus set out with \\llap, a strut making the last row taller, and a \\ref as its number.',
+    run: tblBeside('latex', 0),
+  },
+  {
+    png: 'latex-cell-editing.png',
+    about: 'The cell \\SI{24.0}{\\nano\\second} clicked: with the cursor in it, it shows its LaTeX to edit (as raw LaTeX shows it); the other cells stay drawn. Esc, or the cursor leaving the cell, draws it again. A cell holding what the app can’t draw shows its LaTeX all the time, as before. A drawn cell is tinted faintly under the pointer.',
+    run: async (page) => {
+      await openTbl(page, 'latex');
+      await page.locator('.tex-printed', { hasText: '24.0' }).click();
+      await bringUp(page, '.b-table', 0);
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'toolbar.png',
+    about: 'The cursor in the “Qubits” cell: the block’s toolbar, as a figure has one (round 1’s look A, his pick): Row ▾, Column ▾, the column’s alignment (center here), Lines ▾ (Booktabs) and Settings. Tab goes to the next cell (a new row after the last), ↩ to the cell below, Esc selects the table.',
+    run: inGates,
+  },
+  {
+    png: 'row.png',
+    about: 'Row ▾ open: Insert row above, Insert row below, Delete row 1. Column ▾ has the same for columns, by letter (Delete column B).',
+    run: async (page) => {
+      await inGates(page);
+      await page.getByRole('button', { name: 'Row', exact: true }).click();
+      await page.waitForTimeout(150);
+    },
+  },
+  {
+    png: 'lines.png',
+    about: 'Lines ▾ open: Booktabs (ticked), Lines (\\hline at the top, under the header and at the foot), Grid (every rule, | between columns) and No lines. A table whose rules are its own says “Lines: own” and ticks none until one is picked.',
+    run: async (page) => {
+      await inGates(page);
+      await page.getByRole('button', { name: 'Lines', exact: true }).click();
+      await page.waitForTimeout(150);
+    },
+  },
+  {
+    png: 'settings.png',
+    about: 'Settings open: Label and Placement as a figure has them (Full width shows in a two-column document), and the caption Above or Below the table.',
+    run: async (page) => {
+      await inGates(page);
+      await page.locator('.tbl-tools').getByRole('button', { name: 'Settings' }).click();
+      await page.waitForTimeout(150);
+    },
+  },
+  {
+    png: 'new.png',
+    about: 'The sample (no booktabs), Table in the toolbar on an empty line under the first paragraph, then typed with Tab between cells: “Gate⇥Qubits⇥Matrix⇥H⇥1⇥”. A new table has three columns, a header row over two empty rows, booktabs’ rules and the caption above, empty with its hint; \\usepackage{booktabs} was added to the preamble, said in the notice.',
+    run: async (page) => {
+      await openSample(page);
+      await cursorAt(page, 'queries.');
+      await page.keyboard.press('Enter');
+      await page.getByRole('button', { name: 'Table', exact: true }).click();
+      await page.keyboard.type('Gate');
+      for (const t of ['Qubits', 'Matrix', 'H', '1', '']) {
+        await page.keyboard.press('Tab');
+        await page.keyboard.type(t);
+      }
+      await page.locator('.notice').first().waitFor();
+      await bringUp(page, '.b-table', 0);
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    png: 'panes.png',
+    about: 'Three panes, the cursor in a cell of Table 1: the right pane’s Selected block has the same controls (Row, Column, the alignment, Lines, Label, Placement, the caption’s side) and the LaTeX the table writes.',
+    run: async (page) => {
+      await openTbl(page, 'article');
+      await toPanes(page);
+      await cursorAt(page, 'Hadamard');
+      await page.getByRole('tab', { name: 'Selected block' }).click().catch(() => undefined);
+      await bringUp(page, '.b-table', 0);
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'narrow.png',
+    width: 735,
+    about: 'A window 735 wide: the table’s toolbar takes two lines, breaking after the alignment (rows and columns above, Lines and Settings below), as it needs about 550 points; it is one line from about 1000 wide.',
+    run: inGates,
+  },
+];
+const compileShots = only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const texTest = (r: object) =>

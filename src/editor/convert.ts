@@ -15,6 +15,8 @@ import type { BlochData, Block, BlockData, CircuitData, HistogramData, ImageData
 import { normalize } from '../latex/inline.ts';
 import { blockLatex } from '../latex/write.ts';
 import { roundVector } from '../latex/bloch.ts';
+import { captionAbove, frameFor } from '../latex/table.ts';
+import type { TableCell, TableData } from '../latex/table.ts';
 
 const MARKS = new Set<string>(['bold', 'italic', 'emph']);
 
@@ -97,9 +99,39 @@ export function blockJSON(b: Block): JSONContent {
         // A theorem always has a line to type on.
         content: b.blocks.length ? b.blocks.map(blockJSON) : [{ type: 'paragraph', attrs: { id: newId(), before: 'paragraph' } }],
       };
+    case 'table':
+      return tableNodeJSON(b, attrs);
     case 'raw':
       return { type: 'raw', attrs: { ...attrs, latex: b.latex } };
   }
+}
+
+// What a table node's attributes hold.
+export const tableAttrs = (b: Omit<TableData, 'kind' | 'caption' | 'rows'>) => ({
+  placement: b.placement,
+  wide: b.wide,
+  frame: b.frame,
+  label: b.label ?? null,
+  ruled: b.ruled,
+  columns: b.columns,
+  seps: b.seps,
+  rules: b.rules,
+});
+
+const cellJSON = (c: TableCell): JSONContent =>
+  'latex' in c
+    ? { type: 'tableCell', attrs: { tex: true }, content: c.latex ? [{ type: 'text', text: c.latex }] : [] }
+    : { type: 'tableCell', content: inlineJSON(c.content) };
+
+// A table's node: its caption on the side the file has it, then or before
+// its grid.
+export function tableNodeJSON(b: Omit<TableData, 'kind'>, attrs: { id: string; before: string }): JSONContent {
+  const caption: JSONContent = { type: 'tableCaption', content: inlineJSON(b.caption ?? []) };
+  const grid: JSONContent = {
+    type: 'tableGrid',
+    content: b.rows.map((row) => ({ type: 'tableRow', attrs: { space: row.space ?? null }, content: row.cells.map(cellJSON) })),
+  };
+  return { type: 'table', attrs: { ...attrs, ...tableAttrs(b) }, content: captionAbove(b.frame) ? [caption, grid] : [grid, caption] };
 }
 
 // What a References node's attributes hold.
@@ -352,9 +384,56 @@ export function nodeData(node: PMNode): BlockData | null {
       if (!blocks.length && a.note == null && a.label == null) return null;
       return { kind: 'theorem', env: a.env, ...(a.note != null && { note: a.note as string }), ...withLabel(a.label), blocks };
     }
+    case 'table':
+      return tableFrom(node);
     default:
       return null;
   }
+}
+
+// A cell kept as LaTeX: its text as typed (math put in it, as written).
+function texOf(cell: PMNode): string {
+  let out = '';
+  cell.forEach((child) => {
+    if (child.isText) out += child.text;
+    else if (child.type.name === 'math') out += child.attrs.delim === 'paren' ? `\\(${child.attrs.latex}\\)` : `$${child.attrs.latex}$`;
+    else if (child.type.name === 'ref') out += `\\${child.attrs.command}{${child.attrs.key}}`;
+  });
+  return out.trim();
+}
+
+export function tableFrom(node: PMNode): TableData {
+  const a = node.attrs;
+  let caption: Inline[] = [];
+  let above = true;
+  const rows: TableData['rows'] = [];
+  node.forEach((child, _offset, index) => {
+    if (child.type.name === 'tableCaption') {
+      caption = allInline(child);
+      above = index === 0;
+    } else
+      child.forEach((row) => {
+        const cells: TableCell[] = [];
+        row.forEach((cell) => {
+          const tex = cell.attrs.tex ? texOf(cell) : null;
+          cells.push(tex ? { latex: tex } : { content: allInline(cell) });
+        });
+        rows.push({ cells, ...(row.attrs.space != null && { space: row.attrs.space as string }) });
+      });
+  });
+  return {
+    kind: 'table',
+    placement: a.placement,
+    wide: a.wide,
+    frame: frameFor(a.frame, above, caption.length > 0, typeof a.label === 'string'),
+    ...(caption.length && { caption }),
+    ...withLabel(a.label),
+    ruled: a.ruled,
+    columns: a.columns,
+    seps: a.seps,
+    rows,
+    rules: a.rules,
+  };
 }
 
 // ---- Do two blocks say the same? --------------------------------------------
@@ -468,6 +547,20 @@ function canon(d: BlockData): string {
     case 'theorem':
       // How each block joins the one above counts, but not the first's.
       return JSON.stringify(['theorem', d.env, d.note ?? null, d.label ?? null, d.blocks.map((b, i) => [i ? b.before : null, canon(b)])]);
+    case 'table':
+      return JSON.stringify([
+        'table',
+        d.placement,
+        d.wide,
+        d.frame,
+        d.caption?.length ? canonInline(d.caption) : null,
+        d.label ?? null,
+        d.ruled,
+        d.columns,
+        d.seps,
+        d.rows.map((r) => [r.space ?? null, r.cells.map((c) => ('latex' in c ? c.latex : canonInline(c.content)))]),
+        d.rules,
+      ]);
     case 'raw':
       return JSON.stringify(['raw', d.latex]);
   }

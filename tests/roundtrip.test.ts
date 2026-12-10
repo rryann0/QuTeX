@@ -174,7 +174,7 @@ describe('what the sample files read as', () => {
       'paragraph', // hard-wrapped over three lines
       '+equation', // \label right after \begin{equation}
       '+raw', // a comment line
-      'raw', // table
+      'table', // a table (raw LaTeX until v0.5 step 4)
       'heading',
       'list', // with a nested list
       'raw', // \verb

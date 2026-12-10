@@ -32,7 +32,11 @@ import { ImageView } from './views/ImageView.tsx';
 import { BlochView } from './views/BlochView.tsx';
 import { ReferencesView } from './views/ReferencesView.tsx';
 import { TheoremView } from './views/TheoremView.tsx';
+import { TableView } from './views/TableView.tsx';
 import { leaveCaption, selectFigure } from './circuits.ts';
+import { enterInTable, selectTable, tabInTable, tableLooks } from './tables.ts';
+import { tableEditing } from '@tiptap/pm/tables';
+import { texCellsPlugin } from './texCells.ts';
 import { LabelRenames } from './labels.ts';
 import { SyncFlash } from './sync.ts';
 
@@ -73,6 +77,8 @@ const VIEWS: Record<string, () => ReturnType<typeof ReactNodeViewRenderer>> = {
   references: () => blockView(ReferencesView, 'b-refs', 'redraw'),
   // Drawn again with its decorations: its heading and number.
   theorem: () => blockView(TheoremView, 'b-thm', 'theorem'),
+  // Drawn again with its decorations: its toolbar.
+  table: () => blockView(TableView, 'b-table', 'redraw'),
   math: () => ReactNodeViewRenderer(MathView, { as: 'span', className: 'math' }),
 };
 
@@ -94,21 +100,34 @@ const Keys = Extension.create({
       // list); Tab and Shift-Tab indent and outdent.
       // In a figure's caption: Enter goes to the line after it, Esc selects it.
       // On an empty last line of a theorem or an abstract: Enter leaves it.
+      // In a table's cell: Tab and Shift-Tab go to the next and last cell,
+      // Enter to the cell below (docs/SPEC.md, "Table").
       Enter: () =>
+        enterInTable(this.editor.view) ||
         leaveCaption(this.editor.view) ||
         (inList(this.editor.state) && (splitItem(this.editor.view) || outdentItem(this.editor.view))) ||
         leaveBlock(this.editor.view),
-      Escape: () => selectFigure(this.editor.view),
-      Tab: () => inList(this.editor.state) && (indentItem(this.editor.view), true),
-      'Shift-Tab': () => inList(this.editor.state) && (outdentItem(this.editor.view), true),
+      Escape: () => selectTable(this.editor.view) || selectFigure(this.editor.view),
+      Tab: () => tabInTable(this.editor.view, 1) || (inList(this.editor.state) && (indentItem(this.editor.view), true)),
+      'Shift-Tab': () => tabInTable(this.editor.view, -1) || (inList(this.editor.state) && (outdentItem(this.editor.view), true)),
       Backspace: () => backspaceInItem(this.editor.view),
     };
   },
 });
 
+// prosemirror-tables' cell selection, arrow keys between cells and the
+// grid kept whole; and each cell's alignment and rules, drawn (tables.ts).
+const Tables = Extension.create({
+  name: 'qutexTables',
+  // texCellsPlugin first: it takes a click on a drawn LaTeX cell before the
+  // table's own mouse handler does (texCells.ts).
+  addProseMirrorPlugins: () => [texCellsPlugin(), tableEditing(), tableLooks],
+});
+
 export const appExtensions: AnyExtension[] = [
   ...withViews,
   QutexPlugins,
+  Tables,
   LabelRenames,
   TexErrors,
   SyncFlash,

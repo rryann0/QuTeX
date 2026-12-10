@@ -1,0 +1,42 @@
+% A table block in IEEEtran (sample content, v0.5 step 4): the caption
+% above, numbered TABLE I, and \ref printing I.
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath}
+
+\begin{document}
+
+\section{Gates}
+
+Table~\ref{tab:ieee-gates} lists two gates.
+
+\begin{table}[htbp]
+\caption{Two single-qubit gates}
+\label{tab:ieee-gates}
+\centering
+\begin{tabular}{|l|c|}
+\hline
+Gate & Qubits \\
+\hline
+Hadamard & 1 \\
+Pauli $X$ & 1 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\caption{The iterations of Grover's search}
+\label{tab:ieee-iterations}
+\centering
+\begin{tabular}{rr}
+\hline
+$N$ & Iterations \\
+\hline
+8 & 2 \\
+16 & 3 \\
+\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:ieee-iterations} follows Table~\ref{tab:ieee-gates}.
+
+\end{document}

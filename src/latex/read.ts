@@ -11,7 +11,8 @@
 //      histogram.ts, bloch.ts), else one raw block. Other comment lines: a
 //      raw block.
 //   2. \begin{name} through its matching \end{name}: an equation, abstract,
-//      list or image figure block when its contents fit (image.ts), a
+//      list, image figure or table block when its contents fit (image.ts,
+//      table.ts), a
 //      theorem block for a theorem-like environment or proof (theorem.ts),
 //      its body read by these same rules, else a raw block.
 //   3. \[ … \]: an equation block.
@@ -33,6 +34,7 @@ import { parseInline } from './inline.ts';
 import { readCircuit } from './circuit.ts';
 import { readHistogram } from './histogram.ts';
 import { readImage } from './image.ts';
+import { readTable } from './table.ts';
 import { readBloch } from './bloch.ts';
 import { readBibLines, readList } from './references.ts';
 import { frontRunEnd } from './front.ts';
@@ -344,6 +346,9 @@ class BodyReader {
       } else if (name === 'figure' || name === 'figure*') {
         const placement = /^\[([^\]\n]*)\]/.exec(this.s.slice(afterBegin, end.start));
         data = readImage(name, placement ? placement[1] : null, this.s.slice(afterBegin + (placement?.[0].length ?? 0), end.start));
+      } else if (name === 'table' || name === 'table*') {
+        const placement = /^\[([^\]\n]*)\]/.exec(this.s.slice(afterBegin, end.start));
+        data = readTable(name, placement ? placement[1] : null, this.s.slice(afterBegin + (placement?.[0].length ?? 0), end.start));
       }
       return data ? { last, data } : this.raw(i, last);
     }

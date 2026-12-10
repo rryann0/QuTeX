@@ -67,6 +67,7 @@ import { MISSING, fileSource, sourceName } from '../file/images.ts';
 import type { ImageFiles, ImageSource, Imported } from '../file/images.ts';
 import { graphicsPath, imageFileKind, refusal } from '../latex/image.ts';
 import { ImageInspector } from './ImageInspector.tsx';
+import { TableInspector } from './TableInspector.tsx';
 import { BlochInspector } from './BlochInspector.tsx';
 import { blochAttrs } from './BlochFields.tsx';
 import { OPEN_BLOCH, insertBloch, takenFigures } from '../editor/bloch.ts';
@@ -93,6 +94,7 @@ import { CitePopup } from './CitePopup.tsx';
 import { ReferencesInspector } from './ReferencesInspector.tsx';
 import { useBib } from './useBib.ts';
 import { counting } from '../latex/numbering.ts';
+import { macrosOf } from '../latex/printed.ts';
 import { bibStyleFor, lookOf } from '../latex/front.ts';
 import { frontNode, setFront } from '../editor/front.ts';
 import { appendEntries, plainBib, readBib, shown as shownEntry } from '../latex/bib.ts';
@@ -225,6 +227,10 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
         const figure = numbersKey.getState(e.state)?.numbers.figure.get(id) ?? '';
         return { kind, id, latex, circuit: null, handEdited, offer, image: { attrs: imageAttrs(node.attrs), figure, caption: d?.kind === 'image' && d.caption ? writeInline(d.caption) : '' } };
       }
+      if (node.type.name === 'table') {
+        const number = numbersKey.getState(e.state)?.numbers.table.get(id) ?? '';
+        return { kind, id, latex, circuit: null, handEdited, offer, table: { number } };
+      }
       if (node.type.name === 'theorem') {
         const env = node.attrs.env as string;
         const number = numbersKey.getState(e.state)?.numbers.theorem.get(id) ?? '';
@@ -241,6 +247,7 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
     return <HistogramInspector key={shown.id} editor={editor} id={shown.id} figure={shown.histogram.figure} caption={shown.histogram.caption} latex={shown.latex} />;
   if ('bloch' in shown && shown.bloch)
     return <BlochInspector key={shown.id} editor={editor} attrs={shown.bloch.attrs} figure={shown.bloch.figure} caption={shown.bloch.caption} latex={shown.latex} />;
+  if ('table' in shown && shown.table) return <TableInspector key={shown.id} editor={editor} id={shown.id} number={shown.table.number} latex={shown.latex} />;
   if ('theorem' in shown && shown.theorem) return <TheoremInspector key={shown.id} editor={editor} id={shown.id} theorem={shown.theorem} latex={shown.latex} />;
   if ('image' in shown && shown.image)
     return <ImageInspector key={shown.id} editor={editor} attrs={shown.image.attrs} figure={shown.image.figure} caption={shown.image.caption} latex={shown.latex} />;
@@ -960,9 +967,10 @@ export function Window(props: {
   );
   const natbibNow = useMemo(() => natbibSetup(preamble), [preamble]);
   const bstNow = styleIn(preamble);
+  const macrosNow = useMemo(() => macrosOf(preamble ?? ''), [preamble]);
   useEffect(() => {
-    if (editor && !editor.isDestroyed) setNumbering(editor.view, { counting: countingNow, bbl: compile.bbl, natbib: natbibNow, bst: bstNow });
-  }, [editor, countingNow, compile.bbl, natbibNow, bstNow]);
+    if (editor && !editor.isDestroyed) setNumbering(editor.view, { counting: countingNow, bbl: compile.bbl, natbib: natbibNow, bst: bstNow, macros: macrosNow });
+  }, [editor, countingNow, compile.bbl, natbibNow, bstNow, macrosNow]);
   const printingNow = useEditorState({ editor, selector: ({ editor: e }) => (e ? (numbersKey.getState(e.state)?.printing ?? null) : null) });
   const refsForm = refsBlock?.form ?? null;
   const listItems = useEditorState({

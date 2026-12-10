@@ -304,6 +304,37 @@ try {
     await page.getByRole('radio', { name: 'Page' }).click();
   }
 
+  // v0.5 step 4: a table. Esc in a cell selects it whole, so Tab goes on to
+  // its toolbar (Row, Column, the alignment, Lines, Settings) and the
+  // settings once opened; its menus open with ↓ on their button, take the
+  // arrow keys and give the focus back with Esc. In a cell Tab goes to the
+  // next cell (checked in test:editor).
+  {
+    const tables = readFileSync(new URL('../tests/fixtures/tables.tex', import.meta.url), 'utf8');
+    await page.evaluate((t) => (window as unknown as Required<DevHooks>).showTex('tables.tex', t), tables);
+    await page.waitForSelector('.b-table');
+    await page.locator('.b-table td').nth(4).click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('toolbar', { name: 'Table block' }).getByRole('button', { name: 'Settings' }).click();
+    await page.waitForSelector('.circuit-settings input[name=label]');
+    await blur();
+    await pass('a table selected, its settings open');
+    // The walk ends past the table, so it is clicked again.
+    await page.locator('.b-table td').nth(4).click();
+    const row = page.getByRole('toolbar', { name: 'Table block' }).getByRole('button', { name: 'Row', exact: true });
+    await row.focus();
+    await page.keyboard.press('ArrowDown');
+    await page.waitForSelector('.insert-menu');
+    const item = () => page.evaluate(() => document.activeElement?.textContent ?? '');
+    const onFirst = (await item()) === 'Insert row above';
+    await page.keyboard.press('ArrowDown');
+    const moved = (await item()) === 'Insert row below';
+    await page.keyboard.press('Escape');
+    const menuBack = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Row' && !document.querySelector('.insert-menu'));
+    console.log(`a table's Row menu: opens on its first item ${onFirst}, ↓ to the next ${moved}, Esc back to the button ${menuBack}`);
+    if (!onFirst || !moved || !menuBack) failures++;
+  }
+
   // A file with errors: the toolbar's count is a button; its list takes the
   // keyboard, and Esc gives the focus back.
   const errors = readFileSync(new URL('../tests/fixtures/errors.tex', import.meta.url), 'utf8');

@@ -24,6 +24,7 @@ export interface Numbers {
   heading: Map<string, string>;
   equation: Map<string, (string | null)[]>;
   figure: Map<string, string>; // a circuit's, histogram's or image's figure number
+  table: Map<string, string>; // a table block's number: 1, or I in IEEE and REVTeX
   theorem: Map<string, string>; // a theorem block's number; none for a proof or \newtheorem*
   labels: Map<string, string>; // label -> number, for \ref and \eqref
 }
@@ -39,6 +40,8 @@ export interface Counting {
   within: Map<string, number>;
   // How the class numbers sections; arabic (article's 1, 1.1) when not given.
   sections?: Look['sections'];
+  // IEEEtran and REVTeX number tables I, II, III (their \thetable is \Roman).
+  romanTables?: boolean;
   // How theorems print: each kind's name and style, and the look (theorem.ts).
   thms: Theorems;
 }
@@ -100,7 +103,8 @@ export function counting(preamble: string | null): Counting {
     const level = LEVELS[m[2]];
     if (level) within.set(m[1], level);
   }
-  return { theorems, within, sections: lookOf(preamble).sections, thms: theoremsOf(preamble) };
+  const look = lookOf(preamble);
+  return { theorems, within, sections: look.sections, romanTables: look.cls === 'ieee' || look.cls === 'revtex', thms: theoremsOf(preamble) };
 }
 
 const LABEL = /\\label\{([^{}]*)\}/g;
@@ -148,6 +152,7 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
   const heading = new Map<string, string>();
   const equation = new Map<string, (string | null)[]>();
   const figure = new Map<string, string>();
+  const table = new Map<string, string>();
   const theorem = new Map<string, string>();
   const labels = new Map<string, string>();
   const sec = [0, 0, 0];
@@ -160,7 +165,8 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
     const n = (counters.get(counter) ?? 0) + 1;
     counters.set(counter, n);
     const level = count.within.get(counter);
-    return level ? `${sectionNumber(sec, level, count.sections).label}.${n}` : String(n);
+    const shown = counter === 'table' && count.romanTables ? roman(n) : String(n);
+    return level ? `${sectionNumber(sec, level, count.sections).label}.${shown}` : shown;
   };
   // A numbered section's heading text ("2.1", "A."); null when the class
   // numbers none (PRL), where, as for \section*, nothing is stepped.
@@ -218,6 +224,12 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
         if (b.caption?.length) figure.set(b.id, (current = step('figure')));
         if (b.label) labels.set(b.label, current);
         current = before;
+      } else if (b.kind === 'table') {
+        // The same for a table, on its own counter.
+        const before = current;
+        if (b.caption?.length) table.set(b.id, (current = step('table')));
+        if (b.label) labels.set(b.label, current);
+        current = before;
       } else if (b.kind === 'raw') {
         // Each environment keeps the number from before it, given back at its
         // end; a float's \caption steps its counter, outside a subfigure.
@@ -269,5 +281,5 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
     }
   };
   walk(blocks);
-  return { heading, equation, figure, theorem, labels };
+  return { heading, equation, figure, table, theorem, labels };
 }

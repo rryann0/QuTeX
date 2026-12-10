@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import type { EditorState } from '@tiptap/pm/state';
-import { Atom, BookMarked, Braces, Heading1, Heading2, Heading3, Image, List, Orbit, ScrollText, Sigma, Square } from 'lucide-react';
+import { Atom, BookMarked, Braces, Heading1, Heading2, Heading3, Image, List, Orbit, ScrollText, Sigma, Square, Table } from 'lucide-react';
 import { insertBlock } from '../editor/commands.ts';
 import type { InsertKind } from '../editor/commands.ts';
 import { storageOf } from '../editor/plugins.ts';
@@ -23,6 +23,7 @@ const ITEMS: { kind: InsertKind; label: string; icon: ReactNode; also?: string }
   { kind: 'circuit', label: 'Circuit', icon: <Atom size={15} /> },
   { kind: 'image', label: 'Image', icon: <Image size={15} /> },
   { kind: 'bloch', label: 'Bloch sphere', icon: <Orbit size={15} /> },
+  { kind: 'table', label: 'Table', icon: <Table size={15} />, also: 'tabular grid' },
   { kind: 'references', label: 'References', icon: <BookMarked size={15} />, also: 'bibliography citations' },
   // The theorem kinds papers use most (scripts/arxiv/count.ts, 2026-12-09).
   { kind: 'thm:Theorem', label: 'Theorem', icon: <ScrollText size={15} /> },
