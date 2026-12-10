@@ -1384,6 +1384,7 @@ kbd {
 .pane-h .pane-title {
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 3.5em; /* a few letters stay when the header is full */
 }
 .zoom-menu select {
   min-width: 104px;
@@ -1397,10 +1398,15 @@ kbd {
   outline-offset: -2px;
 }
 .pdf-sheet {
+  position: relative;
   background: #fff;
   border: 1px solid var(--line-strong);
   margin: 0 auto 16px;
   box-sizing: content-box;
+}
+.pdf-drawing {
+  width: 100%;
+  height: 100%;
 }
 .pdf-page {
   display: block;
@@ -3989,4 +3995,97 @@ kbd {
   border: 1px solid var(--line-strong);
   border-radius: 4px;
   background: var(--bg);
+}
+
+/* ---- Going between the PDF and the text (v0.5 step 3) ----
+   Marks over the PDF's pages, placed by SyncTeX (src/view/PdfView.tsx): a
+   bar beside the cursor's block in the block's colour, and a light tint
+   under the pointer. The block reached in the text is tinted for a moment. */
+.pdfpane {
+  container-type: inline-size;
+}
+.pane-h .sync-btn {
+  flex: none;
+  padding: 0 8px;
+  color: var(--text);
+}
+.pane-h .sync-btn[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+@container (max-width: 560px) {
+  .pane-h {
+    gap: 6px;
+  }
+  .pane-h .zoom-menu select {
+    width: 100px; /* "Fit width", its longest, with room to spare */
+  }
+  .pane-h .sync-label {
+    display: none;
+  }
+  .pane-h .sync-btn {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+/* Narrower still, the PDF's name goes: the title bar (or the PDF window's
+   own title) says it, and the page count and the buttons keep their room. */
+@container (max-width: 390px) {
+  .pane-h .pane-title {
+    display: none;
+  }
+}
+.pdfpane[data-sync] .pdf-sheet {
+  cursor: pointer;
+}
+.sync-mark {
+  --mark: var(--accent);
+  position: absolute;
+  pointer-events: none;
+  border-radius: 2px;
+}
+.sync-mark[data-kind='equation'] {
+  --mark: var(--k-eq);
+}
+.sync-mark[data-kind='list'] {
+  --mark: var(--k-list);
+}
+.sync-mark[data-kind='raw'] {
+  --mark: var(--k-raw);
+}
+.sync-mark[data-kind='circuit'] {
+  --mark: var(--k-circuit);
+}
+.sync-mark[data-kind='histogram'] {
+  --mark: var(--k-hist);
+}
+.sync-mark[data-kind='image'] {
+  --mark: var(--k-img);
+}
+.sync-mark[data-kind='bloch'] {
+  --mark: var(--k-bloch);
+}
+.sync-mark[data-kind='references'] {
+  --mark: var(--k-refs);
+}
+.sync-bar {
+  width: 3px;
+  background: var(--mark);
+}
+.sync-hover {
+  background: color-mix(in srgb, var(--mark) 10%, transparent);
+  mix-blend-mode: multiply;
+}
+.blocks .sync-flash {
+  animation: sync-block 1.3s ease-out;
+}
+@keyframes sync-block {
+  0%,
+  35% {
+    background-color: #fef3c7;
+  }
+  100% {
+    background-color: transparent;
+  }
 }

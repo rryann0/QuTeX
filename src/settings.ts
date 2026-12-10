@@ -7,6 +7,8 @@
 // gates (docs/SPEC.md, "Notation helpers"), which the menu reads as it opens.
 // Since v0.4 step 2, which TeX compiles (docs/SPEC.md, "Compiling"): the
 // installed one when there is one, else QuTeX's own, or either always.
+// Since v0.5 step 3, the PDF header's Follow cursor (docs/SPEC.md, "Going
+// between the PDF and the text"), which the button itself switches.
 //
 // The app keeps both in its settings file (src-tauri/src/settings.rs); in a
 // plain browser, for the checks in scripts/, the page keeps them in
@@ -64,6 +66,31 @@ export function onAutosaveChange(then: (on: boolean) => void): () => void {
   }
   const changed = (e: StorageEvent) => {
     if (e.key === AUTOSAVE_KEY) then(e.newValue !== 'off');
+  };
+  addEventListener('storage', changed);
+  return () => removeEventListener('storage', changed);
+}
+
+// Follow cursor: on until turned off, for every document's PDF.
+const FOLLOW_KEY = 'qutex-follow-cursor';
+
+export async function followSetting(): Promise<boolean> {
+  return isTauri() ? invoke<boolean>('follow_setting').catch(() => true) : localStorage.getItem(FOLLOW_KEY) !== 'off';
+}
+
+export async function setFollowSetting(on: boolean): Promise<void> {
+  if (isTauri()) await invoke('set_follow_setting', { on });
+  else localStorage.setItem(FOLLOW_KEY, on ? 'on' : 'off');
+}
+
+// Calls `then` when Follow cursor is switched in another window.
+export function onFollowChange(then: (on: boolean) => void): () => void {
+  if (isTauri()) {
+    const stop = listen<boolean>('follow-changed', (e) => then(e.payload));
+    return () => void stop.then((unlisten) => unlisten());
+  }
+  const changed = (e: StorageEvent) => {
+    if (e.key === FOLLOW_KEY) then(e.newValue !== 'off');
   };
   addEventListener('storage', changed);
   return () => removeEventListener('storage', changed);

@@ -136,7 +136,7 @@ pub fn run(
 ) -> Result<Run, String> {
     let _setup = if ready(root) { None } else { Some(SETUP.lock().unwrap_or_else(|e| e.into_inner())) };
     let mut command = Command::new(program);
-    command.args(["-X", "compile", "--keep-logs", "--keep-intermediates", "-Z", "continue-on-errors"]);
+    command.args(["-X", "compile", "--synctex", "--keep-logs", "--keep-intermediates", "-Z", "continue-on-errors"]);
     for dir in search {
         command.arg("-Z").arg(format!("search-path={}", dir.display()));
     }

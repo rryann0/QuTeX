@@ -113,9 +113,12 @@ export interface Layout {
   preambleEnd: number; // the line \begin{document} is on; 0 when there is no preamble
   blocks: { id: string; line: number }[]; // the line each block's text starts on
   endLine: number; // the line \end{document} is on; past the last line when there is none
+  // The blocks inside each theorem (v0.5 step 3, for going from the PDF to
+  // a block): the line each one's text starts on, and its theorem's id.
+  inner?: { id: string; line: number; parent: string }[];
 }
 
-export const emptyLayout = (): Layout => ({ preambleEnd: 0, blocks: [], endLine: 0 });
+export const emptyLayout = (): Layout => ({ preambleEnd: 0, blocks: [], endLine: 0, inner: [] });
 
 // The whole file. Opening a file and writing it again without edits gives
 // back the same text. Given `layout`, also fills in where each block is.
@@ -123,15 +126,31 @@ export function writeDocument(doc: TexDocument, layout?: Layout): string {
   let out = (doc.bom ? '﻿' : '') + (doc.preamble ?? '');
   const preambleEnd = out.length;
   const starts: number[] = [];
+  const ends: number[] = [];
   doc.blocks.forEach((b, i) => {
     out += gapLatex(doc, i);
     starts.push(out.length);
     out += b.source ?? blockLatex(b, doc.newline);
+    ends.push(out.length);
   });
   out += doc.trailing;
   const endAt = out.length;
   out += doc.end;
   if (layout) {
+    // A theorem's own blocks, each found in its text in turn: written as
+    // read when unedited, or as theoremLatex writes them.
+    const inner: { id: string; parent: string; at: number }[] = [];
+    doc.blocks.forEach((b, i) => {
+      if (b.kind !== 'theorem') return;
+      let from = starts[i];
+      for (const own of b.blocks) {
+        const text = own.source ?? blockLatex(own, doc.newline);
+        const at = text ? out.indexOf(text, from) : -1;
+        if (at === -1 || at + text.length > ends[i]) continue;
+        inner.push({ id: own.id, parent: b.id, at });
+        from = at + text.length;
+      }
+    });
     // One walk through the text, counting line breaks up to each offset in turn.
     let line = 1;
     let pos = 0;
@@ -143,7 +162,10 @@ export function writeDocument(doc: TexDocument, layout?: Layout): string {
       return line;
     };
     layout.preambleEnd = doc.preamble ? lineAt(preambleEnd - 1) : 0;
-    layout.blocks = doc.blocks.map((b, i) => ({ id: b.id, line: lineAt(starts[i]) }));
+    const lines = new Map<number, number>();
+    for (const at of [...starts, ...inner.map((b) => b.at)].sort((a, b) => a - b)) lines.set(at, lineAt(at));
+    layout.blocks = doc.blocks.map((b, i) => ({ id: b.id, line: lines.get(starts[i])! }));
+    layout.inner = inner.map((b) => ({ id: b.id, parent: b.parent, line: lines.get(b.at)! }));
     layout.endLine = doc.end ? lineAt(endAt) : lineAt(out.length) + 1;
   }
   return out;

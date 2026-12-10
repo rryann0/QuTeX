@@ -117,13 +117,13 @@ function tectonicRun(req: Request, build: string, root: string): Promise<object>
   const tex = join(build, req.name);
   writeFileSync(tex, req.text);
   const stem = req.name.replace(/\.tex$/, '');
-  for (const ext of ['log', 'pdf', 'bbl']) if (existsSync(join(build, `${stem}.${ext}`))) unlinkSync(join(build, `${stem}.${ext}`));
+  for (const ext of ['log', 'pdf', 'bbl', 'synctex.gz']) if (existsSync(join(build, `${stem}.${ext}`))) unlinkSync(join(build, `${stem}.${ext}`));
   const extra = prepareTectonic(root);
   const folder = req.folder && existsSync(req.folder) && statSync(req.folder).isDirectory() ? req.folder : null;
   const search = [...(folder ? [folder] : []), extra].flatMap((d) => ['-Z', `search-path=${d}`]);
   const env = { ...process.env, TECTONIC_CACHE_DIR: root, ...(offline ? { HTTPS_PROXY: 'http://127.0.0.1:9', https_proxy: 'http://127.0.0.1:9' } : {}) };
   const start = performance.now();
-  const child = spawn(tectonicPath, ['-X', 'compile', '--keep-logs', '--keep-intermediates', '-Z', 'continue-on-errors', ...search, '--outdir', build, tex], {
+  const child = spawn(tectonicPath, ['-X', 'compile', '--synctex', '--keep-logs', '--keep-intermediates', '-Z', 'continue-on-errors', ...search, '--outdir', build, tex], {
     cwd: folder ?? build,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -168,10 +168,7 @@ function tectonicRun(req: Request, build: string, root: string): Promise<object>
       const texErrors = diagnostics.split('\n').some((l) => l.startsWith('warning: errors were issued by the TeX engine') || /^error: .+?:\d+: /.test(l));
       const exit = timedOut ? null : notFetched ? 1 : texErrors ? 12 : code;
       let pdf: string | null = null;
-      if (exit === 0 && existsSync(join(build, `${stem}.pdf`))) {
-        pdf = join(build, 'view.pdf');
-        copyFileSync(join(build, `${stem}.pdf`), pdf);
-      }
+      if (exit === 0) pdf = show(build, stem);
       const kept = diagnostics
         .split('\n')
         .filter((l) => l.startsWith('error: ') || l.startsWith('warning: '))
@@ -196,6 +193,18 @@ function tectonicRun(req: Request, build: string, root: string): Promise<object>
   });
 }
 
+// The PDF a run made without errors becomes the one shown, with its SyncTeX
+// record beside it, as compile.rs's show does.
+function show(build: string, stem: string): string | null {
+  if (!existsSync(join(build, `${stem}.pdf`))) return null;
+  const pdf = join(build, 'view.pdf');
+  copyFileSync(join(build, `${stem}.pdf`), pdf);
+  const synctex = join(build, `${stem}.synctex.gz`);
+  if (existsSync(synctex)) copyFileSync(synctex, join(build, 'view.synctex.gz'));
+  else rmSync(join(build, 'view.synctex.gz'), { force: true });
+  return pdf;
+}
+
 // ---- latexmk ----
 
 function compileNow(req: { name: string; folder: string | null; text: string }, build: string): Promise<object> {
@@ -209,7 +218,10 @@ function compileNow(req: { name: string; folder: string | null; text: string }, 
   const out = openSync(printed, 'w');
   const cwd = req.folder && existsSync(req.folder) && statSync(req.folder).isDirectory() ? req.folder : build;
   const start = performance.now();
-  const child = spawn(latexmk, ['-norc', '-pdf', '-interaction=nonstopmode', '-file-line-error', `-outdir=${build}`, tex], {
+  // A build folder from before SyncTeX was turned on has a PDF latexmk
+  // thinks up to date: -g makes it run TeX for the record (compile.rs).
+  const again = existsSync(join(build, `${stem}.synctex.gz`)) ? [] : ['-g'];
+  const child = spawn(latexmk, ['-norc', '-pdf', '-synctex=1', ...again, '-interaction=nonstopmode', '-file-line-error', `-outdir=${build}`, tex], {
     cwd,
     env: { ...process.env, PATH: searchPath().join(delimiter), max_print_line: '10000', error_line: '254', half_error_line: '238' },
     stdio: ['ignore', out, out],
@@ -228,10 +240,7 @@ function compileNow(req: { name: string; folder: string | null; text: string }, 
       const read = (p: string) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
       const exit = timedOut ? null : code;
       let pdf: string | null = null;
-      if (exit === 0 && existsSync(join(build, `${stem}.pdf`))) {
-        pdf = join(build, 'view.pdf');
-        copyFileSync(join(build, `${stem}.pdf`), pdf);
-      }
+      if (exit === 0) pdf = show(build, stem);
       const bbl = join(build, `${stem}.bbl`);
       resolve({ exit, timed_out: timedOut, log: read(join(build, `${stem}.log`)), output: read(printed).slice(-4000), pdf, source: tex, seconds, bbl: existsSync(bbl) ? read(bbl) : null, engine: 'pdflatex', diagnostics: '', not_fetched: null, fetched: 0 });
     });
@@ -350,6 +359,15 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (!path.startsWith(builds + '/') || !path.endsWith('/view.pdf') || dirname(dirname(path)) !== builds) throw new Error('Not a PDF QuTeX made.');
       res.setHeader('content-type', 'application/pdf');
       return res.end(readFileSync(path));
+    }
+    // A shown PDF's SyncTeX record, gzipped (read_synctex in lib.rs).
+    if (url.pathname === '/synctex') {
+      const path = url.searchParams.get('pdf') ?? '';
+      if (!path.startsWith(builds + '/') || !path.endsWith('/view.pdf') || dirname(dirname(path)) !== builds) throw new Error('Not a PDF QuTeX made.');
+      const record = join(dirname(path), 'view.synctex.gz');
+      if (!existsSync(record)) throw new Error('This PDF has no SyncTeX record.');
+      res.setHeader('content-type', 'application/gzip');
+      return res.end(readFileSync(record));
     }
     res.statusCode = 404;
     res.end('no such thing');

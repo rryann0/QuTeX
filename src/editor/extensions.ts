@@ -34,6 +34,7 @@ import { ReferencesView } from './views/ReferencesView.tsx';
 import { TheoremView } from './views/TheoremView.tsx';
 import { leaveCaption, selectFigure } from './circuits.ts';
 import { LabelRenames } from './labels.ts';
+import { SyncFlash } from './sync.ts';
 
 // A block view's outer element carries what the CSS and the outline need:
 // the block's id, how it joins the block above, and its kind. Tiptap's React
@@ -110,6 +111,7 @@ export const appExtensions: AnyExtension[] = [
   QutexPlugins,
   LabelRenames,
   TexErrors,
+  SyncFlash,
   QuietSelection,
   Keys,
   UndoRedo,

@@ -7,7 +7,8 @@
 //! state's or gate's symbol alone (v0.2 step 4), and the Python picked for
 //! Bloch spheres and Qiskit code (v0.3 step 4), and which TeX compiles
 //! (v0.4 step 2), and the windows open when it last quit (v0.4 step 4), and
-//! where each document's PDF window was (v0.5 step 1).
+//! where each document's PDF window was (v0.5 step 1), and whether the PDF
+//! follows the cursor (v0.5 step 3).
 //! Never in the `.tex`.
 
 use crate::files;
@@ -56,6 +57,9 @@ pub struct Settings {
     /// `sample:<name>`), where it was when it last closed (v0.5 step 1).
     #[serde(default)]
     pub pdf_windows: BTreeMap<String, crate::windows::Rect>,
+    /// The PDF header's Follow cursor, for every document (v0.5 step 3).
+    #[serde(default = "on")]
+    pub follow_cursor: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
@@ -84,7 +88,7 @@ fn auto() -> String {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false, python: None, tex: auto(), reopen: Vec::new(), hidden_samples: Vec::new(), pdf_windows: BTreeMap::new() }
+        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false, python: None, tex: auto(), reopen: Vec::new(), hidden_samples: Vec::new(), pdf_windows: BTreeMap::new(), follow_cursor: on() }
     }
 }
 
@@ -155,6 +159,18 @@ mod tests {
         assert!(!load(&dir).autosave);
         fs::write(dir.join(FILE), "{}").unwrap();
         assert!(load(&dir).autosave);
+    }
+
+    #[test]
+    fn follow_cursor_is_on_until_turned_off() {
+        let dir = dir("follow");
+        assert!(load(&dir).follow_cursor);
+        change(&dir, |s| s.follow_cursor = false).unwrap();
+        assert!(!load(&dir).follow_cursor);
+        assert!(load(&dir).autosave);
+        // Settings saved before step 3 still load, with it on.
+        fs::write(dir.join(FILE), "{\"autosave\": false}").unwrap();
+        assert!(load(&dir).follow_cursor);
     }
 
     #[test]

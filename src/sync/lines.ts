@@ -1,0 +1,49 @@
+// Lines of the written file and the blocks they belong to (v0.5 step 3),
+// from the layout of the compile whose PDF is shown (src/latex/write.ts).
+// A block owns the lines from where its text starts to just before the next
+// block's, as for errors (src/compile/place.ts); a theorem's own blocks
+// share out its lines the same way, the last one keeping its \end line.
+
+import type { Layout } from '../latex/write.ts';
+import type { Keep } from './synctex.ts';
+
+export interface Lines {
+  from: number;
+  to: number;
+}
+
+// The innermost block line `line` belongs to, or null in the preamble or
+// after \end{document}.
+export function blockAtLine(layout: Layout, line: number): string | null {
+  if (line <= layout.preambleEnd || line >= layout.endLine || !layout.blocks.length) return null;
+  let top = layout.blocks[0];
+  for (const b of layout.blocks) {
+    if (b.line > line) break;
+    top = b;
+  }
+  let inner: string | null = null;
+  for (const b of layout.inner ?? []) if (b.parent === top.id && b.line <= line) inner = b.id;
+  return inner ?? top.id;
+}
+
+// The lines block `id` owns, or null when the layout doesn't have it (a
+// block put in since that compile).
+export function linesOf(layout: Layout, id: string): Lines | null {
+  const end = (i: number) => (i + 1 < layout.blocks.length ? layout.blocks[i + 1].line : layout.endLine) - 1;
+  const i = layout.blocks.findIndex((b) => b.id === id);
+  if (i !== -1) return { from: layout.blocks[i].line, to: Math.max(layout.blocks[i].line, end(i)) };
+  const inner = layout.inner ?? [];
+  const j = inner.findIndex((b) => b.id === id);
+  if (j === -1) return null;
+  const own = inner[j];
+  const next = inner[j + 1];
+  const to = next && next.parent === own.parent ? next.line - 1 : end(layout.blocks.findIndex((b) => b.id === own.parent));
+  return { from: own.line, to: Math.max(own.line, to) };
+}
+
+// The lines a click may land on: the main file's, between \begin{document}
+// and \end{document}.
+export const keepFor =
+  (layout: Layout, tag: number): Keep =>
+  (t, line) =>
+    t === tag && line > layout.preambleEnd && line < layout.endLine;

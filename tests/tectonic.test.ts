@@ -94,6 +94,7 @@ function fakeTectonic(firstReady = false) {
         ),
       ),
     readPdf: async () => new Uint8Array(),
+    readSynctex: async () => new Uint8Array(),
     placePdf: async () => {},
     openMacTeXPage: async () => {},
     onFetching: (l) => (fetchers.add(l), () => void fetchers.delete(l)),

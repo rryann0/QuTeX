@@ -40,6 +40,11 @@ export interface DocumentFile {
 export interface ShownPdf {
   path: string;
   serial: number; // a new number for every new PDF
+  // For going between the PDF and the blocks (v0.5 step 3): the build
+  // copy's path, as SyncTeX names the file TeX read, and where each block
+  // sat in it.
+  source?: string;
+  layout?: Layout;
 }
 
 export interface CompileStatus {
@@ -252,7 +257,7 @@ export class Compiler {
             ? lastWords(done.output)
             : null;
       if (done.exit === 0 && done.pdf) {
-        this.pdf = { path: done.pdf, serial: ++serial };
+        this.pdf = { path: done.pdf, serial: ++serial, source: done.source, layout: snap.layout };
         this.good = { text: snap.text, placed: false };
       }
     } catch (e) {

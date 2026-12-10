@@ -146,6 +146,7 @@ function fakeBuilder(o: { found?: boolean } = {}) {
         });
       }),
     readPdf: async () => new Uint8Array(),
+    readSynctex: async () => new Uint8Array(),
     placePdf: async (pdf, tex) => void placedPdfs.push({ pdf, tex }),
     openMacTeXPage: async () => {},
   };

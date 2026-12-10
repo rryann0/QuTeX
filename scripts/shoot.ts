@@ -21,6 +21,7 @@
 //   node scripts/shoot.ts v0.4-step-4-menu rowmenu  v0.4 step 4's follow-up: a Recent row's menu (the page around macOS's menu)
 //   node scripts/shoot.ts settings-tabs settings-tabs  Settings in tabs (look A, his pick): each pane, and the no-Python note's Open Settings
 //   node scripts/shoot.ts v0.5-step-2 theorems  v0.5 step 2: theorem blocks beside each setup's PDF, and changed in place
+//   node scripts/shoot.ts v0.5-step-3-round-2 sync  v0.5 step 3: going between the PDF and the text (look B, his pick)
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -39,6 +40,7 @@ import type { DevHooks } from '../src/App.tsx';
 import { blockLatex } from '../src/latex/write.ts';
 import { roundVector } from '../src/latex/bloch.ts';
 import { blochFrom } from '../src/sim/bloch.ts';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const folder = process.argv[2] ?? 'latest';
@@ -2900,7 +2902,166 @@ const theorems: CompileShot[] = [
   },
 ];
 
-const compileShots = only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
+// v0.5 step 3: going between the PDF and the text (docs/SPEC.md): a click
+// in the PDF goes to the text, a bar beside the cursor's block, Follow
+// cursor (look B, his pick; round 1's pictures have look A too). Words are
+// found in the PDF by pdf.js here, so the clicks land on them.
+type PdfWord = { text: string; page: number; x: number; y: number; width: number };
+async function pdfWordsOf(page: Page): Promise<PdfWord[]> {
+  const path = (await inPage(page, (q) => q.compiler().getStatus().pdf!.path, null)) as string;
+  const res = await fetch(`http://localhost:1421/__qutex/pdf?path=${encodeURIComponent(path)}`);
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(await res.arrayBuffer()) }).promise;
+  const words: PdfWord[] = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const p = await pdf.getPage(n);
+    const vp = p.getViewport({ scale: 1 });
+    for (const it of (await p.getTextContent()).items) {
+      if (!('str' in it) || !it.str.trim()) continue;
+      const [x, base] = vp.convertToViewportPoint(it.transform[4], it.transform[5]);
+      const size = Math.hypot(it.transform[2], it.transform[3]);
+      for (const m of it.str.matchAll(/\S+/g)) words.push({ text: m[0], page: n, x: x + ((m.index + m[0].length / 2) / it.str.length) * it.width, y: base - size * 0.35, width: vp.width });
+    }
+  }
+  return words;
+}
+// Clicks or points at the `nth` word `text` in the PDF of `on` (`right`
+// points right of it), scrolled to sit `top` pixels below the pane's top;
+// words read from `from`.
+async function atWord(on: Page, text: string, how: 'click' | 'hover', o: { nth?: number; from?: Page; top?: number; right?: number } = {}) {
+  const w = (await pdfWordsOf(o.from ?? on)).filter((x) => x.text === text || x.text.replace(/[.,:;]+$/, '') === text)[o.nth ?? 0];
+  const sheet = on.locator(`.pdf-sheet[data-page="${w.page}"]`);
+  await sheet.scrollIntoViewIfNeeded();
+  const scale = await sheet.evaluate((el, pw) => el.clientWidth / pw, w.width);
+  const at = { x: (w.x + (o.right ?? 0)) * scale + 1, y: w.y * scale + 1 };
+  await sheet.evaluate((el, [y, top]) => {
+    const pane = el.closest('.pdf-scroll')!;
+    pane.scrollBy(0, el.getBoundingClientRect().top + el.clientTop + y - pane.getBoundingClientRect().top - top);
+  }, [at.y, o.top ?? 260] as const);
+  await on.waitForTimeout(150);
+  await sheet[how]({ position: at });
+  await on.waitForTimeout(how === 'hover' ? 400 : 250);
+}
+const syncPanes = async (page: Page, file: string, path = `~/Documents/Papers/${file}`) => {
+  await openIn(page, path, fixture(file));
+  await toPanes(page);
+  await pdfDrawn(page);
+  await page.waitForTimeout(300);
+};
+const syncWindow = async (page: Page, first?: () => Promise<void>) => {
+  await openIn(page, '~/Documents/Papers/grover-sample.tex', SMALL);
+  if (first) await first();
+  const win = await page.context().newPage();
+  await win.setViewportSize({ width: 720, height: 900 });
+  await win.goto(`http://localhost:1421/?window=pdf&${page.url().split('?')[1] ?? ''}`);
+  await pdfDrawn(win);
+  await win.waitForTimeout(300);
+  return win;
+};
+const sync: CompileShot[] = [
+  {
+    png: 'click.png',
+    about: 'Three panes, “uniform” clicked once in the PDF: the cursor goes to that word in the text (the paragraph is tinted pale yellow for a moment), and a bar in the PDF’s margin, in the block’s kind colour, marks the block the cursor is in. The pointer is a hand over the pages. Follow cursor, pressed, is in the PDF’s header.',
+    run: async (page) => {
+      await syncPanes(page, 'grover-sample.tex');
+      await atWord(page, 'uniform', 'click');
+    },
+  },
+  {
+    png: 'hover.png',
+    about: 'The pointer over the equation in the PDF (not drawn by the screenshot) tints the block under it, in its kind’s colour (violet for an equation), so a click’s target shows before the click. The bar stays on the cursor’s paragraph.',
+    run: async (page) => {
+      await syncPanes(page, 'grover-sample.tex');
+      await atWord(page, 'uniform', 'click');
+      await atWord(page, '(1)', 'hover');
+    },
+  },
+  {
+    png: 'follow.png',
+    about: 'The cursor put in the paragraph about the oracle and diffusion: the bar moves beside its two lines. The PDF scrolls only when the block is out of view; here it was in view, so the pages stayed put.',
+    run: async (page) => {
+      await syncPanes(page, 'grover-sample.tex');
+      await cursorAt(page, 'Each iteration applies');
+      await page.waitForTimeout(600);
+    },
+  },
+  {
+    png: 'follow-off.png',
+    about: 'Follow cursor turned off (the button no longer pressed): no bar, and the PDF stays where it is as the cursor moves. A click in the PDF still goes to the text, and the tint under the pointer still shows. It stays off for every document, in every window, until turned on again, and QuTeX keeps it when it quits.',
+    run: async (page) => {
+      await syncPanes(page, 'grover-sample.tex');
+      await cursorAt(page, 'Each iteration applies');
+      await page.waitForTimeout(400);
+      await page.locator('.sync-follow').click();
+      await page.mouse.move(700, 600);
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    png: 'theorem.png',
+    about: 'The amsthm test file: “turns” clicked in the lemma. The cursor goes into the lemma’s own paragraph, on that word; the bar marks that paragraph, not the whole lemma.',
+    run: async (page) => {
+      await syncPanes(page, 'theorems-amsthm.tex', '~/Documents/Papers/theorems/amsthm.tex');
+      await atWord(page, 'turns', 'click');
+    },
+  },
+  {
+    png: 'ieee.png',
+    about: 'IEEE’s two columns: the spot 80 points right of “where”, alone on the line before the lemma’s equation, clicked. SyncTeX gives that line to the equation (TeX finished the paragraph while reading the equation’s first line); the PDF’s text on it ends the paragraph before, so the click goes there, with the cursor at its end. The bar beside the paragraph now takes in that last line, and the tint under the pointer is the paragraph’s.',
+    run: async (page) => {
+      await syncPanes(page, 'theorems-ieee.tex', '~/Documents/Papers/theorems/ieee.tex');
+      await atWord(page, 'where', 'click', { right: 80 });
+    },
+  },
+  {
+    png: 'ieee-equation.png',
+    about: 'The same page, the lemma’s equation clicked: it is selected whole, and its bar leaves “where” to the paragraph, though SyncTeX gives that line to the equation.',
+    run: async (page) => {
+      await syncPanes(page, 'theorems-ieee.tex', '~/Documents/Papers/theorems/ieee.tex');
+      await atWord(page, '(1)', 'click');
+    },
+  },
+  {
+    png: 'circuit.png',
+    about: 'The circuits test file (two columns): the caption of Figure 1, a circuit shrunk to fit its column, clicked in the PDF. The figure is selected whole; the bar and the tint run beside the figure as printed. SyncTeX records the circuit at its size before shrinking, three times as wide and tall, over the paragraph above it; the reader leaves such boxes out, so a click on that paragraph still reaches it.',
+    run: async (page) => {
+      await syncPanes(page, 'circuits.tex');
+      await atWord(page, 'Grover’s', 'click', { nth: 1, top: 400 });
+    },
+  },
+  {
+    png: 'window.png',
+    width: 720,
+    height: 900,
+    about: 'Page’s PDF window (720×900): the same header with Follow cursor, and the bar beside the paragraph the cursor is in, in the main window. Clicks here go to the main window’s text and bring it forward.',
+    run: async (page) => {
+      const win = await syncWindow(page);
+      await cursorAt(page, 'Each iteration applies');
+      await win.waitForTimeout(700);
+      return win;
+    },
+  },
+  {
+    png: 'window-main.png',
+    about: 'The main window (Page) after “uniform” was clicked in the PDF window: the cursor on that word, the paragraph flashing.',
+    run: async (page) => {
+      const win = await syncWindow(page);
+      await atWord(win, 'uniform', 'click', { from: page });
+      await page.waitForTimeout(100);
+    },
+  },
+  {
+    png: '735.png',
+    width: 735,
+    about: 'Three panes at 735 wide: in a PDF pane this narrow Follow cursor shows its icon alone (its name is its tooltip), and the PDF’s name gives way so the page count, the button and the zoom keep their room; the title bar names the file.',
+    run: async (page) => {
+      await syncPanes(page, 'grover-sample.tex');
+      await cursorAt(page, 'Each iteration applies');
+      await page.waitForTimeout(500);
+    },
+  },
+];
+
+const compileShots = only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const texTest = (r: object) =>

@@ -42,6 +42,7 @@ import { ListToolbar } from './ListToolbar.tsx';
 import { StatusBar } from './StatusBar.tsx';
 import { CompileState } from './CompileState.tsx';
 import { PdfPane, usePdf } from './PdfView.tsx';
+import { useSync } from './useSync.ts';
 import type { ReadPdf } from './PdfView.tsx';
 import { CodeBox } from './CodeBox.tsx';
 import { PdfNote } from './PdfNote.tsx';
@@ -143,6 +144,8 @@ export interface WindowActions {
   noTex(): void; // explain, and offer MacTeX's page
   failure(message: string): void; // a compile that failed without TeX's errors
   readPdf: ReadPdf;
+  readSynctex(pdf: string): Promise<Uint8Array>; // the shown PDF's SyncTeX record (v0.5 step 3)
+  focusWindow(): void; // this window to the front, when Page's PDF window sends a click to the text
   pictures: Pictures; // circuits' pictures, compiled on their own
   copyText(text: string): Promise<void>; // onto the pasteboard
   // Asks where with a Save dialog (starting at `suggested`, a path or a
@@ -445,6 +448,8 @@ export function Window(props: {
     const note: Notice = { id: ++noteId.current, key, text, problem };
     setNotes((list) => keepShown([...list.filter((n) => n.key !== key), note]));
   }, []);
+  // Going between the PDF and the text (v0.5 step 3).
+  const sync = useSync({ editor, pdf: compile.pdf, read: actions.readSynctex, readPdf: actions.readPdf, note: showNote, focusWindow: actions.focusWindow });
   // A label renamed says in how many refs it was renamed too (labels.ts);
   // each step of typing it replaces the note.
   useEffect(() => {
@@ -1339,7 +1344,12 @@ export function Window(props: {
               </button>
             </div>
             {tab === 'pdf' ? (
-              <PdfPane name={status.name} doc={pdfDoc} empty={<PdfNote state={{ kind: compileState(compile).kind, failure: compile.failure }} onNoTex={actions.noTex} />} />
+              <PdfPane
+                name={status.name}
+                doc={pdfDoc}
+                empty={<PdfNote state={{ kind: compileState(compile).kind, failure: compile.failure }} onNoTex={actions.noTex} />}
+                sync={sync}
+              />
             ) : (
               <SelectedBlock editor={editor} doc={doc} />
             )}

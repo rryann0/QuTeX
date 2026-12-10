@@ -539,6 +539,11 @@ function DocumentView({ shown, onLayout, onHome }: { shown: Shown; onLayout: (l:
 
 const actions: WindowActions = {
   readPdf,
+  readSynctex: (pdf) => builder.readSynctex(pdf),
+  focusWindow: () => {
+    if (tauri) void getCurrentWindow().setFocus().catch(() => {});
+    else window.focus();
+  },
   pictures,
   images: fake ? devImages : tauriImages,
   pickImage: () => dialogs.pickImage(),

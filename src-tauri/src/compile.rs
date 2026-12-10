@@ -36,6 +36,11 @@ pub const MACTEX_PAGE: &str = "https://www.tug.org/mactex/";
 /// without errors.
 const SHOWN: &str = "view.pdf";
 
+/// SyncTeX's record of where each piece of the shown PDF came from (v0.5
+/// step 3), kept beside it: TeX writes `<name>.synctex.gz` on every run, so
+/// a run with errors would leave one that no longer matches the PDF shown.
+const SHOWN_SYNCTEX: &str = "view.synctex.gz";
+
 fn search_path() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
@@ -271,8 +276,13 @@ fn compile_latexmk(build: &Path, name: &str, folder: Option<&Path>, text: &str, 
     let path = std::env::join_paths(search_path()).map_err(|e| e.to_string())?;
 
     let mut command = Command::new(latexmk);
+    command.args(["-norc", "-pdf", "-synctex=1", "-interaction=nonstopmode", "-file-line-error"]);
+    // A build folder from before SyncTeX was turned on (v0.5 step 3) has
+    // a PDF latexmk thinks up to date, so it wouldn't run TeX for the record.
+    if !build.join(format!("{stem}.synctex.gz")).exists() {
+        command.arg("-g");
+    }
     command
-        .args(["-norc", "-pdf", "-interaction=nonstopmode", "-file-line-error"])
         .arg(format!("-outdir={}", build.display()))
         .arg(&tex)
         .current_dir(folder.filter(|f| f.is_dir()).unwrap_or(build))
@@ -312,12 +322,7 @@ fn compile_latexmk(build: &Path, name: &str, folder: Option<&Path>, text: &str, 
     let output = fs::read(&printed).map(|b| tail(&String::from_utf8_lossy(&b), 4000)).unwrap_or_default();
     let mut pdf = None;
     if exit == Some(0) {
-        let made = build.join(format!("{stem}.pdf"));
-        let shown = build.join(SHOWN);
-        if let Ok(bytes) = fs::read(&made) {
-            files::write_bytes(&shown, &bytes)?;
-            pdf = Some(shown.to_string_lossy().into_owned());
-        }
+        pdf = show(build, stem)?;
     }
     let source = tex.to_string_lossy().into_owned();
     let bbl = fs::read(build.join(format!("{stem}.bbl"))).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
@@ -345,7 +350,7 @@ fn compile_tectonic(
     fs::write(&tex, text).map_err(|e| format!("Couldn’t write the build copy: {e}."))?;
     let stem = name.strip_suffix(".tex").unwrap_or(name);
     // What the last run left mustn't pass for this one's.
-    for ext in ["log", "pdf", "bbl"] {
+    for ext in ["log", "pdf", "bbl", "synctex.gz"] {
         let _ = fs::remove_file(build.join(format!("{stem}.{ext}")));
     }
     let extra = tectonic::prepare(root)?;
@@ -368,14 +373,7 @@ fn compile_tectonic(
         run.exit
     };
     let log = fs::read(build.join(format!("{stem}.log"))).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let mut pdf = None;
-    if exit == Some(0)
-        && let Ok(bytes) = fs::read(build.join(format!("{stem}.pdf")))
-    {
-        let shown = build.join(SHOWN);
-        files::write_bytes(&shown, &bytes)?;
-        pdf = Some(shown.to_string_lossy().into_owned());
-    }
+    let pdf = if exit == Some(0) { show(build, stem)? } else { None };
     let mut diagnostics = String::new();
     for line in run.diagnostics.lines().filter(|l| l.starts_with("error: ") || l.starts_with("warning: ")) {
         if diagnostics.len() + line.len() > DIAGNOSTICS_KEPT {
@@ -388,6 +386,27 @@ fn compile_tectonic(
     let bbl = fs::read(build.join(format!("{stem}.bbl"))).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
     let source = tex.to_string_lossy().into_owned();
     Ok(Compiled { exit, timed_out: run.timed_out, log, output, pdf, source, seconds, bbl, engine: "tectonic", diagnostics, not_fetched, fetched: run.fetched })
+}
+
+/// Makes the PDF a run made without errors the one shown, with its SyncTeX
+/// record beside it (none when TeX wrote none). Returns the shown PDF's path,
+/// or None when the run made no PDF.
+fn show(build: &Path, stem: &str) -> Result<Option<String>, String> {
+    let Ok(bytes) = fs::read(build.join(format!("{stem}.pdf"))) else { return Ok(None) };
+    let shown = build.join(SHOWN);
+    files::write_bytes(&shown, &bytes)?;
+    let synctex = build.join(SHOWN_SYNCTEX);
+    match fs::read(build.join(format!("{stem}.synctex.gz"))) {
+        Ok(record) => drop(files::write_bytes(&synctex, &record)?),
+        Err(_) => drop(fs::remove_file(&synctex)),
+    }
+    Ok(Some(shown.to_string_lossy().into_owned()))
+}
+
+/// The SyncTeX record of a PDF the app shows (`pdf`, checked by the caller
+/// with is_shown_pdf), gzipped as TeX wrote it.
+pub fn synctex_of(pdf: &Path) -> Result<Vec<u8>, String> {
+    fs::read(pdf.with_file_name(SHOWN_SYNCTEX)).map_err(|_| "This PDF has no SyncTeX record.".to_string())
 }
 
 fn tail(text: &str, max: usize) -> String {
@@ -574,12 +593,18 @@ mod tests {
         let build = build_dir(&dir, "k", "paper.tex");
         let good = compile(&Engine::Installed, &build, "paper.tex", None, "\\documentclass{article}\n\\begin{document}\nGood.\n\\end{document}\n", TIME_LIMIT, &|_| {}).unwrap();
         let shown = fs::read(good.pdf.as_ref().unwrap()).unwrap();
+        // SyncTeX's record of it, beside it and naming the build copy.
+        let record = synctex_of(Path::new(good.pdf.as_ref().unwrap())).unwrap();
+        assert!(record.starts_with(&[0x1f, 0x8b]));
         let bad = "\\documentclass{article}\n\\begin{document}\n\nAn error: \\foo{} here.\n\n\\end{document}\n";
         let done = compile(&Engine::Installed, &build, "paper.tex", None, bad, TIME_LIMIT, &|_| {}).unwrap();
         assert_eq!(done.exit, Some(12));
         assert!(done.pdf.is_none());
         assert!(done.log.contains(&format!("{}:4: Undefined control sequence.", done.source)), "{}", done.log);
         assert_eq!(fs::read(build.join(SHOWN)).unwrap(), shown);
+        // The record stays the one of the PDF shown, though TeX wrote another.
+        assert_eq!(synctex_of(&build.join(SHOWN)).unwrap(), record);
+        assert!(build.join("paper.synctex.gz").exists());
         // Asked again with the same text, latexmk doesn't run TeX but still
         // says there are errors, and the log still has them.
         let again = compile(&Engine::Installed, &build, "paper.tex", None, bad, TIME_LIMIT, &|_| {}).unwrap();
@@ -731,6 +756,8 @@ mod tests {
         let build = build_dir(&dir, "k", "paper.tex");
         let good = compile(&engine, &build, "paper.tex", None, "\\documentclass{article}\n\\begin{document}\nGood.\n\\end{document}\n", TIME_LIMIT, &|_| {}).unwrap();
         let shown = fs::read(good.pdf.as_ref().unwrap()).unwrap();
+        let record = synctex_of(Path::new(good.pdf.as_ref().unwrap())).unwrap();
+        assert!(record.starts_with(&[0x1f, 0x8b]));
         let bad = "\\documentclass{article}\n\\begin{document}\n\nAn error: \\foo{} here.\n\nAnd \\bar{} there.\n\n\\end{document}\n";
         let done = compile(&engine, &build, "paper.tex", None, bad, TIME_LIMIT, &|_| {}).unwrap();
         assert_eq!(done.exit, Some(12));
@@ -739,6 +766,7 @@ mod tests {
         assert!(done.diagnostics.contains("error: paper.tex:6: "), "{}", done.diagnostics);
         assert!(done.log.contains("! Undefined control sequence."), "{}", done.log);
         assert_eq!(fs::read(build.join(SHOWN)).unwrap(), shown);
+        assert_eq!(synctex_of(&build.join(SHOWN)).unwrap(), record);
         assert_eq!(done.not_fetched, None);
     }
 

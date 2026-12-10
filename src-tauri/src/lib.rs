@@ -95,6 +95,19 @@ fn set_layout_setting<R: Runtime>(app: AppHandle<R>, mode: String) -> Result<(),
     settings::change(&settings_dir(&app)?, |s| s.layout_mode = mode)
 }
 
+/// The PDF header's Follow cursor (v0.5 step 3): one for every document, so
+/// every window is told when one switches it.
+#[tauri::command]
+fn follow_setting<R: Runtime>(app: AppHandle<R>) -> bool {
+    settings_dir(&app).map(|d| settings::load(&d).follow_cursor).unwrap_or(true)
+}
+
+#[tauri::command]
+fn set_follow_setting<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<(), String> {
+    settings::change(&settings_dir(&app)?, |s| s.follow_cursor = on)?;
+    app.emit("follow-changed", on).map_err(|e| e.to_string())
+}
+
 /// Settings' "Put in the symbol alone", for the |ψ⟩ menu (v0.2 step 4). The
 /// menu reads it each time it opens.
 #[tauri::command]
@@ -378,6 +391,18 @@ async fn read_pdf<R: Runtime>(app: AppHandle<R>, path: String) -> Result<tauri::
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("Couldn’t read the PDF: {e}."))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// The SyncTeX record of a PDF the app shows (`pdf` is its path), gzipped,
+/// for going between the PDF and the blocks (v0.5 step 3).
+#[tauri::command]
+async fn read_synctex<R: Runtime>(app: AppHandle<R>, pdf: String) -> Result<tauri::ipc::Response, String> {
+    let pdf = PathBuf::from(pdf);
+    if !compile::is_shown_pdf(&cache_dir(&app)?, &pdf) {
+        return Err("Not a PDF QuTeX made.".into());
+    }
+    let bytes = tauri::async_runtime::spawn_blocking(move || compile::synctex_of(&pdf)).await.map_err(|e| e.to_string())??;
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -903,6 +928,8 @@ pub fn run() {
             set_layout_setting,
             ket_symbols_setting,
             set_ket_symbols_setting,
+            follow_setting,
+            set_follow_setting,
             recent_files,
             start_folder,
             remember_recent,
@@ -912,6 +939,7 @@ pub fn run() {
             set_tex_setting,
             compile,
             read_pdf,
+            read_synctex,
             read_image,
             import_image,
             save_image,
