@@ -9,9 +9,15 @@
 //!
 //! It lives in the app's data folder, `python/`: the Python's own folder
 //! `python/python/`, matplotlib's settings `python/mplconfig/`, and
-//! `python/qutex-own.json`, written last, saying it is whole. It is unpacked
-//! into `python.part/` and renamed, then set up once (matplotlib's font list
-//! and Python's compiled files, about 15 seconds) so the first sphere is quick.
+//! `python/qutex-own.json`, written last, saying it is whole and which list
+//! it was made from. It is unpacked into `python.part/` and renamed, then set
+//! up once (matplotlib's font list and Python's compiled files, about 15
+//! seconds) so the first sphere is quick.
+//!
+//! It updates itself (his answer of 2026-12-10): when this QuTeX lists other
+//! files than the ones it was made from, the new ones are fetched at the
+//! start, the old one used meanwhile. Only for the setup is the old one moved
+//! aside (`python.old/`), and put back if the new one fails.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -88,6 +94,10 @@ pub fn root(data: &Path) -> PathBuf {
 fn staging(data: &Path) -> PathBuf {
     data.join("python.part")
 }
+/// The one downloaded before, while the update's setup runs.
+fn aside(data: &Path) -> PathBuf {
+    data.join("python.old")
+}
 fn program_in(root: &Path) -> PathBuf {
     root.join("python/bin/python3")
 }
@@ -96,13 +106,36 @@ const WHOLE: &str = "qutex-own.json";
 /// its own settings (`python::run`).
 pub const TREE_MARK: &str = "qutex-own.txt";
 
-/// What `qutex-own.json` keeps: the versions and the size on disk.
+/// What `qutex-own.json` keeps: the versions, the size on disk, and the
+/// list it was made from (`list_id`).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 struct Whole {
     python: String,
     qiskit: String,
     matplotlib: String,
     disk: u64,
+    /// Empty in one made before updates were kept track of (2026-12-10).
+    #[serde(default)]
+    list: String,
+}
+
+/// Which list: the SHA-256 of its files' SHA-256s, in order.
+fn list_id(m: &Manifest) -> String {
+    let mut h = Sha256::new();
+    for d in m.downloads() {
+        h.update(d.sha256.as_bytes());
+        h.update(b"\n");
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Made from the list this QuTeX has. One made before updates were kept
+/// track of counts as current when its versions are the list's.
+fn current(w: &Whole, m: &Manifest) -> bool {
+    if w.list.is_empty() {
+        return w.python == m.python.version && w.qiskit == qiskit_version(m);
+    }
+    w.list == list_id(m)
 }
 
 fn whole(data: &Path) -> Option<Whole> {
@@ -131,7 +164,14 @@ pub struct Own {
     pub disk: u64,
     pub python: String,
     pub qiskit: String,
+    /// Why the download failed; when "ready", why the update failed.
     pub problem: Option<String>,
+    /// Downloading or setting up an update: the one before is there until
+    /// the setup.
+    pub updating: bool,
+    /// "ready", but made from another list than this QuTeX's: the update
+    /// was stopped or failed, and comes at the next start.
+    pub outdated: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -146,11 +186,16 @@ struct Work {
     phase: Phase,
     got: u64,
     problem: Option<String>,
+    /// The work under way replaces one downloaded before.
+    updating: bool,
+    /// Why the last update failed (the one before is still used).
+    update_problem: Option<String>,
     stop: Arc<AtomicBool>,
     curls: Vec<i32>,
 }
 
-static WORK: LazyLock<Mutex<Work>> = LazyLock::new(|| Mutex::new(Work { phase: Phase::Idle, got: 0, problem: None, stop: Arc::new(AtomicBool::new(false)), curls: Vec::new() }));
+static WORK: LazyLock<Mutex<Work>> =
+    LazyLock::new(|| Mutex::new(Work { phase: Phase::Idle, got: 0, problem: None, updating: false, update_problem: None, stop: Arc::new(AtomicBool::new(false)), curls: Vec::new() }));
 
 fn with_work<T>(f: impl FnOnce(&mut Work) -> T) -> T {
     let mut w = WORK.lock().unwrap_or_else(|e| e.into_inner());
@@ -159,14 +204,17 @@ fn with_work<T>(f: impl FnOnce(&mut Work) -> T) -> T {
 
 pub fn own(data: &Path) -> Own {
     let m = manifest();
-    let (phase, got, problem) = with_work(|w| (w.phase, w.got, w.problem.clone()));
-    let base = Own { state: "absent", got: 0, size: m.size, disk: m.disk, python: m.python.version.clone(), qiskit: qiskit_version(m), problem: None };
+    let (phase, got, problem, updating, update_problem) = with_work(|w| (w.phase, w.got, w.problem.clone(), w.updating, w.update_problem.clone()));
+    let base = Own { state: "absent", got: 0, size: m.size, disk: m.disk, python: m.python.version.clone(), qiskit: qiskit_version(m), problem: None, updating: false, outdated: false };
     match phase {
-        Phase::Downloading => Own { state: "downloading", got, ..base },
-        Phase::SettingUp => Own { state: "setting-up", got: m.size, ..base },
+        Phase::Downloading => Own { state: "downloading", got, updating, ..base },
+        Phase::SettingUp => Own { state: "setting-up", got: m.size, updating, ..base },
         Phase::Failed => Own { state: "failed", problem, ..base },
         Phase::Idle => match whole(data) {
-            Some(w) => Own { state: "ready", got: m.size, disk: w.disk, python: w.python, qiskit: w.qiskit, ..base },
+            Some(w) => {
+                let outdated = !current(&w, m);
+                Own { state: "ready", got: m.size, disk: w.disk, problem: if outdated { update_problem } else { None }, outdated, python: w.python, qiskit: w.qiskit, ..base }
+            }
             None => base,
         },
     }
@@ -422,20 +470,43 @@ fn install(data: &Path, work: &Path, stop: &Arc<AtomicBool>, tell: &(dyn Fn() + 
     })?;
     unpack(m, &downloads, &part)?;
     let _ = fs::remove_dir_all(&downloads);
-    let root = root(data);
-    let _ = fs::remove_dir_all(&root);
-    fs::rename(&part, &root).map_err(|e| format!("couldn’t put it in place: {e}"))?;
-    with_work(|w| w.phase = Phase::SettingUp);
-    tell();
-    let got = python::warm_up(&program_in(&root), work)?;
-    let w = Whole { python: got.version, qiskit: got.qiskit, matplotlib: got.matplotlib, disk: dir_size(&root) };
-    fs::write(root.join(WHOLE), serde_json::to_string_pretty(&w).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    Ok(())
+    // The one before, if any, goes aside for the setup (matplotlib's font
+    // list holds its files' paths, so the new one is set up where it stays).
+    let (root, old) = (root(data), aside(data));
+    let _ = fs::remove_dir_all(&old);
+    if whole(data).is_some() {
+        fs::rename(&root, &old).map_err(|e| format!("couldn’t move the one before aside: {e}"))?;
+    } else {
+        let _ = fs::remove_dir_all(&root);
+    }
+    let placed = (|| {
+        fs::rename(&part, &root).map_err(|e| format!("couldn’t put it in place: {e}"))?;
+        with_work(|w| w.phase = Phase::SettingUp);
+        tell();
+        let got = python::warm_up(&program_in(&root), work)?;
+        let w = Whole { python: got.version, qiskit: got.qiskit, matplotlib: got.matplotlib, disk: dir_size(&root), list: list_id(m) };
+        fs::write(root.join(WHOLE), serde_json::to_string_pretty(&w).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    })();
+    match placed {
+        Ok(()) => drop(fs::remove_dir_all(&old)),
+        Err(_) => put_back(data),
+    }
+    placed
+}
+
+/// After an update that failed or was cut short: the one before goes back.
+fn put_back(data: &Path) {
+    let (root, old) = (root(data), aside(data));
+    if old.exists() && whole(data).is_none() {
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::rename(&old, &root);
+    }
 }
 
 /// Starts the download in the background; `tell` hears every change of
 /// state and the bytes as they come. Refused while one is under way.
 pub fn download(data: PathBuf, work: PathBuf, tell: impl Fn() + Send + Sync + 'static) -> Result<(), String> {
+    let updating = whole(&data).is_some();
     let stop = with_work(|w| {
         if matches!(w.phase, Phase::Downloading | Phase::SettingUp) {
             return Err("QuTeX’s own Python is already on its way.".to_string());
@@ -443,6 +514,8 @@ pub fn download(data: PathBuf, work: PathBuf, tell: impl Fn() + Send + Sync + 's
         w.phase = Phase::Downloading;
         w.got = 0;
         w.problem = None;
+        w.updating = updating;
+        w.update_problem = None;
         w.stop = Arc::new(AtomicBool::new(false));
         Ok(w.stop.clone())
     })?;
@@ -457,16 +530,29 @@ pub fn download(data: PathBuf, work: PathBuf, tell: impl Fn() + Send + Sync + 's
             }
         }
         with_work(|w| {
-            (w.phase, w.problem) = match done {
-                Ok(()) => (Phase::Idle, None),
-                Err(e) if e == STOPPED => (Phase::Idle, None),
-                Err(e) => (Phase::Failed, Some(e)),
+            // An update that failed leaves the one before in use: it is
+            // still ready, and says why in Settings.
+            let failed = |e: String| if updating { (Phase::Idle, None, Some(e)) } else { (Phase::Failed, Some(e), None) };
+            (w.phase, w.problem, w.update_problem) = match done {
+                Ok(()) => (Phase::Idle, None, None),
+                Err(e) if e == STOPPED => (Phase::Idle, None, None),
+                Err(e) => failed(e),
             };
             w.got = 0;
+            w.updating = false;
         });
         tell();
     });
     Ok(())
+}
+
+/// At the start: one made from another list than this QuTeX's is updated, in
+/// the background (his answer of 2026-12-10). Says whether it started.
+pub fn update_if_outdated(data: PathBuf, work: PathBuf, tell: impl Fn() + Send + Sync + 'static) -> bool {
+    match whole(&data) {
+        Some(w) if !current(&w, manifest()) => download(data, work, tell).is_ok(),
+        _ => false,
+    }
 }
 
 /// Stop: ends the download, keeping nothing of it.
@@ -481,7 +567,8 @@ pub fn stop() {
 }
 
 /// At the start: takes away what a download cut short by quitting left (its
-/// folder while it came, or a Python unpacked but not set up).
+/// folder while it came, or a Python unpacked but not set up), and puts back
+/// the one before an update cut short in its setup.
 pub fn tidy(data: &Path) {
     // Under the lock, so a download can't start meanwhile.
     with_work(|w| {
@@ -489,6 +576,8 @@ pub fn tidy(data: &Path) {
             return;
         }
         let _ = fs::remove_dir_all(staging(data));
+        put_back(data);
+        let _ = fs::remove_dir_all(aside(data));
         if root(data).exists() && whole(data).is_none() {
             let _ = fs::remove_dir_all(root(data));
         }
@@ -508,6 +597,7 @@ pub fn remove(data: &Path) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(50));
     }
     let _ = fs::remove_dir_all(staging(data));
+    let _ = fs::remove_dir_all(aside(data));
     match fs::remove_dir_all(root(data)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Couldn’t remove QuTeX’s own Python: {e}.")),
         _ => {
@@ -515,6 +605,7 @@ pub fn remove(data: &Path) -> Result<(), String> {
                 if w.phase == Phase::Failed {
                     (w.phase, w.problem) = (Phase::Idle, None);
                 }
+                w.update_problem = None;
             });
             Ok(())
         }
@@ -636,7 +727,7 @@ mod tests {
         fs::create_dir_all(&bin).unwrap();
         fs::write(bin.join("python3"), "").unwrap();
         assert_eq!(own(data).state, "absent", "not whole without its record");
-        let w = Whole { python: "3.14.11".into(), qiskit: "2.6.3".into(), matplotlib: "3.11.2".into(), disk: 5 };
+        let w = Whole { python: "3.14.11".into(), qiskit: "2.6.3".into(), matplotlib: "3.11.2".into(), disk: 5, list: list_id(manifest()) };
         fs::write(root(data).join(WHOLE), serde_json::to_string(&w).unwrap()).unwrap();
         let o = own(data);
         assert_eq!((o.state, o.disk, o.qiskit.as_str()), ("ready", 5, "2.6.3"));
@@ -645,6 +736,60 @@ mod tests {
         remove(data).unwrap();
         assert_eq!(own(data).state, "absent");
         assert_eq!(dir_size(data), 0);
+    }
+
+    fn make(root: &Path, w: Option<&Whole>) {
+        let bin = root.join("python/bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(bin.join("python3"), "").unwrap();
+        if let Some(w) = w {
+            fs::write(root.join(WHOLE), serde_json::to_string(w).unwrap()).unwrap();
+        }
+    }
+
+    fn made_from(list: &str, qiskit: &str) -> Whole {
+        Whole { python: "3.14.11".into(), qiskit: qiskit.into(), matplotlib: "3.11.2".into(), disk: 5, list: list.into() }
+    }
+
+    #[test]
+    fn current_by_its_list_or_before_updates_by_its_versions() {
+        let m = manifest();
+        assert_eq!(list_id(m).len(), 64);
+        assert!(current(&made_from(&list_id(m), "2.6.3"), m));
+        assert!(!current(&made_from("older", "2.6.3"), m));
+        assert!(current(&made_from("", "2.6.3"), m), "made before updates were kept track of, from this list");
+        assert!(!current(&made_from("", "2.5.0"), m));
+        let read: Whole = serde_json::from_str(r#"{"python":"3.14.11","qiskit":"2.6.3","matplotlib":"3.11.2","disk":5}"#).unwrap();
+        assert!(read.list.is_empty() && current(&read, m));
+    }
+
+    #[test]
+    fn one_from_another_list_is_ready_and_outdated() {
+        let s = scratch("outdated");
+        let data: &Path = &s;
+        make(&root(data), Some(&made_from("older", "2.5.0")));
+        let o = own(data);
+        assert_eq!((o.state, o.outdated, o.qiskit.as_str(), o.updating), ("ready", true, "2.5.0", false));
+        assert!(installed(data).is_some(), "used until the new one is set up");
+        make(&root(data), Some(&made_from(&list_id(manifest()), "2.6.3")));
+        assert!(!own(data).outdated);
+    }
+
+    #[test]
+    fn an_update_cut_short_in_its_setup_puts_the_one_before_back() {
+        let s = scratch("put-back");
+        let data: &Path = &s;
+        make(&aside(data), Some(&made_from("older", "2.5.0")));
+        make(&root(data), None);
+        tidy(data);
+        assert_eq!(installed(data).map(|p| p.qiskit), Some("2.5.0".into()));
+        assert!(!aside(data).exists());
+        // Cut short after the new one was whole: the one before goes.
+        make(&aside(data), Some(&made_from("older", "2.5.0")));
+        fs::write(root(data).join(WHOLE), serde_json::to_string(&made_from(&list_id(manifest()), "2.6.3")).unwrap()).unwrap();
+        tidy(data);
+        assert_eq!(installed(data).map(|p| p.qiskit), Some("2.6.3".into()));
+        assert!(!aside(data).exists());
     }
 
     #[test]

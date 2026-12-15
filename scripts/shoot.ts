@@ -185,7 +185,9 @@ type CompileShot = {
   // failing as with no internet or coming slowly.
   py?: PyState;
 };
-type PyState = { off?: boolean; choice?: 'auto' | 'yours' | 'own'; own: 'absent' | 'ready'; offline?: boolean; slow?: boolean };
+// `older`: the one downloaded as if from an older list; `started`: then
+// QuTeX's start, which updates it.
+type PyState = { off?: boolean; choice?: 'auto' | 'yours' | 'own'; own: 'absent' | 'ready'; offline?: boolean; slow?: boolean; older?: boolean; started?: boolean };
 
 const compiledNow = (page: Page) =>
   page.waitForFunction(
@@ -2866,6 +2868,32 @@ const pyShots: CompileShot[] = [
   },
 ];
 
+// Its update (his answer of 2026-12-10): the one downloaded made as if from
+// an older list, then QuTeX's start.
+const pyUpdate: CompileShot[] = [
+  pySettings('settings-updating.png', 'At QuTeX’s start, when this QuTeX lists other versions than the ones downloaded: the update comes by itself, with Stop. The one downloaded before is used meanwhile.', { off: true, own: 'ready', older: true, slow: true, started: true }, async (page) => {
+    await textIn(page, '.settings-pane', MB20);
+  }),
+  pySettings('settings-update-waiting.png', 'Stop pressed during the update: the one before stays in use, the update comes at the next start, or with Update now.', { off: true, own: 'ready', older: true, slow: true, started: true }, async (page) => {
+    await textIn(page, '.settings-pane', /Updating: [1-9]/);
+    await page.getByRole('button', { name: 'Stop' }).click();
+    await textIn(page, '.settings-pane', /An update came/);
+  }),
+  pySettings('settings-update-failed.png', 'The update at the start with no internet: Settings says why; the one before stays in use.', { off: true, own: 'ready', older: true, offline: true, started: true }, async (page) => {
+    await textIn(page, '.settings-pane', /Couldn’t update it/);
+  }),
+  {
+    png: 'sphere-update-setup.png',
+    py: { off: true, own: 'ready', older: true, started: true },
+    about: 'A new sphere during the update’s setup, the only time the one before can’t be used (16 to 18 seconds measured here): the box says so, and the sphere is drawn after.',
+    run: async (page) => {
+      await until(async () => (await pyNow()).own.state === 'setting-up', 120000);
+      await newSphere(page, 'py-update');
+      await textIn(page, '.bloch-nopython', /Setting up the update/);
+    },
+  },
+];
+
 if (existsSync(paper)) shots.push({ file: 'paper.tex', path: paper, png: 'his-paper.png', about: 'His paper as it opens (title block and first run-in paragraphs).' });
 if (only) shots.length = 0;
 // v0.5 step 1: REVTeX's headings and the heading over the list, as each
@@ -3340,24 +3368,26 @@ const tables: CompileShot[] = [
     run: inGates,
   },
 ];
-const compileShots = only === 'python' ? pyShots : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
+const compileShots = only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const devPost = (route: string, body: object) =>
   fetch(`http://localhost:1421/__qutex/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((res) => res.text());
-const pyNow = async () => JSON.parse(await devPost('python-status', { again: false })) as { own: { state: string } };
+const pyNow = async () => JSON.parse(await devPost('python-status', { again: false })) as { own: { state: string; outdated: boolean } };
 const until = async (test: () => Promise<boolean>, ms: number) => {
   for (const end = Date.now() + ms; Date.now() < end && !(await test()); ) await new Promise((r) => setTimeout(r, 250));
 };
 // The dev server's Python as a shot needs it (CompileShot.py).
 async function pySetup(py: PyState) {
-  await until(async () => (await pyNow()).own.state !== 'setting-up', 120000); // Remove waits for it
+  await devPost('own-python-stop', {});
+  await until(async () => !['downloading', 'setting-up'].includes((await pyNow()).own.state), 120000); // Remove waits for it
   await devPost('own-python-test', { fresh: py.own === 'absent', offline: false, slow: false });
-  if (py.own === 'ready' && (await pyNow()).own.state !== 'ready') {
+  const was = (await pyNow()).own;
+  if (py.own === 'ready' && (was.state !== 'ready' || was.outdated)) {
     await devPost('own-python-download', {});
     await until(async () => ['ready', 'failed'].includes((await pyNow()).own.state), 300000);
   }
-  await devPost('own-python-test', { offline: !!py.offline, slow: !!py.slow });
+  await devPost('own-python-test', { offline: !!py.offline, slow: !!py.slow, older: !!py.older, started: !!py.started });
   await devPost('python-off', { on: !!py.off });
   await devPost('python-choice', { choice: py.choice ?? 'auto' });
 }
@@ -3482,6 +3512,8 @@ const real = [
   { png: 'real-settings-ready.png', about: 'The real Settings window at its Python pane: Automatic uses QuTeX’s own here, downloaded, 233 MB, with Remove.' },
   { png: 'real-settings-removed.png', about: 'After Remove: its folder gone from the app’s data folder (only settings.json left), Download now offered; the window grew to fit. The spheres stay, as their PDFs are in the document’s folder.' },
   { png: 'real-settings-downloading.png', about: 'Download now, about 2 s in (17 MB), just before Stop. After Stop: no folder left behind, no curl running, Download now again.' },
+  { png: 'real-update-setting-up.png', about: 'Its update in the real app (release build, scratch home; 2026-12-10): QuTeX’s own Python downloaded with Download now, QuTeX quit, its record changed by hand to an older list (Qiskit 2.5.0), QuTeX started again. A second after the start the update was downloading by itself; Settings, opened by its button, caught it setting up.' },
+  { png: 'real-updated.png', about: 'Seconds later: Qiskit 2.6.3, made from this QuTeX’s list, the one before gone from the data folder. A start after that downloaded nothing.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

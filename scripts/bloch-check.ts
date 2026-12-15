@@ -12,8 +12,9 @@
 // (followed); Settings; Three panes; no Python (the box, How to install
 // Qiskit, wrong picks refused, Choose Python…); QuTeX's own Python (v0.5 step
 // 5: offered, its download failing with no internet, slowed and stopped, then
-// downloaded for real, set up and drawing; the Qiskit card; Settings' choices
-// and Remove; from the paste note); the sample saved first; From Qiskit code… (its
+// downloaded for real, set up and drawing; the Qiskit card; Settings' choices,
+// its update (stopped, failed, done) and Remove; from the paste note); the
+// sample saved first; From Qiskit code… (its
 // circuits, a stopped run with its line, one too big); ⌘V of Qiskit code
 // (Run, Paste as text); a PDF in step left alone on reopening, and one that
 // isn't QuTeX's. What the app wrote is compiled with latexmk.
@@ -525,6 +526,41 @@ try {
   await card.getByRole('button', { name: 'Cancel' }).click();
   await radio('Automatic').check();
   await settingsWin.waitForTimeout(200);
+
+  // It updates itself (his answer of 2026-12-10): as if downloaded from an
+  // older list, then QuTeX starting.
+  const ownStatus = async () => JSON.parse(await post(page, 'python-status', { again: false })) as { python: { qiskit: string; own: boolean } | null; own: { state: string; updating: boolean; outdated: boolean; problem: string | null } };
+  const ownAbout = async () => {
+    await settingsWin.reload();
+    await radio('Automatic').waitFor();
+    return about('QuTeX’s own Python');
+  };
+  const ownButtons = () => settingsWin.locator('.settings-sub').last().getByRole('button').allInnerTexts();
+  await post(page, 'own-python-test', { older: true });
+  const outdated = await ownStatus();
+  check('one from an older list is ready, outdated, and used', outdated.own.state === 'ready' && outdated.own.outdated && outdated.python?.own === true && outdated.python.qiskit === '2.5.0', JSON.stringify(outdated.own));
+  await post(page, 'own-python-test', { slow: true, started: true });
+  const updatingSays = await until(settingsWin, ownAbout, (t) => /^Updating: [1-9]\d* of 82 MB\. Until it’s set up, the one downloaded before is used\.$/.test(t), 20000);
+  check('at the start it updates itself: Settings shows it coming, with Stop', /^Updating: [1-9]\d* of 82 MB\./.test(updatingSays) && JSON.stringify(await ownButtons()) === JSON.stringify(['Stop']), updatingSays);
+  const meanwhile = await ownStatus();
+  check('meanwhile the one before is used', meanwhile.own.updating && meanwhile.python?.own === true && meanwhile.python.qiskit === '2.5.0', JSON.stringify(meanwhile));
+  await settingsWin.getByRole('button', { name: 'Stop' }).click();
+  const waitingSays = await until(settingsWin, ownAbout, (t) => t.includes('An update came'), 10000);
+  check('Stop: the one before stays, the update waits for the next start, with Update now', waitingSays.endsWith('An update came with this version of QuTeX: it downloads at QuTeX’s next start.') && JSON.stringify(await ownButtons()) === JSON.stringify(['Update now', 'Remove']), waitingSays);
+  await post(page, 'own-python-test', { slow: false, offline: true, started: true });
+  const noNetSays = await until(settingsWin, ownAbout, (t) => t.includes('Couldn’t update it'), 10000);
+  check('with no internet, it says why and that it tries again', noNetSays.endsWith('Couldn’t update it: there is no internet connection, or the server couldn’t be reached. QuTeX tries again at its next start.'), noNetSays);
+  check('and the one before is still used', (await ownStatus()).python?.qiskit === '2.5.0');
+  await post(page, 'own-python-test', { offline: false });
+  await settingsWin.getByRole('button', { name: 'Update now' }).click();
+  const settingUp = await until(page, ownStatus, (s) => s.own.state === 'setting-up', 120000);
+  check('Update now: downloaded, then set up as an update', settingUp.own.updating && settingUp.python === null, JSON.stringify(settingUp));
+  const updated = await until(page, ownStatus, (s) => s.own.state === 'ready', 120000);
+  check('then the new one is used, no longer outdated', !updated.own.outdated && updated.python?.qiskit === '2.6.3', JSON.stringify(updated));
+  check('and Settings shows it, with Remove only', /^Python 3\.14\.11 with Qiskit 2\.6\.3, Qiskit Aer and matplotlib, downloaded: \d+ MB on this Mac\.$/.test(await ownAbout()) && JSON.stringify(await ownButtons()) === JSON.stringify(['Remove']), await about('QuTeX’s own Python'));
+  await post(page, 'own-python-test', { started: true });
+  check('a start with it up to date fetches nothing', (await ownStatus()).own.state === 'ready');
+
   await settingsWin.getByRole('button', { name: 'Remove' }).click();
   const absentSays = 'Python 3.14.11 with Qiskit 2.6.3, Qiskit Aer and matplotlib, kept by QuTeX. Downloaded once, when asked: 82 MB to download, 233 MB on this Mac.';
   check('Remove takes it off, and the pane offers Download now', (await until(settingsWin, () => about('QuTeX’s own Python'), (t) => t === absentSays, 10000)) === absentSays && (await settingsWin.getByRole('button', { name: 'Download now' }).count()) === 1, await about('QuTeX’s own Python'));

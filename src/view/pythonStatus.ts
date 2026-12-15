@@ -114,7 +114,7 @@ export function drawnBy(s: PythonStatus | null): string | null {
 export function ownUnderway(s: PythonStatus | null): string | null {
   if (!offersOwn(s) || s.python) return null;
   if (s.own.state === 'downloading') return `Downloading QuTeX’s own Python: ${Math.round(s.own.got / 1e6)} of ${megabytes(s.own.size)}.`;
-  if (s.own.state === 'setting-up') return 'Setting up QuTeX’s own Python, once: about 15 seconds.';
+  if (s.own.state === 'setting-up') return s.own.updating ? 'Setting up the update to QuTeX’s own Python: about 15 seconds.' : 'Setting up QuTeX’s own Python, once: about 15 seconds.';
   return null;
 }
 

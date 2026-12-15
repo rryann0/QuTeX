@@ -419,3 +419,7 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-09: With Your Python chosen in Settings, a sphere's place, the Qiskit card and the paste note don't offer the download; they are as before (mine).
 - 2026-12-09: After Download Python on the note for pasted Qiskit code, a note shows the download, then says "QuTeX’s own Python is ready. Paste the Qiskit code again to run it."; the code isn't run by itself once it's ready (mine: the cursor may have moved on by then).
 - 2026-12-10: QuTeX's own Python updates itself: when a later QuTeX lists newer versions than the ones downloaded, it fetches them without asking (his words: "it should auto-update"; my pick was a note in Settings).
+- 2026-12-10: The update runs at QuTeX's start, fetches the whole list (82 MB) rather than only the files that changed, and uses the one downloaded before until the new one is unpacked; only its 16-to-18-second setup has no own Python (mine).
+- 2026-12-10: An update that is stopped or fails leaves the one before in use, says so in Settings, and comes again at the next start; Settings has Update now beside Remove meanwhile. No notice in the document's window (mine).
+- 2026-12-10: QuTeX's own Python downloaded before updates were kept track of (his try of round 2), counts as up to date when its Python and Qiskit versions are the list's, so his copy isn't downloaded again (mine).
+- 2026-12-15: The update committed on `v0.5-step-5`, merged into `main` and pushed (his word: "yes commit merge and push").

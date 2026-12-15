@@ -9,7 +9,8 @@
 // temporary folder of its own, taken away when the server stops. For the
 // checks, the next download can fail as with no internet (`offline`), or come
 // slowly from those kept files (`slow`, about 4 MB a second), so each state
-// can be seen.
+// can be seen; the one downloaded can be made as if from an older list
+// (`older`), and the start's update run again (`started`).
 
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -54,6 +55,7 @@ function dataDir(): string {
 }
 const root = () => join(dataDir(), 'python');
 const staging = () => join(dataDir(), 'python.part');
+const aside = () => join(dataDir(), 'python.old');
 export const program = () => join(root(), 'python/bin/python3');
 
 export const test = { offline: false, slow: false };
@@ -62,6 +64,8 @@ type Phase = 'idle' | 'downloading' | 'setting-up' | 'failed';
 let phase: Phase = 'idle';
 let got = 0;
 let problem: string | null = null;
+let updating = false;
+let updateProblem: string | null = null;
 let stop = false;
 const children = new Set<ChildProcess>();
 
@@ -70,6 +74,7 @@ interface Whole {
   qiskit: string;
   matplotlib: string;
   disk: number;
+  list?: string; // as ownpython.rs's `list_id`; none in one made before updates
 }
 function whole(): Whole | null {
   if (!existsSync(program())) return null;
@@ -81,15 +86,21 @@ function whole(): Whole | null {
 }
 
 const qiskit = M.wheels.find((w) => w.name === 'qiskit')?.version ?? '';
+const LIST = createHash('sha256')
+  .update([M.python, ...M.wheels].map((d) => `${d.sha256}\n`).join(''))
+  .digest('hex');
+const current = (w: Whole) => (w.list ? w.list === LIST : w.python === M.python.version && w.qiskit === qiskit);
 
 // As ownpython.rs's `own`: what the page is told.
 export function own() {
-  const base = { state: 'absent', got: 0, size: M.size, disk: M.disk, python: M.python.version, qiskit, problem: null as string | null };
-  if (phase === 'downloading') return { ...base, state: 'downloading', got };
-  if (phase === 'setting-up') return { ...base, state: 'setting-up', got: M.size };
+  const base = { state: 'absent', got: 0, size: M.size, disk: M.disk, python: M.python.version, qiskit, problem: null as string | null, updating: false, outdated: false };
+  if (phase === 'downloading') return { ...base, state: 'downloading', got, updating };
+  if (phase === 'setting-up') return { ...base, state: 'setting-up', got: M.size, updating };
   if (phase === 'failed') return { ...base, state: 'failed', problem };
   const w = whole();
-  return w ? { ...base, state: 'ready', got: M.size, disk: w.disk, python: w.python, qiskit: w.qiskit } : base;
+  if (!w) return base;
+  const outdated = !current(w);
+  return { ...base, state: 'ready', got: M.size, disk: w.disk, python: w.python, qiskit: w.qiskit, outdated, problem: outdated ? updateProblem : null };
 }
 
 export function installed() {
@@ -229,12 +240,28 @@ async function install(warmUp: (python: string) => Promise<{ version: string; qi
   settleData(site);
   trim(tree);
   rmSync(downloads, { recursive: true });
-  rmSync(root(), { recursive: true, force: true });
-  renameSync(part, root());
-  phase = 'setting-up';
-  const found = await warmUp(program());
-  const w: Whole = { python: found.version, qiskit: found.qiskit, matplotlib: found.matplotlib, disk: dirSize(root()) };
-  writeFileSync(join(root(), WHOLE), JSON.stringify(w, null, 2));
+  // The one before, if any, aside for the setup, as ownpython.rs does.
+  rmSync(aside(), { recursive: true, force: true });
+  if (whole()) renameSync(root(), aside());
+  else rmSync(root(), { recursive: true, force: true });
+  try {
+    renameSync(part, root());
+    phase = 'setting-up';
+    const found = await warmUp(program());
+    const w: Whole = { python: found.version, qiskit: found.qiskit, matplotlib: found.matplotlib, disk: dirSize(root()), list: LIST };
+    writeFileSync(join(root(), WHOLE), JSON.stringify(w, null, 2));
+  } catch (e) {
+    putBack();
+    throw e;
+  }
+  rmSync(aside(), { recursive: true, force: true });
+}
+
+function putBack() {
+  if (existsSync(aside()) && !whole()) {
+    rmSync(root(), { recursive: true, force: true });
+    renameSync(aside(), root());
+  }
 }
 
 // Download Python: in the background; the page asks the status meanwhile.
@@ -242,18 +269,40 @@ export function download(warmUp: (python: string) => Promise<{ version: string; 
   if (phase === 'downloading' || phase === 'setting-up') throw new Error('QuTeX’s own Python is already on its way.');
   phase = 'downloading';
   got = 0;
-  problem = null;
+  problem = updateProblem = null;
+  updating = !!whole();
   stop = false;
   void install(warmUp).then(
-    () => void (phase = 'idle'),
+    () => void ([phase, updating] = ['idle', false]),
     (e: Error) => {
       rmSync(staging(), { recursive: true, force: true });
       if (!whole()) rmSync(root(), { recursive: true, force: true });
-      phase = e.message === STOPPED ? 'idle' : 'failed';
-      problem = e.message === STOPPED ? null : e.message;
+      const why = e.message === STOPPED ? null : e.message;
+      // An update that failed leaves the one before in use.
+      phase = why && !updating ? 'failed' : 'idle';
+      [problem, updateProblem] = updating ? [null, why] : [why, null];
       got = 0;
+      updating = false;
     },
   );
+}
+
+// As QuTeX's start: what was cut short tidied, then the update if the one
+// downloaded is from another list.
+export function started(warmUp: Parameters<typeof download>[0]) {
+  if (phase !== 'idle') return;
+  rmSync(staging(), { recursive: true, force: true });
+  putBack();
+  rmSync(aside(), { recursive: true, force: true });
+  const w = whole();
+  if (w && !current(w)) download(warmUp);
+}
+
+// For the checks: the one downloaded as if made from an older list.
+export function makeOlder() {
+  const w = whole();
+  if (!w) throw new Error('QuTeX’s own Python isn’t downloaded.');
+  writeFileSync(join(root(), WHOLE), JSON.stringify({ ...w, qiskit: '2.5.0', list: 'older' }, null, 2));
 }
 
 export function stopIt() {
@@ -266,8 +315,10 @@ export async function remove() {
   stopIt();
   for (let i = 0; i < 100 && phase === 'downloading'; i++) await new Promise((r) => setTimeout(r, 50));
   rmSync(staging(), { recursive: true, force: true });
+  rmSync(aside(), { recursive: true, force: true });
   rmSync(root(), { recursive: true, force: true });
   if (phase === 'failed') [phase, problem] = ['idle', null];
+  updateProblem = null;
 }
 
 // For the checks: as a Mac that never had it (its kept files stay).

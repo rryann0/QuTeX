@@ -35,7 +35,8 @@ export interface PythonStatus {
 export type PythonChoice = 'auto' | 'yours' | 'own';
 
 // QuTeX's own Python: not on this Mac, coming down, being set up once, there,
-// or its download stopped (with why).
+// or its download stopped (with why). It updates itself when this QuTeX lists
+// other versions than the ones downloaded (his answer of 2026-12-10).
 export interface OwnPython {
   state: 'absent' | 'downloading' | 'setting-up' | 'ready' | 'failed';
   got: number; // bytes downloaded so far
@@ -43,7 +44,9 @@ export interface OwnPython {
   disk: number; // bytes it takes on this Mac
   python: string; // versions
   qiskit: string;
-  problem: string | null; // why the download failed
+  problem: string | null; // why the download failed; when ready, why the update did
+  updating: boolean; // the download or setup is an update: the one before is used until the setup
+  outdated: boolean; // ready, from other versions than this QuTeX's: its update stopped or failed
 }
 
 // "80 MB": a download or a size on disk, as Finder counts (1 MB = 10^6 bytes).

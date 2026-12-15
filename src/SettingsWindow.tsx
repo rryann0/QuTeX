@@ -169,7 +169,7 @@ export function SettingsWindow() {
 
   const loaded = mode !== null && autosave !== null && symbols !== null;
   // What changes the Python pane's height (not the bytes downloaded).
-  const pyShape = py ? [py.choice, py.own?.state, !!py.python, !!py.yours, py.picked, py.problem, pyBusy].join('|') : '';
+  const pyShape = py ? [py.choice, py.own?.state, py.own?.outdated, py.own?.problem, !!py.python, !!py.yours, py.picked, py.problem, pyBusy].join('|') : '';
   useEffect(() => {
     if (loaded && isTauri()) fitSoon();
   }, [loaded, problem, pyShape, pyProblem, tex, pane]);
@@ -304,19 +304,32 @@ export function SettingsWindow() {
     setPyProblem(null);
     void job().then((why) => why && setPyProblem(why));
   };
+  // It updates itself at the start when this QuTeX lists other versions (his
+  // answer of 2026-12-10); stopped or failed, Update now does it at once.
+  const ownUpdate = (o: OwnPython): string => (o.problem ? ` Couldn’t update it: ${o.problem}. QuTeX tries again at its next start.` : ' An update came with this version of QuTeX: it downloads at QuTeX’s next start.');
   const ownLine = (o: OwnPython): string =>
     o.state === 'ready'
-      ? `Python ${o.python} with Qiskit ${o.qiskit}, Qiskit Aer and matplotlib, downloaded: ${megabytes(o.disk)} on this Mac.`
+      ? `Python ${o.python} with Qiskit ${o.qiskit}, Qiskit Aer and matplotlib, downloaded: ${megabytes(o.disk)} on this Mac.${o.outdated ? ownUpdate(o) : ''}`
       : o.state === 'downloading'
-        ? `Downloading: ${Math.round(o.got / 1e6)} of ${megabytes(o.size)}.`
+        ? o.updating
+          ? `Updating: ${Math.round(o.got / 1e6)} of ${megabytes(o.size)}. Until it’s set up, the one downloaded before is used.`
+          : `Downloading: ${Math.round(o.got / 1e6)} of ${megabytes(o.size)}.`
         : o.state === 'setting-up'
           ? 'Downloaded. Setting up, once: about 15 seconds.'
           : o.state === 'failed'
             ? `Couldn’t download it: ${o.problem}. Press Download again.`
             : `Python ${o.python} with Qiskit ${o.qiskit}, Qiskit Aer and matplotlib, kept by QuTeX. Downloaded once, when asked: ${megabytes(o.size)} to download, ${megabytes(o.disk)} on this Mac.`;
-  const ownButton = (o: OwnPython): [string, () => Promise<string | null>] | null =>
-    o.state === 'absent' ? ['Download now', downloadOwn] : o.state === 'downloading' ? ['Stop', stopOwn] : o.state === 'ready' ? ['Remove', removeOwn] : o.state === 'failed' ? ['Download again', downloadOwn] : null;
-  const ownAct = own && ownButton(own);
+  const ownButtons = (o: OwnPython): [string, () => Promise<string | null>][] =>
+    o.state === 'absent'
+      ? [['Download now', downloadOwn]]
+      : o.state === 'downloading'
+        ? [['Stop', stopOwn]]
+        : o.state === 'ready'
+          ? [...(o.outdated ? [['Update now', downloadOwn] as [string, () => Promise<string | null>]] : []), ['Remove', removeOwn]]
+          : o.state === 'failed'
+            ? [['Download again', downloadOwn]]
+            : [];
+  const ownActs = own ? ownButtons(own) : [];
   const pythonPane = (
     <fieldset className="settings-group" disabled={py === null || pyBusy !== null}>
       <legend>Python, for Bloch spheres and Qiskit code</legend>
@@ -365,11 +378,13 @@ export function SettingsWindow() {
         </span>
       </label>
       {own?.state === 'downloading' && <progress className="own-progress settings-sub" max={own.size} value={own.got} aria-label="QuTeX’s own Python downloaded" />}
-      {ownAct && (
+      {ownActs.length > 0 && (
         <div className="insp-actions settings-sub">
-          <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => ownDo(ownAct[1])}>
-            {ownAct[0]}
-          </button>
+          {ownActs.map(([label, job]) => (
+            <button key={label} type="button" tabIndex={0} className="text-btn bordered" onClick={() => ownDo(job)}>
+              {label}
+            </button>
+          ))}
         </div>
       )}
       {pyProblem && <p className="settings-note warn">{pyProblem}</p>}

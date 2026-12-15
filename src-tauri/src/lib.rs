@@ -1052,9 +1052,15 @@ pub fn run() {
                     let _ = settings::change(&dir, |s| s.reopen.clear());
                 }
                 windows::launch(app, launch_path(), kept);
-                // What a download cut short by quitting left behind.
-                if let Ok(data) = data_dir(app) {
-                    std::thread::spawn(move || ownpython::tidy(&data));
+                // What a download cut short by quitting left behind; then
+                // QuTeX's own Python updated if this QuTeX lists other files.
+                if let (Ok(data), Ok(work)) = (data_dir(app), python_work(app)) {
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        ownpython::tidy(&data);
+                        let at = data.clone();
+                        ownpython::update_if_outdated(data, work, move || drop(app.emit("own-python", ownpython::own(&at))));
+                    });
                 }
             }
             // Open With > QuTeX in Finder, or files dropped on the Dock's icon.

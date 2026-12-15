@@ -206,11 +206,14 @@ export const ownDownload = () => own.download(warmUp);
 export const ownStop = () => own.stopIt();
 export const ownRemove = () => own.remove();
 // For the checks: QuTeX's own Python never downloaded; the next download
-// failing as with no internet, or coming slowly.
-export async function ownTest(r: { fresh?: boolean; offline?: boolean; slow?: boolean }) {
+// failing as with no internet, or coming slowly; the one downloaded as if
+// from an older list; QuTeX's start, which updates it.
+export async function ownTest(r: { fresh?: boolean; offline?: boolean; slow?: boolean; older?: boolean; started?: boolean }) {
   if (r.fresh) await own.fresh();
   if (r.offline !== undefined) own.test.offline = r.offline;
   if (r.slow !== undefined) own.test.slow = r.slow;
+  if (r.older) own.makeOlder();
+  if (r.started) own.started(warmUp);
 }
 
 async function current(): Promise<string> {
