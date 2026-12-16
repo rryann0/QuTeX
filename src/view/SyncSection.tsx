@@ -3,9 +3,12 @@
 // GitHub sign-in, part c), and, once it does, where it syncs with, when it
 // last did, Sync now and the project's page. A login asked for during a
 // sync shows here too. The status bar's Sync button shows only for a
-// document that syncs.
+// document that syncs. A merge waiting for picks (part b) lists each pick
+// here: those in the preamble and in other files with both versions and
+// their buttons, those on the page with Show on the page as well.
 
 import { useState, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import { ExternalLink, LogIn, RefreshCw } from 'lucide-react';
 import { agoLine } from '../git/status.ts';
 import type { SyncState } from '../git/status.ts';
@@ -15,6 +18,11 @@ import type { DocSync } from '../git/docSync.ts';
 import { remoteOf } from '../git/docSync.ts';
 import { git } from '../git/api.ts';
 import { useNow } from './SyncStatus.tsx';
+import type { Pick, Picking } from '../git/docSync.ts';
+import { CHOICES } from '../git/merge.ts';
+import type { Choice, PartKind } from '../git/merge.ts';
+import { choiceLabel } from '../editor/gitMarks.ts';
+import { same, sameWords, wordsOf } from '../git/words.ts';
 
 // Round 1's sample states (src/looks/git.ts).
 export function SyncSection({ status, now, github, card }: { status: SyncState; now: number; github: string | null; card: CardView | null }) {
@@ -114,6 +122,7 @@ export function DocSyncSection({ sync, name, saved }: { sync: DocSync; name: str
     );
   }
   const r = remoteOf(g.url);
+  const left = s.picking?.items.filter((p) => !p.picked).length ?? 0;
   const when = s.syncing ? 'Syncing now.' : g.synced !== null ? `Last synced ${agoLine(g.synced, now)}.` : '';
   const looks = g.synced !== null ? 'QuTeX looks for changes there when the document opens and every 5 minutes.' : 'Sync now sends your saved changes and brings in theirs; after that, QuTeX also looks for changes there every 5 minutes.';
   return (
@@ -128,7 +137,14 @@ export function DocSyncSection({ sync, name, saved }: { sync: DocSync; name: str
       </p>
       {s.failed && <p className="git-note warn">Couldn’t sync: {s.failed}</p>}
       <div className="insp-actions dp-sync-acts">
-        <button type="button" tabIndex={0} className="text-btn bordered" disabled={s.syncing} onClick={() => void sync.sync()}>
+        <button
+          type="button"
+          tabIndex={0}
+          className="text-btn bordered"
+          disabled={s.syncing || left > 0}
+          title={left > 0 ? 'Pick a version for each change first' : undefined}
+          onClick={() => void sync.sync()}
+        >
           <RefreshCw size={14} className={s.syncing ? 'spin' : undefined} aria-hidden /> Sync now
         </button>
         {r.web && (
@@ -138,6 +154,140 @@ export function DocSyncSection({ sync, name, saved }: { sync: DocSync; name: str
         )}
       </div>
       {login}
+      {s.picking && <PickList picking={s.picking} now={now} busy={s.syncing} onPick={(id, c) => void sync.pick(id, c)} onShow={(id) => sync.showFirst(id)} />}
+    </div>
+  );
+}
+
+// ---- Picks (part b) ------------------------------------------------------------
+
+const HEADS: Record<PartKind, (where: string) => string> = {
+  changed: (w) => `Changed here and on ${w}`,
+  added: (w) => `Added here and on ${w} at the same spot`,
+  'deleted-there': (w) => `Changed here, deleted on ${w}`,
+  'deleted-here': (w) => `Deleted here, changed on ${w}`,
+};
+
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+// What a pick is: "A paragraph in “One iteration”", "The reference
+// grover1996 in refs.bib", "figures/oracle.pdf".
+function pickName(p: Pick): string {
+  if (p.part.region === 'whole') return p.file;
+  if (p.place === 'page' || p.place === 'preamble' || p.part.region === 'tail') return capital(p.part.what);
+  return `${capital(p.part.what)} in ${p.file}`;
+}
+
+function pickedLine(c: Choice, where: string): string {
+  return { yours: 'Kept yours.', theirs: `Kept ${where}’s.`, both: 'Kept both.', keep: 'Kept it.', delete: 'Deleted it.' }[c];
+}
+
+// `text` with the words that aren't in `other` marked, its spacing kept.
+function marked(text: string, other: string): ReactNode[] {
+  const words = wordsOf(text);
+  const kept = sameWords(
+    words.map((w) => same(w.text)),
+    wordsOf(other).map((w) => same(w.text)),
+  ).a;
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (let i = 0; i < words.length; i++) {
+    if (kept[i]) continue;
+    let j = i;
+    while (j + 1 < words.length && !kept[j + 1]) j++;
+    out.push(text.slice(at, words[i].from));
+    out.push(
+      <mark key={i} className="clash-word">
+        {text.slice(words[i].from, words[j].to)}
+      </mark>,
+    );
+    at = words[j].to;
+    i = j;
+  }
+  out.push(text.slice(at));
+  return out;
+}
+
+const shown = (t: string) => t.replace(/^\s*\n/, '').trimEnd();
+
+function size(bytes: number | null): string {
+  if (bytes === null) return 'none';
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function Versions({ p, where }: { p: Pick; where: string }) {
+  const k = p.part.kind;
+  if (p.picture) {
+    const s = p.picture;
+    return (
+      <p className="dp-pick-line">
+        {k === 'deleted-there' ? `Yours: ${size(s.oursSize)}. Deleted on ${where}.` : k === 'deleted-here' ? `${where}’s: ${size(s.theirsSize)}, in place. Deleted here.` : `Yours: ${size(s.oursSize)}. ${where}’s: ${size(s.theirsSize)}.`}
+      </p>
+    );
+  }
+  const yours = shown(p.part.yours);
+  const theirs = shown(p.part.theirs);
+  return (
+    <>
+      {k !== 'deleted-here' && (
+        <div className="dp-pick-side">
+          <span>Yours</span>
+          <pre className="clash-latex">{k === 'deleted-there' ? yours : marked(yours, theirs)}</pre>
+        </div>
+      )}
+      {k !== 'deleted-there' && (
+        <div className="dp-pick-side">
+          <span>{k === 'deleted-here' ? `${where}’s, in place` : `${where}’s`}</span>
+          <pre className="clash-latex">{k === 'deleted-here' ? theirs : marked(theirs, yours)}</pre>
+        </div>
+      )}
+    </>
+  );
+}
+
+function PickList({ picking, now, busy, onPick, onShow }: { picking: Picking; now: number; busy: boolean; onPick: (id: string, c: Choice) => void; onShow: (id: string) => void }) {
+  const where = picking.label;
+  const left = picking.items.filter((p) => !p.picked).length;
+  return (
+    <div className="dp-picks" role="group" aria-label="Versions to pick">
+      <p className="dp-sync-line">
+        {left
+          ? `Changed both here and on ${where}: ${left} of ${picking.items.length} left to pick. Sync sends the result once each is picked.`
+          : `Every version is picked. Sync now sends the result to ${where}.`}
+      </p>
+      {picking.items.map((p) => (
+        <div key={p.id} className={`dp-pick${p.picked ? ' done' : ''}`} data-kind={p.part.kind}>
+          <span className="dp-pick-head">{HEADS[p.part.kind](where)}</span>
+          <span className="dp-pick-name">{pickName(p)}</span>
+          {p.by && (
+            <span className="dp-pick-by">
+              By {p.by.who} there, {agoLine(p.by.when, now)}.
+            </span>
+          )}
+          {p.picked ? (
+            <p className="dp-pick-line">{pickedLine(p.picked, where)}</p>
+          ) : (
+            <>
+              {(p.place === 'preamble' || p.place === 'card') && <Versions p={p} where={where} />}
+              {p.place === 'figure' && <p className="dp-pick-line">Their picture is under the figure.</p>}
+              <div className="insp-actions dp-sync-acts">
+                {(p.place === 'page' || p.place === 'figure') && (
+                  <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => onShow(p.id)}>
+                    Show on the page
+                  </button>
+                )}
+                {CHOICES[p.part.kind].map((c) => (
+                  <button key={c} type="button" tabIndex={0} className="text-btn bordered" disabled={busy} onClick={() => onPick(p.id, c)}>
+                    {choiceLabel(c, where)}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

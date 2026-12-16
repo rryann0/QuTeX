@@ -568,6 +568,14 @@ function canon(d: BlockData): string {
 
 export const sameData = (a: BlockData, b: BlockData) => a.kind === b.kind && canon(a) === canon(b);
 
+// Blocks put in from text read elsewhere (Git sync's Keep theirs, part b):
+// kept as read, as the document's own are, so their text is written byte
+// for byte while it is untouched.
+const adopted = new WeakMap<TexDocument, Block[]>();
+export function adoptBlocks(doc: TexDocument, blocks: Block[]): void {
+  adopted.set(doc, [...(adopted.get(doc) ?? []), ...blocks]);
+}
+
 // The editor's document as blocks, with `base` (the document as opened) giving
 // each unchanged block its exact source. `preamble`: as the Document panel
 // left it; unchanged, it is the text as read, written back byte for byte.
@@ -580,6 +588,7 @@ export function fromEditor(pm: PMNode, base: TexDocument, preamble = base.preamb
       if (b.kind === 'theorem') remember(b.blocks);
     });
   remember(base.blocks);
+  remember(adopted.get(base) ?? []);
   // A block as the editor holds it, with its source when it says the same
   // as when it was read.
   const kept = (id: string, before: Block['before'], data: BlockData): Block => {

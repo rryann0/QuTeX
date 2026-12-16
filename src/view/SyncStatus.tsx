@@ -31,7 +31,13 @@ export function SyncStatus({ status, now, onSync }: { status: SyncState; now: nu
         className={`sb-btn${line.tone === 'news' ? ' news' : ''}`}
         disabled={busy || status.state === 'clash'}
         onClick={onSync}
-        title={status.state === 'clash' ? 'Pick a version for each block first' : `Send your saved changes to ${status.state === 'off' ? '' : status.remote.label} and bring in theirs`}
+        title={
+          status.state === 'clash'
+            ? 'Pick a version for each change first'
+            : status.state === 'picked'
+              ? `Send the versions you picked to ${status.remote.label}`
+              : `Send your saved changes to ${status.state === 'off' ? '' : status.remote.label} and bring in theirs`
+        }
       >
         <RefreshCw size={12} className={busy ? 'spin' : undefined} aria-hidden />
         Sync

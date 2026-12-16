@@ -26,8 +26,9 @@ export interface Change {
 
 const blockText = (b: Block): string => b.source ?? JSON.stringify({ ...b, id: '', sourceBefore: '' });
 
-// For each block of `a`, the index of its match in `b`, or -1.
-function matches(a: string[], b: string[]): number[] {
+// For each block of `a`, the index of its match in `b`, or -1 (the longest
+// common run; also used by the merge, merge.ts).
+export function matches(a: string[], b: string[]): number[] {
   const n = a.length;
   const m = b.length;
   const len: Uint32Array[] = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
@@ -49,7 +50,7 @@ function matches(a: string[], b: string[]): number[] {
 const article = (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`);
 
 // Each block's name, with the heading it sits under.
-function names(doc: TexDocument): { name: string; kind: string }[] {
+export function names(doc: TexDocument): { name: string; kind: string }[] {
   const nums = numbering(doc.blocks, counting(doc.preamble));
   let section: string | null = null;
   return doc.blocks.map((b) => {

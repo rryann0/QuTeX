@@ -11,6 +11,7 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import type { Fake } from '../file/fake.ts';
+import type { Touch } from './merge.ts';
 
 export interface DocGit {
   root: string; // the repository's folder
@@ -19,12 +20,37 @@ export interface DocGit {
   changed: boolean; // changes here not sent
   incoming: boolean; // changes there (as last looked) not brought in
   synced: number | null; // when QuTeX last synced it; null: never from here
+  merging: boolean; // a merge waits for versions to be picked (part b)
 }
 
 export interface Synced {
   came: string[]; // files the merge changed, from the repository's folder
   before: string | null; // the document's text before, when the merge changed it
   sent: boolean;
+  clash?: boolean; // the window's own: the merge waits for picks (docSync.ts)
+  merged?: boolean; // the window's own: the picks were sent
+}
+
+// A merge waiting for versions to be picked (part b; src-tauri/src/git.rs).
+export interface Side {
+  text: string | null; // null: not text (an image)
+  size: number;
+}
+export interface ClashFile {
+  path: string; // from the repository's folder
+  base: Side | null; // where the two sides parted; null where the file isn't
+  ours: Side | null;
+  theirs: Side | null;
+  now: Side | null; // in the folder now
+  history: Touch[]; // the commits there that changed it, newest first
+  shown: string | null; // their version of a file that isn't text, where it can be shown
+}
+export interface ClashData {
+  root: string;
+  theirs: string; // the commit there
+  files: ClashFile[];
+  came: string[]; // the other files the merge changed
+  picks: string | null; // the record kept with keepPicks; null before the first
 }
 
 export interface Got {
@@ -63,7 +89,11 @@ export interface GitApi {
   state(path: string, files: string[]): Promise<DocGit | null>;
   look(path: string, files: string[]): Promise<DocGit | null>; // fetches with the logins kept; never asks
   headText(path: string): Promise<string | null>;
-  sync(path: string, files: string[], message: string, label: string, login: Login | null): Promise<Synced>;
+  sync(path: string, files: string[], message: string, label: string, login: Login | null, resolved?: boolean): Promise<Synced>;
+  clash(path: string): Promise<ClashData | null>;
+  writeFile(path: string, rel: string, text: string | null): Promise<void>; // a picked version; null deletes the file
+  take(path: string, rel: string, side: 'ours' | 'theirs'): Promise<void>; // a file taken whole from one side
+  keepPicks(path: string, picks: string): Promise<void>;
   connect(path: string, url: string, files: string[], message: string, label: string, beside: boolean, login: Login | null): Promise<Synced>;
   clone(url: string, into: string, login: Login | null, got: (g: Got) => void): Promise<string[]>; // the documents in it
   stop(): Promise<void>;
@@ -87,7 +117,11 @@ export const tauriGit: GitApi = {
   state: (path, files) => invoke('git_state', { path, files }),
   look: (path, files) => invoke('git_look', { path, files }),
   headText: (path) => invoke('git_head_text', { path }),
-  sync: (path, files, message, label, login) => invoke('git_sync', { path, files, message, label, login }),
+  sync: (path, files, message, label, login, resolved = false) => invoke('git_sync', { path, files, message, label, resolved, login }),
+  clash: (path) => invoke('git_clash', { path }),
+  writeFile: (path, rel, text) => invoke('git_write_file', { path, rel, text }),
+  take: (path, rel, side) => invoke('git_take', { path, rel, side }),
+  keepPicks: (path, picks) => invoke('git_keep_picks', { path, picks }),
   connect: (path, url, files, message, label, beside, login) => invoke('git_connect', { path, url, files, message, label, beside, login }),
   clone: (url, into, login, got) => {
     const channel = new Channel<Got>();
@@ -136,6 +170,11 @@ async function fromDisk(path: string) {
   if (text !== null && fake.files.get(path)?.text !== text) fake.put(path, text);
 }
 
+// The files on the in-memory disk at `rel` from some folder, from the real one.
+async function fromDiskEnding(rel: string) {
+  for (const p of fake ? [...fake.files.keys()] : []) if (p.endsWith(`/${rel}`)) await fromDisk(p);
+}
+
 // The calls on a document, one at a time with their moves between the
 // disks: a state asked after a save mustn't put the text from before a
 // merge back on the real disk while Sync runs (the app's own Rust takes
@@ -151,15 +190,20 @@ export const devGit: GitApi = {
   state: (path, files) => inTurn(async () => (await toDisk(path), call({ call: 'state', path, files }))),
   look: (path, files) => inTurn(async () => (await toDisk(path), call({ call: 'look', path, files }))),
   headText: (path) => inTurn(() => call({ call: 'head-text', path })),
-  sync: (path, files, message, label, login) =>
+  sync: (path, files, message, label, login, resolved = false) =>
     inTurn(async () => {
       await toDisk(path);
       try {
-        return await call<Synced>({ call: 'sync', path, files, message, label, login });
+        return await call<Synced>({ call: 'sync', path, files, message, label, login, resolved });
       } finally {
         await fromDisk(path);
       }
     }),
+  clash: (path) => inTurn(async () => (await toDisk(path), call<ClashData | null>({ call: 'clash', path }))),
+  // A file written or taken: onto the in-memory disk too, if it is there.
+  writeFile: (path, rel, text) => inTurn(async () => (await call({ call: 'write-file', path, rel, text }), await fromDiskEnding(rel))),
+  take: (path, rel, side) => inTurn(async () => (await call({ call: 'take', path, rel, side }), await fromDiskEnding(rel))),
+  keepPicks: (path, picks) => inTurn(() => call({ call: 'keep-picks', path, picks })),
   connect: (path, url, files, message, label, beside, login) =>
     inTurn(async () => {
       await toDisk(path);

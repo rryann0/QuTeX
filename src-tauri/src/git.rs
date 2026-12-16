@@ -7,8 +7,14 @@
 //! - `look`: fetches without merging, to say whether there are changes there.
 //! - `sync`: commits the document's files (the `.tex`, its `.bib` files and
 //!   figures) and the changes to files Git already tracks, never the PDF
-//!   beside the document; fetches; merges; pushes. A merge whose changes
-//!   clash changes nothing on disk (part b settles clashes block by block).
+//!   beside the document; fetches; merges; pushes.
+//! - A merge whose changes clash (part b) is left in Git's own merge state
+//!   (MERGE_HEAD), as `git merge` leaves it: the changes there that don't
+//!   clash are put in the folder, and each clashing file stays as it is
+//!   here. `clash` gives the window every version of those files, the
+//!   window settles them (block by block for a `.tex`) and writes the
+//!   result with `write_file` or `take`, and a sync with `resolved` makes
+//!   the merge commit and sends it. Until then a sync refuses as `Clash`.
 //! - `connect`: Sync with a Git address… for a document on this Mac.
 //!
 //! Logins: a server that asks who it is gets the login typed in the card
@@ -20,7 +26,7 @@ use crate::keychain::Login;
 use git2::build::{CheckoutBuilder, RepoBuilder};
 use git2::{
     AutotagOption, BranchType, CheckoutNotificationType, Commit, Cred, CredentialType, ErrorClass, ErrorCode, FetchOptions, Oid, ProxyOptions, PushOptions,
-    RemoteCallbacks, Repository, RepositoryInitOptions, Signature, Tree,
+    RemoteCallbacks, Repository, RepositoryInitOptions, RepositoryState, Signature, Tree,
 };
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -74,6 +80,8 @@ pub struct GitState {
     pub changed: bool,
     /// Commits there (as last fetched) not brought in.
     pub incoming: bool,
+    /// A merge waits for versions to be picked (`clash`).
+    pub merging: bool,
 }
 
 /// What a sync did.
@@ -361,7 +369,8 @@ pub fn state(doc: &Path, files: &[PathBuf]) -> Option<GitState> {
         (None, None) => (0, 0),
     };
     let changed = ahead > 0 || changed_here(&repo, &root, doc, files);
-    Some(GitState { root: root.to_string_lossy().to_string(), url, branch, changed, incoming: behind > 0 })
+    let merging = merge_head(&repo).is_some();
+    Some(GitState { root: root.to_string_lossy().to_string(), url, branch, changed, incoming: behind > 0, merging })
 }
 
 // Files Sync would commit: tracked files changed (the PDF beside the document
@@ -438,11 +447,28 @@ pub fn look(doc: &Path, files: &[PathBuf], access: &Access) -> Result<Option<Git
 
 // Stages the document's files and changes to tracked files, and commits
 // them if anything changed. `message` describes the document's changes;
-// the other files changed are named after it.
-fn commit_here(repo: &Repository, root: &Path, doc: &Path, files: &[PathBuf], message: &str, who: &Who) -> Result<bool, Problem> {
+// the other files changed are named after it. In a merge waiting for picks,
+// only with `resolved` (every version picked, the files written): then the
+// clashing files are staged as they are now and the merge commit made.
+fn commit_here(repo: &Repository, root: &Path, doc: &Path, files: &[PathBuf], message: &str, who: &Who, resolved: bool) -> Result<bool, Problem> {
     let pdf = pdf_beside(root, doc);
     let doc_rel = inside(root, doc);
     let mut index = repo.index().map_err(Problem::other)?;
+    let merging = merge_head(repo);
+    if let Some(theirs) = merging {
+        if !resolved {
+            let mut files = conflicted(&index);
+            if files.is_empty() {
+                files.push(String::new()); // a merge from Git on the command line, its clashes settled there
+            }
+            return Err(Problem::Clash { files });
+        }
+        for rel in conflicted(&index) {
+            let rel = PathBuf::from(rel);
+            if root.join(&rel).exists() { index.add_path(&rel) } else { index.remove_path(&rel) }.map_err(Problem::other)?;
+        }
+        return commit_merge(repo, root, doc, files, &mut index, theirs, message, who);
+    }
     let mut skip = |path: &Path, _: &[u8]| -> i32 { if Some(path) == pdf.as_deref() { 1 } else { 0 } };
     index.update_all(["*"].iter(), Some(&mut skip)).map_err(Problem::other)?;
     for f in files {
@@ -501,6 +527,35 @@ fn commit_here(repo: &Repository, root: &Path, doc: &Path, files: &[PathBuf], me
     Ok(true)
 }
 
+// The merge commit, once every version is picked: the clashing files as
+// they are now, the document's files and the changes to tracked files, with
+// HEAD and the commit there as parents. Git's merge state goes after it.
+#[allow(clippy::too_many_arguments)]
+fn commit_merge(repo: &Repository, root: &Path, doc: &Path, files: &[PathBuf], index: &mut git2::Index, theirs: Oid, message: &str, who: &Who) -> Result<bool, Problem> {
+    let pdf = pdf_beside(root, doc);
+    let mut skip = |path: &Path, _: &[u8]| -> i32 { if Some(path) == pdf.as_deref() { 1 } else { 0 } };
+    index.update_all(["*"].iter(), Some(&mut skip)).map_err(Problem::other)?;
+    for f in files {
+        let Some(rel) = inside(root, f) else { continue };
+        if root.join(&rel).is_file() && Some(&rel) != pdf.as_ref() && !(index.get_path(&rel, 0).is_none() && repo.status_should_ignore(&rel).unwrap_or(false)) {
+            index.add_path(&rel).map_err(Problem::other)?;
+        }
+    }
+    if index.has_conflicts() {
+        return Err(Problem::Clash { files: conflicted(index) });
+    }
+    index.write().map_err(Problem::other)?;
+    let tree = index.write_tree().and_then(|id| repo.find_tree(id)).map_err(Problem::other)?;
+    let ours = head_commit(repo).ok_or_else(|| Problem::other("The merge has no commit here."))?;
+    let theirs = repo.find_commit(theirs).map_err(Problem::other)?;
+    let sig = Signature::now(&who.name, &who.email).map_err(|_| Problem::NoName)?;
+    repo.commit(Some("HEAD"), &sig, &sig, message.trim(), &tree, &[&ours, &theirs]).map_err(Problem::other)?;
+    repo.cleanup_state().map_err(Problem::other)?;
+    let _ = fs::remove_file(repo.path().join(PICKS));
+    let _ = fs::remove_dir_all(repo.path().join(SHOWN));
+    Ok(true)
+}
+
 fn empty_tree(repo: &Repository) -> Result<Tree<'_>, Problem> {
     let id = repo.treebuilder(None).and_then(|b| b.write()).map_err(Problem::other)?;
     repo.find_tree(id).map_err(Problem::other)
@@ -524,15 +579,8 @@ fn bring_in(repo: &Repository, branch: &str, theirs: &Commit, label: &str, who: 
             let their_tree = theirs.tree().map_err(Problem::other)?;
             let mut index = repo.merge_trees(&base, &our_tree, &their_tree, None).map_err(Problem::other)?;
             if index.has_conflicts() {
-                let mut files: Vec<String> = index
-                    .conflicts()
-                    .map_err(Problem::other)?
-                    .flatten()
-                    .filter_map(|c| c.our.or(c.their).or(c.ancestor))
-                    .map(|e| String::from_utf8_lossy(&e.path).to_string())
-                    .collect();
-                files.dedup();
-                return Err(Problem::Clash { files });
+                start_merge(repo, theirs)?;
+                return Err(Problem::Clash { files: conflicted(&index) });
             }
             let tree_id = index.write_tree_to(repo).map_err(Problem::other)?;
             let tree = repo.find_tree(tree_id).map_err(Problem::other)?;
@@ -597,14 +645,16 @@ fn push(repo: &Repository, remote: &str, branch: &str, there: &str, access: &Acc
 /// Sync: commits here, brings in the changes there, and sends the result.
 /// `files`: the document's own files; `message`: its changes in words;
 /// `label`: the other side's name for the merge commit ("Overleaf").
-pub fn sync(doc: &Path, files: &[PathBuf], message: &str, who: &Who, label: &str, access: &Access) -> Result<Synced, Problem> {
+/// `resolved`: a merge waiting for picks has every version picked (part b).
+#[allow(clippy::too_many_arguments)]
+pub fn sync(doc: &Path, files: &[PathBuf], message: &str, who: &Who, label: &str, resolved: bool, access: &Access) -> Result<Synced, Problem> {
     let repo = open(doc).ok_or_else(|| Problem::NotHere { why: "The document isn’t in a Git folder.".into() })?;
     let root = workdir(&repo)?;
     let branch = branch_of(&repo).ok_or_else(|| Problem::NotHere { why: "Git is on no branch in this folder.".into() })?;
     let (remote, there) = remote_of(&repo, &branch).ok_or_else(|| Problem::NotHere { why: "This Git folder syncs with no address.".into() })?;
     let doc_rel = inside(&root, doc);
     let before_text = fs::read_to_string(doc).ok();
-    commit_here(&repo, &root, doc, files, message, who)?;
+    commit_here(&repo, &root, doc, files, message, who, resolved)?;
     let mut came = Vec::new();
     // A push refused because the other side moved on since the fetch is
     // tried again, twice.
@@ -639,6 +689,256 @@ pub fn sync(doc: &Path, files: &[PathBuf], message: &str, who: &Who, label: &str
         return Ok(Synced { came, before, sent });
     }
     Err(Problem::other("The other side kept changing. Sync again."))
+}
+
+// ---- Clashes (part b) ----------------------------------------------------------
+
+// In the repository's Git folder: the window's record of the versions picked
+// so far ("<the commit there>\n<JSON>"), and their versions of files that
+// aren't text, written where the window can show them.
+const PICKS: &str = "QUTEX_PICKS";
+const SHOWN: &str = "qutex-theirs";
+// A file bigger than this is shown as a file, not as text.
+const TEXT_MAX: usize = 4 << 20;
+
+/// One version of a clashing file: its text, or none when it isn't text (an
+/// image); its size in bytes.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Side {
+    pub text: Option<String>,
+    pub size: u64,
+}
+
+/// A commit there that changed a clashing file: who, when (in ms), and the
+/// file's text after it (none when it isn't text or was deleted).
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Touch {
+    pub who: String,
+    pub when: i64,
+    pub text: Option<String>,
+}
+
+/// A file changed here and there in the same places.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct ClashFile {
+    /// From the repository's folder, with / between folders.
+    pub path: String,
+    /// Where the two sides parted, here, and there; none where the file isn't.
+    pub base: Option<Side>,
+    pub ours: Option<Side>,
+    pub theirs: Option<Side>,
+    /// The file in the folder now: the window may have written picks into it.
+    pub now: Option<Side>,
+    /// The commits there that changed it since the sides parted, newest first.
+    pub history: Vec<Touch>,
+    /// For a file that isn't text: their version, written where the window can show it.
+    pub shown: Option<String>,
+}
+
+/// A merge waiting for versions to be picked.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Clash {
+    /// The repository's folder.
+    pub root: String,
+    /// The commit there being merged (Git's MERGE_HEAD).
+    pub theirs: String,
+    pub files: Vec<ClashFile>,
+    /// The other files the merge changed here: their changes that didn't clash.
+    pub came: Vec<String>,
+    /// The window's record of what was picked so far in this merge.
+    pub picks: Option<String>,
+}
+
+fn conflicted(index: &git2::Index) -> Vec<String> {
+    let mut files: Vec<String> = index
+        .conflicts()
+        .map(|c| c.flatten().filter_map(|c| c.our.or(c.their).or(c.ancestor)).map(|e| String::from_utf8_lossy(&e.path).to_string()).collect())
+        .unwrap_or_default();
+    files.dedup();
+    files
+}
+
+// The commit a merge waiting for picks brings in (Git's MERGE_HEAD).
+fn merge_head(repo: &Repository) -> Option<Oid> {
+    if repo.state() != RepositoryState::Merge {
+        return None;
+    }
+    let text = fs::read_to_string(repo.path().join("MERGE_HEAD")).ok()?;
+    Oid::from_str(text.lines().next()?.trim()).ok()
+}
+
+// Starts a merge that waits for picks, as `git merge` does on a clash: Git's
+// merge state, the changes there that don't clash put in the folder, each
+// clashing file left as it is here. A file here in the way stops it, with
+// the folder and the branch as they were.
+fn start_merge(repo: &Repository, theirs: &Commit) -> Result<(), Problem> {
+    let annotated = repo.find_annotated_commit(theirs.id()).map_err(Problem::other)?;
+    let in_way = RefCell::new(Vec::<String>::new());
+    let result = {
+        let mut co = CheckoutBuilder::new();
+        co.safe().use_ours(true).notify_on(CheckoutNotificationType::CONFLICT).notify(|_, path, _, _, _| {
+            if let Some(p) = path {
+                in_way.borrow_mut().push(p.to_string_lossy().to_string());
+            }
+            true
+        });
+        repo.merge(&[&annotated], None, Some(&mut co))
+    };
+    if let Err(e) = result {
+        let _ = repo.cleanup_state();
+        let files = in_way.into_inner();
+        return Err(if e.code() == ErrorCode::Conflict || e.class() == ErrorClass::Merge || !files.is_empty() { Problem::InTheWay { files } } else { Problem::other(e) });
+    }
+    let _ = fs::remove_file(repo.path().join(PICKS));
+    let _ = fs::remove_dir_all(repo.path().join(SHOWN));
+    Ok(())
+}
+
+fn as_text(bytes: &[u8]) -> Option<String> {
+    if bytes.len() > TEXT_MAX || bytes.contains(&0) {
+        return None;
+    }
+    String::from_utf8(bytes.to_vec()).ok()
+}
+
+fn side_of(repo: &Repository, id: Oid) -> Option<Side> {
+    let blob = repo.find_blob(id).ok()?;
+    Some(Side { text: as_text(blob.content()), size: blob.content().len() as u64 })
+}
+
+fn blob_at(tree: &Tree, rel: &Path) -> Option<Oid> {
+    tree.get_path(rel).ok().filter(|e| e.kind() == Some(git2::ObjectType::Blob)).map(|e| e.id())
+}
+
+// The commits there that changed `rel` since the sides parted, newest
+// first, at most 30, for the window to say who changed a block and when.
+fn history(repo: &Repository, theirs: Oid, ours: Oid, rel: &Path) -> Vec<Touch> {
+    let mut out = Vec::new();
+    let Ok(mut walk) = repo.revwalk() else { return out };
+    let _ = walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::TIME);
+    if walk.push(theirs).is_err() || walk.hide(ours).is_err() {
+        return out;
+    }
+    for id in walk.flatten().take(500) {
+        let Ok(c) = repo.find_commit(id) else { continue };
+        let here = c.tree().ok().and_then(|t| blob_at(&t, rel));
+        let before = c.parent(0).ok().and_then(|p| p.tree().ok()).and_then(|t| blob_at(&t, rel));
+        if here == before {
+            continue;
+        }
+        let text = here.and_then(|h| repo.find_blob(h).ok()).and_then(|b| as_text(b.content()));
+        out.push(Touch { who: c.author().name().unwrap_or("").to_string(), when: c.author().when().seconds() * 1000, text });
+        if out.len() == 30 {
+            break;
+        }
+    }
+    out
+}
+
+// `rel` as a path inside the repository's folder, never in its Git folder.
+fn safe_rel(rel: &str) -> Result<PathBuf, Problem> {
+    let p = Path::new(rel);
+    let ok = !rel.is_empty() && p.components().all(|c| matches!(c, std::path::Component::Normal(_))) && p.components().next().is_some_and(|c| c.as_os_str() != ".git");
+    if ok { Ok(p.to_path_buf()) } else { Err(Problem::other(format!("Not a file in the project: {rel}"))) }
+}
+
+/// The merge waiting for picks in the document's repository, with every
+/// version of each clashing file; none when no merge waits.
+pub fn clash(doc: &Path) -> Option<Clash> {
+    let repo = open(doc)?;
+    let theirs = merge_head(&repo)?;
+    let root = workdir(&repo).ok()?;
+    let ours = head_commit(&repo)?;
+    let index = repo.index().ok()?;
+    let mut files = Vec::new();
+    for c in index.conflicts().ok()?.flatten() {
+        let Some(entry) = c.our.as_ref().or(c.their.as_ref()).or(c.ancestor.as_ref()) else { continue };
+        let path = String::from_utf8_lossy(&entry.path).to_string();
+        let side = |e: &Option<git2::IndexEntry>| e.as_ref().and_then(|e| side_of(&repo, e.id));
+        let their_side = side(&c.their);
+        let shown = match (&their_side, &c.their) {
+            (Some(Side { text: None, .. }), Some(e)) => repo.find_blob(e.id).ok().and_then(|b| {
+                let to = repo.path().join(SHOWN).join(&path);
+                fs::create_dir_all(to.parent()?).ok()?;
+                fs::write(&to, b.content()).ok()?;
+                Some(to.to_string_lossy().to_string())
+            }),
+            _ => None,
+        };
+        let now = fs::read(root.join(&path)).ok().map(|b| Side { text: as_text(&b), size: b.len() as u64 });
+        files.push(ClashFile { history: history(&repo, theirs, ours.id(), Path::new(&path)), path, base: side(&c.ancestor), ours: side(&c.our), theirs: their_side, now, shown });
+    }
+    let clashing: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
+    let came = ours
+        .tree()
+        .ok()
+        .and_then(|t| repo.diff_tree_to_index(Some(&t), Some(&index), None).ok())
+        .map(|d| {
+            d.deltas()
+                .filter_map(|d| d.new_file().path().or(d.old_file().path()).map(|p| p.to_string_lossy().to_string()))
+                .filter(|p| !clashing.contains(p))
+                .collect()
+        })
+        .unwrap_or_default();
+    let picks = fs::read_to_string(repo.path().join(PICKS)).ok().and_then(|t| {
+        let (id, json) = t.split_once('\n')?;
+        (id.trim() == theirs.to_string()).then(|| json.to_string())
+    });
+    Some(Clash { root: root.to_string_lossy().to_string(), theirs: theirs.to_string(), files, came, picks })
+}
+
+/// Writes a picked version of a clashing text file (`rel` from the
+/// repository's folder); none deletes it.
+pub fn write_file(doc: &Path, rel: &str, text: Option<&str>) -> Result<(), Problem> {
+    let repo = open(doc).ok_or_else(|| Problem::other("The document isn’t in a Git folder."))?;
+    let to = workdir(&repo)?.join(safe_rel(rel)?);
+    match text {
+        Some(t) => {
+            if let Some(dir) = to.parent() {
+                fs::create_dir_all(dir).map_err(Problem::other)?;
+            }
+            fs::write(&to, t).map_err(Problem::other)
+        }
+        None => match fs::remove_file(&to) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Problem::other(e)),
+            _ => Ok(()),
+        },
+    }
+}
+
+/// Puts this side's version ("ours") or the other's ("theirs") of a
+/// clashing file in the folder, whole; deletes it when that side has none.
+pub fn take(doc: &Path, rel: &str, side: &str) -> Result<(), Problem> {
+    let repo = open(doc).ok_or_else(|| Problem::other("The document isn’t in a Git folder."))?;
+    let rel_path = safe_rel(rel)?;
+    let commit = if side == "theirs" {
+        let id = merge_head(&repo).ok_or_else(|| Problem::other("No merge waits for a pick."))?;
+        repo.find_commit(id).map_err(Problem::other)?
+    } else {
+        head_commit(&repo).ok_or_else(|| Problem::other("No commit here."))?
+    };
+    let tree = commit.tree().map_err(Problem::other)?;
+    let to = workdir(&repo)?.join(&rel_path);
+    match blob_at(&tree, &rel_path).and_then(|id| repo.find_blob(id).ok()) {
+        Some(b) => {
+            if let Some(dir) = to.parent() {
+                fs::create_dir_all(dir).map_err(Problem::other)?;
+            }
+            fs::write(&to, b.content()).map_err(Problem::other)
+        }
+        None => match fs::remove_file(&to) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Problem::other(e)),
+            _ => Ok(()),
+        },
+    }
+}
+
+/// Keeps the window's record of the versions picked so far, for the merge
+/// waiting (read back by `clash`).
+pub fn keep_picks(doc: &Path, picks: &str) -> Result<(), Problem> {
+    let repo = open(doc).ok_or_else(|| Problem::other("The document isn’t in a Git folder."))?;
+    let theirs = merge_head(&repo).ok_or_else(|| Problem::other("No merge waits for a pick."))?;
+    fs::write(repo.path().join(PICKS), format!("{theirs}\n{picks}")).map_err(Problem::other)
 }
 
 fn set_upstream(repo: &Repository, branch: &str, remote: &str, there: &str) {
@@ -736,7 +1036,7 @@ pub fn connect(doc: &Path, url: &str, files: &[PathBuf], message: &str, who: &Wh
         let _ = config.set_str(&format!("branch.{branch}.remote"), name);
         let _ = config.set_str(&format!("branch.{branch}.merge"), &format!("refs/heads/{there}"));
     }
-    let result = sync(doc, files, message, who, label, access);
+    let result = sync(doc, files, message, who, label, false, access);
     // Linked: the address answered, and a clash or a file in the way is
     // settled with Sync from now on. Otherwise the folder is left as it was
     // (the repository taken away if this call made it), so Sync with a Git
@@ -918,7 +1218,7 @@ mod tests {
         fs::write(here.join("ignored/fig.pdf"), "%PDF ignored").unwrap();
         let files = vec![doc.clone(), here.join("refs.bib"), here.join("figures/bloch-1.pdf"), here.join("ignored/fig.pdf")];
         assert!(state(doc, &files).unwrap().changed);
-        let done = sync(doc, &files, "Changed a paragraph", &who(), "the server", &a).unwrap();
+        let done = sync(doc, &files, "Changed a paragraph", &who(), "the server", false, &a).unwrap();
         assert!(done.sent && done.came.is_empty() && done.before.is_none());
         let st = state(doc, &files).unwrap();
         assert!(!st.changed && !st.incoming, "{st:?}");
@@ -929,7 +1229,7 @@ mod tests {
         assert_eq!(fs::read_to_string(check.join("main.pdf")).unwrap(), "%PDF old");
         assert!(!check.join("stray.tex").exists() && !check.join("run.log").exists() && !check.join("ignored").exists());
         // Nothing to send: no commit, nothing pushed.
-        let again = sync(doc, &files, "", &who(), "the server", &a).unwrap();
+        let again = sync(doc, &files, "", &who(), "the server", false, &a).unwrap();
         assert!(!again.sent);
     }
 
@@ -947,7 +1247,7 @@ mod tests {
         let looked = look(doc, &files_of(doc), &a).unwrap().unwrap();
         assert!(looked.incoming && !looked.changed);
         assert!(!fs::read_to_string(doc).unwrap().contains("theirs"), "a look merges nothing");
-        let done = sync(doc, &files_of(doc), "", &who(), "the server", &a).unwrap();
+        let done = sync(doc, &files_of(doc), "", &who(), "the server", false, &a).unwrap();
         assert_eq!(done.came, ["main.tex"]);
         assert_eq!(done.before.as_deref(), Some(DOC));
         assert!(!done.sent);
@@ -956,7 +1256,7 @@ mod tests {
         their_change(&url, &dir.join("them"), "main.tex", |t| t.replace("First paragraph.", "First paragraph, theirs."));
         their_change(&url, &dir.join("them"), "figures/new.pdf", |_| "%PDF".into());
         fs::write(doc, fs::read_to_string(doc).unwrap().replace("Second paragraph.", "Second paragraph, mine.")).unwrap();
-        let done = sync(doc, &files_of(doc), "Changed a paragraph", &who(), "the server", &a).unwrap();
+        let done = sync(doc, &files_of(doc), "Changed a paragraph", &who(), "the server", false, &a).unwrap();
         assert!(done.sent);
         assert_eq!(done.came, ["figures/new.pdf", "main.tex"]);
         let text = fs::read_to_string(doc).unwrap();
@@ -969,20 +1269,57 @@ mod tests {
     }
 
     #[test]
-    fn a_clash_or_a_file_in_the_way_changes_nothing_here() {
+    fn a_clash_waits_for_picks_and_a_file_in_the_way_changes_nothing() {
         let dir = scratch("git-clash", true);
         let url = server(&dir, &[("main.tex", DOC)]);
         let stop = AtomicBool::new(false);
         let a = access(&stop, &dir);
         let docs = clone(&url, &dir.join("here"), &a, &|_| {}).unwrap();
         let doc = &docs[0];
-        their_change(&url, &dir.join("them"), "main.tex", |t| t.replace("Second paragraph.", "Second paragraph, theirs."));
+        their_change(&url, &dir.join("them"), "figures/new.txt", |_| "new there\n".into());
+        let theirs = DOC.replace("Second paragraph.", "Second paragraph, theirs.");
+        their_change(&url, &dir.join("them"), "main.tex", |_| theirs.clone());
         let mine = DOC.replace("Second paragraph.", "Second paragraph, mine.");
         fs::write(doc, &mine).unwrap();
-        assert_eq!(sync(doc, &files_of(doc), "", &who(), "the server", &a), Err(Problem::Clash { files: vec!["main.tex".into()] }));
+        assert_eq!(sync(doc, &files_of(doc), "", &who(), "the server", false, &a), Err(Problem::Clash { files: vec!["main.tex".into()] }));
+        // Git's merge state: the change that doesn't clash is here, the
+        // clashing file as it was.
         assert_eq!(fs::read_to_string(doc).unwrap(), mine);
+        assert_eq!(fs::read_to_string(dir.join("here/figures/new.txt")).unwrap(), "new there\n");
+        assert!(state(doc, &files_of(doc)).unwrap().merging);
+        let c = clash(doc).unwrap();
+        let tip = Repository::open(dir.join("server.git")).unwrap().find_reference("refs/heads/main").unwrap().peel_to_commit().unwrap().id();
+        assert_eq!(c.theirs, tip.to_string());
+        assert_eq!(c.came, ["figures/new.txt"]);
+        assert_eq!(c.picks, None);
+        let f = &c.files[0];
+        assert_eq!(f.path, "main.tex");
+        let text = |s: &Option<Side>| s.as_ref().and_then(|s| s.text.clone());
+        assert_eq!((text(&f.base), text(&f.ours), text(&f.theirs), text(&f.now)), (Some(DOC.into()), Some(mine.clone()), Some(theirs.clone()), Some(mine.clone())));
+        assert_eq!(f.history.len(), 1);
+        assert_eq!((f.history[0].who.as_str(), f.history[0].text.clone()), ("Co Author", Some(theirs.clone())));
+        assert_eq!(f.shown, None);
+        // Sync waits until every version is picked.
+        assert!(matches!(sync(doc, &files_of(doc), "", &who(), "the server", false, &a), Err(Problem::Clash { .. })));
+        keep_picks(doc, "{\"a\":\"theirs\"}").unwrap();
+        assert_eq!(clash(doc).unwrap().picks.as_deref(), Some("{\"a\":\"theirs\"}"));
+        assert!(write_file(doc, "../outside.tex", Some("x")).is_err());
+        assert!(write_file(doc, ".git/config", Some("x")).is_err());
+        let picked = DOC.replace("Second paragraph.", "Second paragraph, theirs and mine.");
+        write_file(doc, "main.tex", Some(&picked)).unwrap();
+        let done = sync(doc, &files_of(doc), "Merged the changes from the server", &who(), "the server", true, &a).unwrap();
+        assert!(done.sent);
+        let repo = Repository::open(dir.join("here")).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.parent_count(), 2);
+        assert_eq!(head.parent_id(1).unwrap(), tip);
+        assert_eq!(server_text(&url, &dir.join("check"), "main.tex"), (picked.clone(), "Merged the changes from the server".into()));
+        assert_eq!(fs::read_to_string(dir.join("check/figures/new.txt")).unwrap(), "new there\n");
+        assert_eq!(repo.state(), RepositoryState::Clean);
+        assert!(!repo.path().join(PICKS).exists());
+        assert!(clash(doc).is_none());
         let st = state(doc, &files_of(doc)).unwrap();
-        assert!(st.changed && st.incoming);
+        assert!(!st.merging && !st.changed && !st.incoming);
         // A file of theirs that is here but not in Git.
         let dir2 = scratch("git-in-way", true);
         let url2 = server(&dir2, &[("main.tex", DOC)]);
@@ -990,8 +1327,47 @@ mod tests {
         their_change(&url2, &dir2.join("them"), "figures/x.pdf", |_| "%PDF theirs".into());
         fs::create_dir_all(dir2.join("here/figures")).unwrap();
         fs::write(dir2.join("here/figures/x.pdf"), "%PDF mine").unwrap();
-        assert_eq!(sync(&docs2[0], &files_of(&docs2[0]), "", &who(), "the server", &a), Err(Problem::InTheWay { files: vec!["figures/x.pdf".into()] }));
+        assert_eq!(sync(&docs2[0], &files_of(&docs2[0]), "", &who(), "the server", false, &a), Err(Problem::InTheWay { files: vec!["figures/x.pdf".into()] }));
         assert_eq!(fs::read_to_string(dir2.join("here/figures/x.pdf")).unwrap(), "%PDF mine");
+        // A clash beside a file in the way: no merge left waiting.
+        their_change(&url2, &dir2.join("them"), "main.tex", |t| t.replace("First paragraph.", "First, theirs."));
+        fs::write(&docs2[0], DOC.replace("First paragraph.", "First, mine.")).unwrap();
+        assert!(matches!(sync(&docs2[0], &files_of(&docs2[0]), "", &who(), "the server", false, &a), Err(Problem::InTheWay { .. })));
+        assert_eq!(Repository::open(dir2.join("here")).unwrap().state(), RepositoryState::Clean);
+        assert!(clash(&docs2[0]).is_none());
+    }
+
+    #[test]
+    fn a_picture_changed_on_both_sides_is_taken_whole() {
+        let dir = scratch("git-clash-image", true);
+        let url = server(&dir, &[("main.tex", DOC), ("figures/plot.png", "PNG\0base")]);
+        let stop = AtomicBool::new(false);
+        let a = access(&stop, &dir);
+        let docs = clone(&url, &dir.join("here"), &a, &|_| {}).unwrap();
+        let doc = &docs[0];
+        their_change(&url, &dir.join("them"), "figures/plot.png", |_| "PNG\0theirs".into());
+        fs::write(dir.join("here/figures/plot.png"), "PNG\0mine").unwrap();
+        let files = vec![doc.clone(), dir.join("here/figures/plot.png")];
+        assert!(matches!(sync(doc, &files, "", &who(), "the server", false, &a), Err(Problem::Clash { .. })));
+        let c = clash(doc).unwrap();
+        let f = &c.files[0];
+        assert_eq!(f.path, "figures/plot.png");
+        assert_eq!(f.theirs, Some(Side { text: None, size: 10 }));
+        assert_eq!(fs::read(f.shown.as_ref().unwrap()).unwrap(), b"PNG\0theirs");
+        assert_eq!(f.history[0].text, None);
+        assert_eq!(fs::read(dir.join("here/figures/plot.png")).unwrap(), b"PNG\0mine");
+        take(doc, "figures/plot.png", "theirs").unwrap();
+        assert_eq!(fs::read(dir.join("here/figures/plot.png")).unwrap(), b"PNG\0theirs");
+        take(doc, "figures/plot.png", "ours").unwrap();
+        assert_eq!(fs::read(dir.join("here/figures/plot.png")).unwrap(), b"PNG\0mine");
+        take(doc, "figures/plot.png", "theirs").unwrap();
+        assert!(sync(doc, &files, "Merged the changes from the server", &who(), "the server", true, &a).unwrap().sent);
+        let repo = Repository::open(dir.join("here")).unwrap();
+        assert!(!repo.path().join(SHOWN).exists());
+        let _ = fs::remove_dir_all(dir.join("check"));
+        let check = Repository::clone(&url, dir.join("check")).unwrap();
+        assert_eq!(fs::read(dir.join("check/figures/plot.png")).unwrap(), b"PNG\0theirs");
+        assert_eq!(check.head().unwrap().peel_to_commit().unwrap().parent_count(), 2);
     }
 
     #[test]
@@ -1106,7 +1482,7 @@ mod tests {
         let kept = |host: &str| (host == "127.0.0.1").then(|| Login { user: "student".into(), secret: "right".into() });
         let k = Access { typed: None, kept: &kept, home: dir.to_path_buf(), stop: &stop };
         fs::write(&docs[0], DOC.replace("First", "1st")).unwrap();
-        assert!(sync(&docs[0], &files_of(&docs[0]), "Changed a paragraph", &who(), "the server", &k).unwrap().sent);
+        assert!(sync(&docs[0], &files_of(&docs[0]), "Changed a paragraph", &who(), "the server", false, &k).unwrap().sent);
         let (text, _) = server_text(&format!("file://{}", root.join("server.git").display()), &dir.join("check"), "main.tex");
         assert!(text.contains("1st paragraph"));
         // A look without a login fails, and says why.

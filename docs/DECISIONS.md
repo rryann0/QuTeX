@@ -460,3 +460,21 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-15: Part (a) and his answers committed on `v0.5-step-6`, without `.impeccable/` (his "ill take your picks", as mine, for this line and the two below).
 - 2026-12-15: The status bar cut off at 735 wide once Sync and its line are in it ("2 page") joins the Document panel's 735-wide step, pictures first.
 - 2026-12-15: Home in a document while another home window is open leaves two home windows; ⌘N brings forward the one used last.
+- 2026-12-15: Part (b) of Git sync started on his word ("lets do part b"), on `v0.5-step-6`.
+- 2026-12-15: Something added on both sides at the same spot is asked like a clash: this side's stays in place marked Yours, the other side's under it, with Keep yours, Keep theirs and Keep both (his pick; mine was to keep both without asking).
+- 2026-12-15: A block changed on one side and deleted on the other is asked as a clash: the changed version stays in place, outlined, with a line saying it was deleted on the other side, and Keep it or Delete it (his pick, as mine).
+- 2026-12-15: Clashes in files other than the open document are picked in this part too: an image under its figure, a `.bib` reference or a block of another `.tex` in a card; built without pictures first and shown at the STOP (his pick; mine was to merge what can and picture the rest first).
+- 2026-12-15: Until a clash is picked, this side's version stays in the file (theirs, for something deleted here), so the document reads whole and compiles (mine).
+- 2026-12-15: Keep both puts the other side's version first, then this side's (mine).
+- 2026-12-15: Sync is pressed once more after the last pick to send the result; the last pick doesn't send by itself (mine).
+- 2026-12-15: A merge waiting for picks is kept in Git's own merge state with a record of the picks made (`.git/QUTEX_PICKS`), so a window closed before every pick loses nothing (mine).
+- 2026-12-15: The Document panel's Sync part lists every pick, those on the page too (with Show on the page and their buttons), so one whose blocks were deleted here can still be picked (mine).
+- 2026-12-15: "Who and when" on a clash is the commit on the other side that made it as it is there now (mine).
+- 2026-12-15: Paragraphs added on both sides that share fewer than half their words aren't marked word by word; the box says "Added here and there." (mine).
+- 2026-12-15: Their picture shows at the figure's width (mine).
+- 2026-12-15: A pick on the page isn't in the editor's undo: ⌘Z after Keep theirs leaves their version, as the panel says (mine).
+- 2026-12-15: Show it goes to the first clash waiting on the page in reading order, at the top of the page area, then to the panel's list; it went file by file, so a picture's clash came before the text's (mine, after the real-app trial).
+- 2026-12-15: Part (b) committed on `v0.5-step-6`, without `.impeccable/` (his "1. yes").
+- 2026-12-15: Show it closes its notice once the clash is in view, and the status bar's "Pick a version…" line is a button that shows the next clash waiting (his pick (a); pictures before it's committed).
+- 2026-12-15: Builds are signed with a certificate made on his Mac, so a login QuTeX keeps stays allowed from one build to the next (his pick (b)).
+- 2026-12-15: The 735-wide step waits until he says go (his words: "wait until i say go").

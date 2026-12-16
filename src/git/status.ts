@@ -19,6 +19,8 @@ export type SyncState =
   // Blocks changed both here and there: the sync waits until each has a
   // version picked. `kinds` names each such block ("paragraph").
   | { state: 'clash'; remote: Remote; kinds: string[] }
+  // Every version picked (part b): Sync sends the result.
+  | { state: 'picked'; remote: Remote }
   | { state: 'failed'; remote: Remote; problem: string };
 
 export type Tone = 'plain' | 'news' | 'ask' | 'warn';
@@ -35,12 +37,13 @@ export function agoLine(ms: number, now: number): string {
   return `on ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
-const counted = (kinds: string[]): string => {
+const ONE: Record<string, string> = { LaTeX: 'piece of LaTeX' };
+const MANY: Record<string, string> = { LaTeX: 'pieces of LaTeX', 'title block': 'title blocks', abstract: 'abstracts', references: 'references' };
+export const counted = (kinds: string[]): string => {
   const by = new Map<string, number>();
   for (const k of kinds) by.set(k, (by.get(k) ?? 0) + 1);
-  return [...by]
-    .map(([k, n]) => (n === 1 ? `1 ${k}` : `${n} ${k === 'equation' ? 'equations' : `${k}s`}`))
-    .join(' and ');
+  const said = [...by].map(([k, n]) => (k === 'preamble' ? 'the preamble' : n === 1 ? `1 ${ONE[k] ?? k}` : `${n} ${MANY[k] ?? `${k}s`}`));
+  return said.length < 2 ? (said[0] ?? '') : `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}`;
 };
 
 // What the status bar says beside Sync: `text` in full (its tooltip), and
@@ -53,6 +56,8 @@ export function syncLine(s: SyncState, now: number): { text: string; short?: str
       return { text: `Syncing with ${s.remote.label}…`, tone: 'plain' };
     case 'clash':
       return { text: `Changed here and on ${s.remote.label}: ${counted(s.kinds)}. Pick the version to keep.`, short: `Pick a version: ${counted(s.kinds)}`, tone: 'ask' };
+    case 'picked':
+      return { text: `Every version is picked. Sync sends the result to ${s.remote.label}.`, short: 'Picked: Sync sends the result', tone: 'news' };
     case 'failed':
       return { text: `Couldn’t sync with ${s.remote.label}: ${s.problem}`, short: 'Couldn’t sync', tone: 'warn' };
     case 'idle': {

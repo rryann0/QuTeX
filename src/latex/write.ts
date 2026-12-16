@@ -114,7 +114,9 @@ function gapLatex(doc: TexDocument, index: number): string {
 // TeX's errors can be put on their blocks (src/compile/place.ts).
 export interface Layout {
   preambleEnd: number; // the line \begin{document} is on; 0 when there is no preamble
-  blocks: { id: string; line: number }[]; // the line each block's text starts on
+  // The line each block's text starts on, and where its text starts and
+  // ends in the file, by character (Git sync's picks, part b).
+  blocks: { id: string; line: number; from?: number; to?: number }[];
   endLine: number; // the line \end{document} is on; past the last line when there is none
   // The blocks inside each theorem (v0.5 step 3, for going from the PDF to
   // a block): the line each one's text starts on, and its theorem's id.
@@ -167,7 +169,7 @@ export function writeDocument(doc: TexDocument, layout?: Layout): string {
     layout.preambleEnd = doc.preamble ? lineAt(preambleEnd - 1) : 0;
     const lines = new Map<number, number>();
     for (const at of [...starts, ...inner.map((b) => b.at)].sort((a, b) => a - b)) lines.set(at, lineAt(at));
-    layout.blocks = doc.blocks.map((b, i) => ({ id: b.id, line: lines.get(starts[i])! }));
+    layout.blocks = doc.blocks.map((b, i) => ({ id: b.id, line: lines.get(starts[i])!, from: starts[i], to: ends[i] }));
     layout.inner = inner.map((b) => ({ id: b.id, parent: b.parent, line: lines.get(b.at)! }));
     layout.endLine = doc.end ? lineAt(endAt) : lineAt(out.length) + 1;
   }

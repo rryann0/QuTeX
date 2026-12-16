@@ -106,8 +106,12 @@ import { labelRenameNote } from '../editor/labels.ts';
 import { setNumbering } from '../editor/plugins.ts';
 import type { Notice } from './Notices.tsx';
 import { gitLookNotices } from '../looks/git.ts';
-import type { DocSync } from '../git/docSync.ts';
-import { setGitMarks } from '../editor/gitMarks.ts';
+import type { DocSync, Pick } from '../git/docSync.ts';
+import { gitMarksOf, setGitMarks } from '../editor/gitMarks.ts';
+import { pickMarks, pickOnPage } from '../editor/picks.ts';
+import { applyPick } from '../git/merge.ts';
+import { agoLine } from '../git/status.ts';
+import { findBlock } from '../editor/sync.ts';
 import type { BibFiles } from '../file/bib.ts';
 
 const NOTES_SHOWN = 3; // the newest notes, when several are up at once
@@ -526,12 +530,29 @@ export function Window(props: {
     if (marks) {
       const ids: string[] = [];
       editor.state.doc.forEach((node) => void ids.push(node.attrs.id as string));
-      setGitMarks(
-        editor,
-        marks.blocks.filter((b) => ids[b.at]).map((b) => ({ id: ids[b.at], came: b.came })),
-      );
+      // The picks waiting stay outlined; a tag isn't put on their blocks.
+      const clashes = gitMarksOf(editor).filter((m) => 'clash' in m);
+      const onPick = new Set(clashes.map((m) => m.id));
+      setGitMarks(editor, [
+        ...marks.blocks.filter((b) => ids[b.at] && !onPick.has(ids[b.at])).map((b) => ({ id: ids[b.at], came: b.came })),
+        ...clashes,
+      ]);
     }
   }, [editor, gitSync, gitStatus, showNote, showAsk]);
+  // Part (b): a pick on the page, or in the preamble, is this window's to
+  // make. False when its text in place isn't there any more.
+  useEffect(() => {
+    if (!editor) return;
+    return gitSync.setPickers(
+      (p, choice) => !editor.isDestroyed && pickOnPage(editor, doc, preambleNow.current, p, choice, gitMarksOf(editor)),
+      (p, choice) => {
+        const next = preambleNow.current === null ? null : applyPick(preambleNow.current, p.part, choice);
+        if (next === null) return false;
+        setPreamble(next);
+        return true;
+      },
+    );
+  }, [editor, gitSync, doc, setPreamble]);
   // A login asked for during a sync: the Document panel opens at its Sync
   // part, where the card is.
   const [seenAsk, setSeenAsk] = useState(gitStatus.showPanel);
@@ -540,6 +561,40 @@ export function Window(props: {
     setRefsPanel(false);
     setDocPanel({ field: null, fromPage: false, toSync: true });
   }
+  // Every version picked: the notice saying what waits goes.
+  const allPicked = !!gitStatus.picking && gitStatus.picking.items.every((p) => p.picked);
+  const [seenAllPicked, setSeenAllPicked] = useState(allPicked);
+  if (seenAllPicked !== allPicked) {
+    setSeenAllPicked(allPicked);
+    if (allPicked) setNotes((list) => list.filter((n) => !(n.key === 'git-sync' && n.actions?.some((a) => a.label === 'Show it'))));
+  }
+  // "Show it": the pick asked for, else the first one waiting on the page
+  // in reading order, else the first in the Document panel's Sync part,
+  // comes into view.
+  const [seenPick, setSeenPick] = useState(gitStatus.showPick);
+  const [scrollPick, setScrollPick] = useState<{ ids: string[]; n: number } | null>(null);
+  if (seenPick !== gitStatus.showPick) {
+    setSeenPick(gitStatus.showPick);
+    const items = gitStatus.picking?.items ?? [];
+    const onPage = (p: Pick) => p.place === 'page' || p.place === 'figure';
+    const asked = items.find((p) => p.id === gitStatus.showPickId);
+    const waiting = items.filter((p) => !p.picked);
+    const page = asked ? (onPage(asked) ? [asked] : []) : waiting.filter(onPage);
+    if (page.length) setScrollPick({ ids: page.map((p) => p.id), n: gitStatus.showPick });
+    else if (asked || waiting.length) {
+      setRefsPanel(false);
+      setDocPanel({ field: null, fromPage: false, toSync: true });
+    }
+  }
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !scrollPick) return;
+    // At the top of the page area (the block's scroll margin leaves room for
+    // its tag), so the other version and the buttons sit under it.
+    const ats = gitMarksOf(editor).flatMap((m) => ('clash' in m && scrollPick.ids.includes(m.clash.pick ?? '') ? [findBlock(editor.state.doc, m.id)] : []));
+    const at = ats.reduce<(typeof ats)[number]>((a, b) => (b && (!a || b.pos < a.pos) ? b : a), null);
+    const dom = at && editor.view.nodeDOM(at.pos);
+    if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'start' });
+  }, [editor, scrollPick]);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const onCloseNotice = useRef<Map<string, () => void>>(new Map());
   const closeNotice = useCallback((key: string) => {
@@ -884,6 +939,19 @@ export function Window(props: {
     addEventListener('focus', forward);
     return () => removeEventListener('focus', forward);
   }, []);
+  // A pick changed files beside the document (a picture, a .bib): read
+  // again, and the PDF is out of date.
+  const [seenTouched, setSeenTouched] = useState(gitStatus.touched);
+  if (seenTouched !== gitStatus.touched) {
+    setSeenTouched(gitStatus.touched);
+    setSeen((n) => n + 1);
+  }
+  const touchedBefore = useRef(gitStatus.touched);
+  useEffect(() => {
+    if (touchedBefore.current === gitStatus.touched) return;
+    touchedBefore.current = gitStatus.touched;
+    compiler.filesChanged();
+  }, [gitStatus.touched, compiler]);
   // ---- Citations (docs/SPEC.md, "Citations") ----
   // The References block of the .bib form names a .bib beside the document,
   // or several (\bibliography{refs,more}): read when known, again when the
@@ -1268,6 +1336,24 @@ export function Window(props: {
   });
   const columns = twoColumn(preamble, rawTexts ? [rawTexts] : []);
   const search = useMemo(() => graphicsPath(preamble), [preamble]);
+  // Part (b): the picks waiting, outlined on the page and under their
+  // figures, kept beside the tags of what came in.
+  const picking = gitStatus.picking;
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const had = gitMarksOf(editor);
+    const clashes = picking
+      ? pickMarks(editor.state.doc, doc, preambleNow.current, picking, {
+          label: picking.label,
+          by: (p) => (p.by ? `by ${p.by.who}, ${agoLine(p.by.when, Date.now())}` : ''),
+          picture: (p) => () => (status.path === null ? Promise.reject(MISSING) : actions.images.read(status.path, p.picture!.theirs!, search)),
+          onPick: (p, choice) => void gitSync.pick(p.id, choice),
+        }, had)
+      : [];
+    if (!clashes.length && !had.some((m) => 'clash' in m)) return;
+    const onPick = new Set(clashes.map((m) => m.id));
+    setGitMarks(editor, [...had.filter((m) => 'came' in m && !onPick.has(m.id)), ...clashes]);
+  }, [editor, picking, doc, gitSync, actions, status.path, search]);
   const imageActions = useMemo<ImageActions>(
     () => ({
       read: (path) => (status.path === null ? Promise.reject(MISSING) : actions.images.read(status.path, path, search)),

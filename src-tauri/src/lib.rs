@@ -988,10 +988,37 @@ async fn git_head_text(path: String) -> Result<Option<String>, git::Problem> {
 }
 
 /// Sync: commits, brings in the other side's changes and sends the result.
+/// `resolved`: a merge waiting for picks has every version picked.
 #[tauri::command]
-async fn git_sync<R: Runtime>(app: AppHandle<R>, path: String, files: Vec<String>, message: String, label: String, login: Option<keychain::Login>) -> Result<git::Synced, git::Problem> {
+#[allow(clippy::too_many_arguments)]
+async fn git_sync<R: Runtime>(app: AppHandle<R>, path: String, files: Vec<String>, message: String, label: String, resolved: bool, login: Option<keychain::Login>) -> Result<git::Synced, git::Problem> {
     let p = git_place(&app).map_err(|message| git::Problem::Other { message })?;
-    off_main(move || gitapp::sync(&p, &path, &files, &message, &label, login)).await?
+    off_main(move || gitapp::sync(&p, &path, &files, &message, &label, resolved, login)).await?
+}
+
+/// The merge waiting for versions to be picked, with every version of each
+/// clashing file (part b).
+#[tauri::command]
+async fn git_clash(path: String) -> Result<Option<git::Clash>, git::Problem> {
+    off_main(move || gitapp::clash(&path)).await
+}
+
+/// A picked version of a clashing text file; none deletes it.
+#[tauri::command]
+async fn git_write_file(path: String, rel: String, text: Option<String>) -> Result<(), git::Problem> {
+    off_main(move || gitapp::write_file(&path, &rel, text.as_deref())).await?
+}
+
+/// A clashing file taken whole from one side ("ours" or "theirs").
+#[tauri::command]
+async fn git_take(path: String, rel: String, side: String) -> Result<(), git::Problem> {
+    off_main(move || gitapp::take(&path, &rel, &side)).await?
+}
+
+/// The window's record of the versions picked so far.
+#[tauri::command]
+async fn git_keep_picks(path: String, picks: String) -> Result<(), git::Problem> {
+    off_main(move || gitapp::keep_picks(&path, &picks)).await?
 }
 
 /// Sync with a Git address… for a document on this Mac.
@@ -1171,6 +1198,10 @@ pub fn run() {
             git_look,
             git_head_text,
             git_sync,
+            git_clash,
+            git_write_file,
+            git_take,
+            git_keep_picks,
             git_connect,
             git_clone,
             git_stop,

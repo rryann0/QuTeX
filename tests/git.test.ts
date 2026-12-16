@@ -52,6 +52,11 @@ describe('syncLine', () => {
     expect(syncLine({ state: 'clash', remote, kinds: ['paragraph', 'paragraph', 'equation'] }, now)?.short).toBe('Pick a version: 2 paragraphs and 1 equation');
     expect(syncLine({ state: 'failed', remote, problem: 'no internet connection.' }, now)).toMatchObject({ short: 'Couldn’t sync', tone: 'warn' });
   });
+  it('counts what is left to pick, and says when all is picked', () => {
+    expect(syncLine({ state: 'clash', remote, kinds: ['preamble', 'reference', 'picture', 'picture'] }, now)?.short).toBe('Pick a version: the preamble, 1 reference and 2 pictures');
+    expect(syncLine({ state: 'clash', remote, kinds: ['LaTeX', 'LaTeX'] }, now)?.short).toBe('Pick a version: 2 pieces of LaTeX');
+    expect(syncLine({ state: 'picked', remote }, now)).toEqual({ text: 'Every version is picked. Sync sends the result to Overleaf.', short: 'Picked: Sync sends the result', tone: 'news' });
+  });
   it('says how long ago', () => {
     expect(agoLine(now - 20_000, now)).toBe('just now');
     expect(agoLine(now - 59 * 60_000, now)).toBe('59 min ago');

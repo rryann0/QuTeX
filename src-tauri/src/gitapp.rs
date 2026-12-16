@@ -5,7 +5,7 @@
 //! Used by the app's commands (lib.rs) and by the dev server's helper
 //! (examples/git_cli.rs), so both run the same code.
 
-use crate::git::{self, Access, GitState, Got, Problem, Synced, Who};
+use crate::git::{self, Access, Clash, GitState, Got, Problem, Synced, Who};
 use crate::keychain::{self, Login};
 use crate::settings;
 use serde::Serialize;
@@ -116,12 +116,14 @@ pub fn look(p: &Place, path: &str, files: &[String]) -> Result<Option<DocGit>, P
     Ok(state.map(|state| DocGit { state, synced: settings::load(&p.settings).git_synced.get(path).copied() }))
 }
 
-pub fn sync(p: &Place, path: &str, files: &[String], message: &str, label: &str, login: Option<Login>) -> Result<Synced, Problem> {
+/// `resolved`: a merge waiting for picks has every version picked.
+#[allow(clippy::too_many_arguments)]
+pub fn sync(p: &Place, path: &str, files: &[String], message: &str, label: &str, resolved: bool, login: Option<Login>) -> Result<Synced, Problem> {
     let _one = one_at_a_time();
     let doc = Path::new(path);
     let url = git::state(doc, &[]).and_then(|s| s.url).unwrap_or_default();
     let who = who(p, doc)?;
-    let result = git::sync(doc, &paths(files), message, &who, label, &access(p, login.clone()));
+    let result = git::sync(doc, &paths(files), message, &who, label, resolved, &access(p, login.clone()));
     keep_if_taken(p, &url, login, &result);
     if result.is_ok() {
         synced_now(p, path);
@@ -141,6 +143,30 @@ pub fn connect(p: &Place, path: &str, url: &str, files: &[String], message: &str
         synced_now(p, path);
     }
     result
+}
+
+/// The merge waiting for picks in the document's repository (part b).
+pub fn clash(path: &str) -> Option<Clash> {
+    let _one = one_at_a_time();
+    git::clash(Path::new(path))
+}
+
+/// A picked version of a clashing text file; none deletes it.
+pub fn write_file(path: &str, rel: &str, text: Option<&str>) -> Result<(), Problem> {
+    let _one = one_at_a_time();
+    git::write_file(Path::new(path), rel, text)
+}
+
+/// A clashing file taken whole from one side ("ours" or "theirs").
+pub fn take(path: &str, rel: &str, side: &str) -> Result<(), Problem> {
+    let _one = one_at_a_time();
+    git::take(Path::new(path), rel, side)
+}
+
+/// The window's record of the versions picked so far.
+pub fn keep_picks(path: &str, picks: &str) -> Result<(), Problem> {
+    let _one = one_at_a_time();
+    git::keep_picks(Path::new(path), picks)
 }
 
 /// Open from Git…: the documents found, each recorded as synced now.

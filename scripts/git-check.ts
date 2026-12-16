@@ -1,4 +1,5 @@
-// v0.5 step 6, part a: Git sync with any address, in Playwright's WebKit,
+// v0.5 step 6, parts a and b: Git sync with any address, and clashes
+// settled block by block, in Playwright's WebKit,
 // against a Git server on this Mac that asks for a login
 // (scripts/git-server.ts, Git's own `git http-backend`). The page's Git calls
 // run the app's own Rust (src-tauri/src/gitapp.rs) through the dev server
@@ -12,6 +13,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import zlib from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -102,6 +104,23 @@ function gitServer(...extra: string[]): Promise<{ child: ChildProcess; port: str
 }
 
 repo('paper.git', { 'main.tex': DOC, 'refs.bib': '@misc{a, title={A}}\n' });
+// For the clashes of part b: a preamble, a figure and a .bib.
+const CLASH_DOC =
+  '\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\n\\section{First}\nAlpha paragraph here.\n\n\\section{Second}\nBeta paragraph here.\n\n' +
+  '\\begin{figure}[ht]\n  \\centering\n  \\includegraphics[width=0.5\\linewidth]{fig.png}\n  \\caption{A figure.}\n\\end{figure}\n\n\\section{Third}\nGamma paragraph here.\n\\end{document}\n';
+const BIB = '@misc{a,\n  title = {A},\n}\n\n@misc{b,\n  title = {B},\n}\n';
+const [GREY, MINE_PNG, THEIRS_PNG] = [png(200, 200, 200), png(40, 90, 200), png(220, 120, 30)];
+repo('clash.git', { 'main.tex': CLASH_DOC, 'refs.bib': BIB });
+{
+  // The picture, added as bytes.
+  const w = join(tmp, 'seed-fig');
+  sh(['clone', '-q', join(served, 'clash.git'), w]);
+  writeFileSync(join(w, 'fig.png'), GREY);
+  sh(['add', '-A'], w);
+  sh([...as, 'commit', '-q', '-m', 'The figure'], w);
+  sh(['push', '-q', 'origin', 'main'], w);
+  rmSync(w, { recursive: true, force: true });
+}
 repo('empty.git', {});
 // A project big enough to be stopped while it comes in from the slow server.
 repo('big.git', { 'main.tex': DOC, 'data.txt': Array.from({ length: 150000 }, (_, i) => `${i} ${Math.random()}`).join('\n') });
@@ -164,6 +183,33 @@ async function typeInto(page: Page, start: string, text: string) {
 async function pressSync(page: Page) {
   await page.locator('.sb-sync button').click();
   await waitFor(async () => !(await page.locator('.sb-sync button').isDisabled()), 30000);
+}
+
+// Sync, for one that ends in a clash (Sync then waits for the picks).
+async function syncToClash(page: Page) {
+  await page.locator('.sb-sync button').click();
+  await waitFor(async () => (await syncLine(page)).startsWith('Pick a version'), 30000);
+}
+
+// A PNG of one colour, made here, for a picture both sides change.
+function png(r: number, g: number, b: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const w = 40;
+  const h = 24;
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => [r, g, b]).flat())]);
+  const raw = Buffer.concat(Array.from({ length: h }, () => row));
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
 async function openDoc(page: Page, path: string, text: string) {
@@ -291,16 +337,131 @@ try {
   check('the document has both', merged.includes('Mine two.') && merged.includes('Gamma, theirs.') && fileThere('paper.git', 'main.tex') === readFileSync(mainTex, 'utf8').trim());
   check('the block that came in has its tag', await waitFor(async () => (await page.locator('.came-in').count()) === 1, 10000));
 
-  // ---- A clash changes nothing -----------------------------------------------
+  // ---- Part b: a paragraph changed on both sides, Keep theirs ------------------
   theirChange('paper.git', 'main.tex', (t) => t.replace('Mine two.', 'Theirs two.'));
   await typeInto(page, 'Alpha', ' Mine three.');
-  // The page's own disk is in memory; Sync puts its text on the real one.
-  const mine = await inPage(page, (q, p: string) => q.fake.files.get(p)?.text ?? '', mainTex);
-  await pressSync(page);
-  check('a clash is said', await noticeHas(page, 'main.tex changed in the same lines here and on 127.0.0.1. Nothing here was changed: your version is kept, and nothing was sent.'));
-  check('…and the file is as it was', readFileSync(mainTex, 'utf8') === mine);
-  check('…and the status bar says it couldn’t sync', (await syncLine(page)) === 'Couldn’t sync');
+  const sentBefore = lastCommit('paper.git');
+  await syncToClash(page);
+  check('a clash is said, with Show it', await noticeHas(page, 'A paragraph was changed both here and on 127.0.0.1. Their other changes are in. Pick the version to keep, and Sync sends the result.'), [...seen].join(' / '));
+  check('…the status bar counts what to pick', (await syncLine(page)) === 'Pick a version: 1 paragraph', await syncLine(page));
+  check('…Sync waits for the pick', await page.locator('.sb-sync button').isDisabled());
+  check('…nothing was sent', lastCommit('paper.git') === sentBefore);
   check('the tag from the sync before went when Sync was pressed', (await page.locator('.came-in').count()) === 0);
+  check('this side’s paragraph is outlined as Yours', await waitFor(async () => (await page.locator('.block.clash[data-clash="Yours"]').innerText().catch(() => '')).includes('Mine three.'), 10000));
+  const box = page.locator('.clash-theirs');
+  check('…their version under it, who and when', (await box.locator('.clash-head').innerText()) === 'On 127.0.0.1, by Co Author, just now', await box.locator('.clash-head').innerText());
+  check('…the words that differ marked', (await box.locator('mark.clash-word').allInnerTexts()).join(' ').includes('Theirs'), (await box.locator('mark.clash-word').allInnerTexts()).join(' | '));
+  check('…with Keep yours and Keep 127.0.0.1’s', (await box.locator('button').allInnerTexts()).join('|') === 'Keep yours|Keep 127.0.0.1’s', (await box.locator('button').allInnerTexts()).join('|'));
+  // The buttons are reached with Tab, with a visible ring.
+  await page.locator('.titlebar .docname').focus();
+  let ringed: boolean | null = null;
+  for (let i = 0; i < 120 && ringed === null; i++) {
+    await page.keyboard.press('Tab');
+    ringed = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el?.closest('.clash-theirs') || el.tagName !== 'BUTTON') return null;
+      const st = getComputedStyle(el);
+      return st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) > 0;
+    });
+  }
+  check('Tab reaches Keep yours on the page', ringed !== null);
+  check('…with its focus ring', !!ringed);
+  await box.locator('button:has-text("Keep 127.0.0.1’s")').click();
+  check('Keep theirs puts their paragraph in', await waitFor(async () => (await tex(page)).includes('Alpha paragraph here. Mine one. Theirs two.') && !(await tex(page)).includes('Mine three.')), await tex(page));
+  check('…the outline goes', (await page.locator('.block.clash, .clash-theirs').count()) === 0);
+  check('…and the status bar says Sync sends it', await waitFor(async () => (await syncLine(page)) === 'Picked: Sync sends the result'));
+  await pressSync(page);
+  check('Sync sends the merge', await noticeHas(page, 'Synced with 127.0.0.1. The versions you picked are sent.'), [...seen].join(' / '));
+  check('…committed with both sides as parents', lastCommit('paper.git').startsWith('Merged the changes from 127.0.0.1|A. Student') && sh(['--git-dir', join(served, 'paper.git'), 'log', '-1', '--format=%p']).split(' ').length === 2, lastCommit('paper.git'));
+  check('…the server has the file as it is here', fileThere('paper.git', 'main.tex') === readFileSync(mainTex, 'utf8').trim());
+  check('…and the merge is over', !existsSync(join(home, 'Documents', 'paper', '.git', 'MERGE_HEAD')) && !existsSync(join(home, 'Documents', 'paper', '.git', 'QUTEX_PICKS')));
+  check('…and the status bar says synced', await waitFor(async () => (await syncLine(page)) === 'Synced with 127.0.0.1 just now'));
+
+  // ---- Part b: the preamble, a paragraph deleted there, paragraphs added at the
+  // same spot, a .bib reference and a picture, all at once ------------------------
+  const clashDir = join(home, 'Documents', 'clash');
+  sh(['clone', '-q', join(served, 'clash.git'), clashDir]);
+  sh(['remote', 'set-url', 'origin', url('clash.git')], clashDir);
+  const clashTex = join(clashDir, 'main.tex');
+  await openDoc(page, clashTex, CLASH_DOC);
+  await pressSync(page);
+  check('the second project syncs', await noticeHas(page, 'Synced with 127.0.0.1. Nothing new there.'), [...seen].join(' / '));
+  // Theirs.
+  rmSync(them, { recursive: true, force: true });
+  sh(['clone', '-q', join(served, 'clash.git'), them]);
+  writeFileSync(
+    join(them, 'main.tex'),
+    CLASH_DOC.replace('\\usepackage{graphicx}\n', '\\usepackage{graphicx}\n\\usepackage{braket}\n')
+      .replace('Alpha paragraph here.', 'Alpha, theirs.')
+      .replace('\\section{Second}\nBeta paragraph here.\n\n', '\\section{Second}\n')
+      .replace('Gamma paragraph here.\n', 'Gamma paragraph here.\n\nDelta, theirs.\n'),
+  );
+  writeFileSync(join(them, 'refs.bib'), BIB.replace('{A}', '{A, theirs}'));
+  writeFileSync(join(them, 'fig.png'), THEIRS_PNG);
+  sh(['add', '-A'], them);
+  sh([...as, 'commit', '-q', '-m', 'Their changes'], them);
+  sh(['push', '-q', 'origin', 'main'], them);
+  // Mine: the document through the page, the others on disk.
+  const minePut = CLASH_DOC.replace('\\usepackage{graphicx}\n', '\\usepackage{graphicx}\n\\usepackage{amsmath}\n')
+    .replace('Beta paragraph here.', 'Beta paragraph here, mine.')
+    .replace('Gamma paragraph here.\n', 'Gamma paragraph here.\n\nDelta, mine.\n');
+  await inPage(page, (q, [p, t]: string[]) => q.fake.put(p, t), [clashTex, minePut]);
+  check('my changes are in the page', await waitFor(async () => (await tex(page)) === minePut, 10000), await tex(page));
+  writeFileSync(join(clashDir, 'refs.bib'), BIB.replace('{A}', '{A, mine}'));
+  writeFileSync(join(clashDir, 'fig.png'), MINE_PNG);
+  await syncToClash(page);
+  check('the clashes are said', await noticeHas(page, 'were changed both here and on 127.0.0.1. Their other changes are in.'), [...seen].join(' / '));
+  check('…counted in the status bar', (await syncLine(page)) === 'Pick a version: 1 picture, the preamble, 2 paragraphs and 1 reference', await syncLine(page));
+  check('their change that didn’t clash is in, with its tag', (await tex(page)).includes('Alpha, theirs.') && (await page.locator('.came-in[data-came="Changed on 127.0.0.1"]').innerText().catch(() => '')).includes('Alpha, theirs.'));
+  check('the paragraph deleted there is outlined, Keep it and Delete it', await waitFor(async () => (await page.locator('.clash-theirs[data-kind="deleted-there"] button').allInnerTexts()).join('|') === 'Keep it|Delete it', 5000));
+  check('…its head says deleted there', (await page.locator('.clash-theirs[data-kind="deleted-there"] .clash-head').innerText()).startsWith('Deleted on 127.0.0.1'));
+  const added = page.locator('.clash-theirs[data-kind="added"]');
+  check('the paragraphs added at the same spot: Keep yours, theirs or both', (await added.locator('button').allInnerTexts()).join('|') === 'Keep yours|Keep 127.0.0.1’s|Keep both');
+  const figBox = page.locator('.block.clash + .clash-theirs, .clash-theirs:has(.clash-picture-box)');
+  check('their picture is under the figure', await waitFor(async () => (await page.locator('.clash-theirs img.clash-picture').count()) === 1, 10000), await figBox.innerText().catch(() => 'no box'));
+  // Show it: the first waiting, the picture, comes into view.
+  await page.locator('.notice button:has-text("Show it")').first().click();
+  check('Show it brings the first one into view', await waitFor(() => page.locator('.clash-theirs:has(img.clash-picture)').isVisible(), 5000));
+  // The Document panel lists them all.
+  await page.locator('.titlebar .docname').click();
+  const picks = page.locator('.dp-pick');
+  check('the Document panel lists each pick', await waitFor(async () => (await picks.count()) === 5, 5000), String(await picks.count()));
+  check('…Sync now waits for them', await page.locator('.dp-sync-acts button:has-text("Sync now")').isDisabled());
+  const pre = picks.filter({ hasText: 'The preamble' });
+  check('…the preamble with both versions as LaTeX', (await pre.locator('pre.clash-latex').allInnerTexts()).join('|') === '\\usepackage{amsmath}|\\usepackage{braket}', (await pre.locator('pre.clash-latex').allInnerTexts()).join('|'));
+  const ref = picks.filter({ hasText: 'in refs.bib' });
+  check('…the reference, who changed it there', (await ref.locator('.dp-pick-by').innerText()).startsWith('By Co Author there'), await ref.innerText());
+  check('…a pick on the page has Show on the page', (await picks.filter({ hasText: 'Changed here, deleted on 127.0.0.1' }).locator('button:has-text("Show on the page")').count()) === 1);
+  // Picks: Keep both in the preamble, Delete it, Keep both on the page, and
+  // Keep theirs for the reference.
+  await pre.locator('button:has-text("Keep both")').click();
+  check('Keep both in the preamble puts theirs first', await waitFor(async () => (await tex(page)).includes('\\usepackage{graphicx}\n\\usepackage{braket}\n\\usepackage{amsmath}\n'), 5000));
+  check('…and says what was kept', await waitFor(async () => (await pre.locator('.dp-pick-line').innerText().catch(() => '')) === 'Kept both.', 3000));
+  await page.locator('.clash-theirs[data-kind="deleted-there"] button:has-text("Delete it")').click();
+  check('Delete it takes the paragraph out', await waitFor(async () => !(await tex(page)).includes('Beta paragraph'), 5000));
+  await page.locator('.clash-theirs[data-kind="added"] button:has-text("Keep both")').click();
+  check('Keep both on the page: theirs, then mine', await waitFor(async () => (await tex(page)).includes('Delta, theirs.\n\nDelta, mine.'), 5000), await tex(page));
+  await ref.locator('button:has-text("Keep 127.0.0.1’s")').click();
+  check('Keep theirs for the reference writes the .bib', await waitFor(async () => readFileSync(join(clashDir, 'refs.bib'), 'utf8') === BIB.replace('{A}', '{A, theirs}'), 5000), readFileSync(join(clashDir, 'refs.bib'), 'utf8'));
+  check('one left in the status bar', await waitFor(async () => (await syncLine(page)) === 'Pick a version: 1 picture', 3000), await syncLine(page));
+  // Closed and opened again: the merge waits, the picks kept. (The file as
+  // the window saved it on closing.)
+  await page.getByRole('button', { name: 'Home' }).first().click();
+  await page.waitForSelector('.home');
+  const keptText = await inPage(page, (q, p: string) => q.fake.files.get(p)?.text ?? '', clashTex);
+  check('the picks on the page were saved', keptText.includes('\\usepackage{braket}\n\\usepackage{amsmath}') && !keptText.includes('Beta') && keptText.includes('Delta, theirs.\n\nDelta, mine.'), keptText);
+  await openDoc(page, clashTex, keptText);
+  check('opened again, the picks are kept', await waitFor(async () => (await syncLine(page)) === 'Pick a version: 1 picture', 10000), await syncLine(page));
+  check('…and the picture still waits under its figure', await waitFor(async () => (await page.locator('.clash-theirs img.clash-picture').count()) === 1, 10000));
+  await page.locator('.clash-theirs:has(img.clash-picture) button:has-text("Keep 127.0.0.1’s")').click();
+  check('Keep theirs for the picture puts their file in', await waitFor(async () => readFileSync(join(clashDir, 'fig.png')).equals(THEIRS_PNG), 5000));
+  check('…and every version is picked', await waitFor(async () => (await syncLine(page)) === 'Picked: Sync sends the result', 3000), await syncLine(page));
+  await pressSync(page);
+  check('Sync sends them all', await noticeHas(page, 'Synced with 127.0.0.1. The versions you picked are sent.'), [...seen].join(' / '));
+  const there = fileThere('clash.git', 'main.tex');
+  check('…the server has the document as it is here', there === readFileSync(clashTex, 'utf8').trim(), there);
+  check('…with every pick', there.includes('\\usepackage{braket}\n\\usepackage{amsmath}') && there.includes('Alpha, theirs.') && !there.includes('Beta') && there.includes('Delta, theirs.\n\nDelta, mine.'));
+  check('…their reference and their picture', fileThere('clash.git', 'refs.bib').includes('{A, theirs}') && execFileSync('git', ['--git-dir', join(served, 'clash.git'), 'show', 'main:fig.png']).equals(THEIRS_PNG));
 
   // ---- A Git folder QuTeX hasn't synced: its first Sync asks ------------------
   // Got with Git itself, so QuTeX has no record of syncing it.

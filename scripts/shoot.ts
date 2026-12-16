@@ -25,6 +25,7 @@
 //   node scripts/shoot.ts v0.5-step-5 python  v0.5 step 5: QuTeX's own Python in Settings, a sphere's place, the Qiskit card and the paste note, each state real (a real download through the dev server)
 //   node scripts/shoot.ts v0.5-step-6-round-1 git  v0.5 step 6, round 1: Git sync's screens in sample states (?git=<scene>)
 //   node scripts/shoot.ts v0.5-step-6-part-a git-a  v0.5 step 6, part a: Git sync for real, against a Git server on this Mac
+//   node scripts/shoot.ts v0.5-step-6-part-b git-b  v0.5 step 6, part b: clashes settled block by block, for real, on the same server
 //   node scripts/shoot.ts v0.5-step-4 tables  v0.5 step 4: table blocks beside each class's PDF, their toolbar, and cells kept as LaTeX drawn as printed (round 1, with look B: v0.5-step-4-round-1)
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
@@ -3744,7 +3745,167 @@ const gitA: CompileShot[] = [
   }),
 ];
 
-const compileShots = only === 'git' ? git : only === 'git-a' ? gitA : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
+// v0.5 step 6, part b: clashes picked block by block, for real, on the
+// same Git server. The sample page with a plot figure (the test file's) and
+// a .bib; sample changes on both sides that Git can't merge line by line:
+// a paragraph and an equation changed on both, a paragraph changed here and
+// deleted there, paragraphs added at the same spot, the preamble, a .bib
+// reference and the plot (saved at two sizes).
+const GROVER_B = SMALL.replace('\\usepackage{braket}\n', '\\usepackage{braket}\n\\usepackage{graphicx}\n').replace(
+  '% end circuit fig:grover-2q\n',
+  '% end circuit fig:grover-2q\n\n\\begin{figure}[ht]\n  \\centering\n  \\includegraphics[width=0.6\\linewidth]{figures/grover-success.png}\n  \\caption{The chance of measuring the marked item after $k$ iterations of Grover\'s search.}\n  \\label{fig:grover-success}\n\\end{figure}\n',
+);
+const NIELSEN = '@book{nielsen2010,\n  author = {Nielsen, Michael A. and Chuang, Isaac L.},\n  title = {Quantum Computation and Quantum Information},\n  year = {2010},\n}\n';
+function gitBSeed(g: GitA) {
+  const w = join(g.tmp, 'seed-grover-b');
+  gitSh(['init', '-q', '--bare', '-b', 'main', join(g.served, 'grover-b.git')]);
+  gitSh(['clone', '-q', join(g.served, 'grover-b.git'), w]);
+  mkdirSync(join(w, 'figures'), { recursive: true });
+  writeFileSync(join(w, 'grover.tex'), GROVER_B);
+  writeFileSync(join(w, 'refs.bib'), NIELSEN);
+  cpSync(fileURLToPath(new URL('../tests/fixtures/figures/grover-success.png', import.meta.url)), join(w, 'figures', 'grover-success.png'));
+  gitSh(['add', '-A'], w);
+  gitSh([...CO_AUTHOR, 'commit', '-q', '-m', 'Started'], w);
+  gitSh(['push', '-q', 'origin', 'main'], w);
+  rmSync(w, { recursive: true, force: true });
+}
+// The plot saved again at `width` pixels, by macOS's sips.
+function resized(g: GitA, width: number): Buffer {
+  const to = join(g.tmp, `plot-${width}.png`);
+  execFileSync('/usr/bin/sips', ['-Z', String(width), fileURLToPath(new URL('../tests/fixtures/figures/grover-success.png', import.meta.url)), '--out', to], { stdio: 'ignore' });
+  return readFileSync(to);
+}
+const scrollTo = (page: Page, selector: string, block: 'start' | 'center' | 'end' = 'center') =>
+  page.evaluate(([sel, b]) => document.querySelector(sel)?.scrollIntoView({ block: b as ScrollLogicalPosition }), [selector, block] as const);
+const gitBDoc = (g: GitA) => join(g.home, 'Documents', 'grover-b', 'grover.tex');
+const gitB: CompileShot[] = [
+  gitAShot(
+    'clash.png',
+    'Sync pressed after both sides changed the sample page (sample changes). Git can’t merge them line by line, so QuTeX merges block by block: the co-author’s change to the abstract that clashes with nothing is in, tagged in the margin; the first paragraph, changed on both sides, keeps this side’s version in place, outlined as Yours, with the co-author’s under it as the PDF prints it, who and when, the words that differ marked in both, and Keep yours or Keep 127.0.0.1’s. The note says what waits, with Show it; the status bar counts it, and Sync waits until every version is picked.',
+    async (g) => {
+      await devPost('git', { call: 'set-who', name: 'A. Student', email: 'student@example.org' });
+      gitBSeed(g);
+      const dir = join(g.home, 'Documents', 'grover-b');
+      await devPost('git', { call: 'clone', url: g.url('grover-b.git'), into: dir, login: { user: 'student', secret: 'right' } });
+      // The co-author's.
+      const them = join(g.tmp, 'them');
+      rmSync(them, { recursive: true, force: true });
+      gitSh(['clone', '-q', join(g.served, 'grover-b.git'), them]);
+      const theirs = GROVER_B.replace('\\usepackage{amsmath}\n', '\\usepackage{amsmath}\n\\usepackage{physics}\n')
+        .replace('find the marked state with certainty.', 'find the marked state with certainty when $N = 4$.')
+        .replace('Checking items one at a time takes about $N/2$ queries on average.', 'Checking the items one by one takes about $N/2$ queries on average, and $N$ in the worst case.')
+        .replace('D = 2\\ket{s}\\bra{s} - I.', 'D = 2\\,\\ket{s}\\bra{s} - I.')
+        .replace(/After \$k\$ iterations[^\n]*\n\n/, '')
+        .replace('\\end{enumerate}\n', '\\end{enumerate}\n\nFigure~\\ref{fig:grover-success} shows the chance of measuring the marked item after each iteration.\n');
+      writeFileSync(join(them, 'grover.tex'), theirs);
+      writeFileSync(join(them, 'refs.bib'), NIELSEN.replace('  year = {2010},\n', '  year = {2010},\n  edition = {10th anniversary},\n'));
+      writeFileSync(join(them, 'figures', 'grover-success.png'), resized(g, 500));
+      gitSh(['add', '-A'], them);
+      gitSh([...CO_AUTHOR, 'commit', '-q', '-m', 'Their changes'], them);
+      gitSh(['push', '-q', 'origin', 'main'], them);
+      // This side's, saved before the document opens.
+      const mine = GROVER_B.replace('\\usepackage{amsmath}\n', '\\usepackage{amsmath}\n\\usepackage{amssymb}\n')
+        .replace('Checking items one at a time takes about $N/2$ queries on average.', 'A classical search checks the items one at a time and takes about $N/2$ queries on average.')
+        .replace('D = 2\\ket{s}\\bra{s} - I.', 'D = 2\\ket{s}\\bra{s} - I_N.')
+        .replace('so a single iteration gives', 'so one iteration gives')
+        .replace('\\end{enumerate}\n', '\\end{enumerate}\n\nThe circuit uses two qubits and no ancilla.\n');
+      writeFileSync(gitBDoc(g), mine);
+      writeFileSync(join(dir, 'refs.bib'), NIELSEN.replace('  year = {2010},\n', '  year = {2010},\n  publisher = {Cambridge University Press},\n'));
+      writeFileSync(join(dir, 'figures', 'grover-success.png'), resized(g, 600));
+      await openFromDisk(g.page, gitBDoc(g));
+      await syncLineIs(g.page, '127.0.0.1 has new changes');
+      await g.page.locator('.sb-sync button').click();
+      await g.page.waitForFunction(() => document.querySelector('.sb-sync-line')?.textContent?.startsWith('Pick a version'), null, { timeout: 30000 });
+      await noticeSays(g.page, 'Their other changes are in.');
+      await g.page.waitForSelector('.clash-theirs');
+      await compiledNow(g.page).catch(() => undefined);
+      await scrollTo(g.page, '.came-in', 'start');
+      await g.page.evaluate(() => (document.querySelector('.editor-scroll')!.scrollTop -= 60));
+      await g.page.mouse.move(1400, 600);
+    },
+  ),
+  gitAShot('clash-equation.png', 'Further down: the diffusion equation, changed on both sides, is outlined the same way; for a block that isn’t a paragraph, the co-author’s version shows as LaTeX, the words that differ marked.', async ({ page }) => {
+    await scrollTo(page, '.clash-theirs:has(pre.clash-latex)');
+    await page.mouse.move(1400, 600);
+  }),
+  gitAShot(
+    'clash-deleted-added.png',
+    'A paragraph changed here and deleted by the co-author: this side’s version stays in place until Keep it or Delete it. Below the list, a paragraph added on each side at the same spot: Keep yours, Keep 127.0.0.1’s, or Keep both (theirs first).',
+    async ({ page }) => {
+      await scrollTo(page, '.clash-theirs[data-kind="deleted-there"]', 'start');
+      await page.evaluate(() => (document.querySelector('.editor-scroll')!.scrollTop -= 140));
+      await page.mouse.move(1400, 600);
+    },
+  ),
+  gitAShot('clash-figure.png', 'The plot, saved again by each side (sample change: the same plot at two sizes): the co-author’s picture is under the figure, with Keep yours or Keep 127.0.0.1’s. A picture is picked whole.', async ({ page }) => {
+    await page.waitForSelector('.clash-theirs img.clash-picture');
+    await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('img')].every((i) => i.complete));
+    await scrollTo(page, '.clash-theirs:has(img.clash-picture)');
+    await page.mouse.move(1400, 600);
+  }),
+  gitAShot(
+    'clash-narrow.png',
+    'Half his screen, 735 wide: the margin is too narrow for the Yours tag, so it sits above the block at the right, as the selected block’s name does at this width.',
+    async ({ page }) => {
+      await page.setViewportSize({ width: 735, height: 956 });
+      await page.waitForTimeout(400);
+      await scrollTo(page, '.block.clash', 'start');
+      await page.evaluate(() => (document.querySelector('.editor-scroll')!.scrollTop -= 80));
+      await page.mouse.move(700, 600);
+    },
+    735,
+  ),
+  gitAShot(
+    'panel.png',
+    'The note closed, and the Document panel opened (the file name in the toolbar): Sync now waits, and every version to pick is listed. The preamble and files other than the document show both versions as LaTeX here, with who changed it there and the buttons; the ones on the page have Show on the page as well as their buttons.',
+    async ({ page }) => {
+      await page.setViewportSize({ width: 1470, height: 956 });
+      await page.locator('.notice:has-text("Show it") .notice-close').click();
+      await openPanel(page);
+      await page.waitForSelector('.dp-pick');
+      await scrollTo(page, '.dp-picks', 'start');
+      await page.mouse.move(700, 600);
+    },
+  ),
+  gitAShot('panel-more.png', 'Further down the list: the paragraphs on the page, and last the .bib reference, both versions with the words that differ marked. (The plot is first in the list: “Their picture is under the figure.”)', async ({ page }) => {
+    await scrollTo(page, '.dp-pick:last-child', 'end');
+    await page.mouse.move(700, 600);
+  }),
+  gitAShot(
+    'picking.png',
+    'Picks made: Keep both for the preamble and Keep 127.0.0.1’s for the reference, in the panel, which says what was kept; on the page, Keep 127.0.0.1’s for the first paragraph and Keep yours for the equation. The status bar counts what is left.',
+    async ({ page }) => {
+      const pick = (sel: string, label: string) => page.locator(sel).locator(`button:has-text("${label}")`).first().click();
+      await pick('.dp-pick:has-text("The preamble")', 'Keep both');
+      await pick('.dp-pick:has-text("in refs.bib")', 'Keep 127.0.0.1’s');
+      await page.locator('.clash-theirs').first().locator('button:has-text("Keep 127.0.0.1’s")').click();
+      await page.locator('.clash-theirs:has(pre.clash-latex)').locator('button:has-text("Keep yours")').click();
+      await page.waitForTimeout(500);
+      await scrollTo(page, '.dp-picks', 'start');
+      await page.mouse.move(700, 600);
+    },
+  ),
+  gitAShot('picked.png', 'Delete it, Keep both and the picture’s Keep 127.0.0.1’s: every version is picked. The status bar says Sync sends the result; the page shows the co-author’s paragraph with this side’s after it, and the paragraph deleted there is gone.', async ({ page }) => {
+    await page.locator('.clash-theirs[data-kind="deleted-there"] button:has-text("Delete it")').click();
+    await page.locator('.clash-theirs[data-kind="added"] button:has-text("Keep both")').click();
+    await page.locator('.clash-theirs:has(img.clash-picture) button:has-text("Keep 127.0.0.1’s")').click();
+    await syncLineIs(page, 'Picked: Sync sends the result');
+    await page.locator('.doc-panel button[aria-label="Close"]').click();
+    await page.waitForTimeout(300);
+    await scrollTo(page, '.b-enumerate, ol', 'start');
+    await page.evaluate(() => (document.querySelector('.editor-scroll')!.scrollTop -= 200));
+    await page.mouse.move(1400, 600);
+  }),
+  gitAShot('sent.png', 'Sync: the merge is committed with both sides as its parents and sent; the note says so.', async (g, shot) => {
+    await pressSyncNow(g.page);
+    await noticeSays(g.page, 'The versions you picked are sent.');
+    await g.page.mouse.move(1400, 600);
+    const parents = gitSh(['--git-dir', join(g.served, 'grover-b.git'), 'log', '-1', '--format=%p']).split(' ').length;
+    shot.about += ` On the server: “${lastSent(g, 'grover-b.git')}, with ${parents} parents.`;
+  }),
+];
+
+const compileShots = only === 'git' ? git : only === 'git-a' ? gitA : only === 'git-b' ? gitB : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const devPost = (route: string, body: object) =>
@@ -3907,6 +4068,13 @@ const real = [
   { png: 'real-14-synced.png', about: 'The right password: the change is sent (on the server, a new commit “Changed the abstract” by A. Student). Pressed again later, Sync asked nothing.' },
   { png: 'real-15-home-here.png', about: 'Open PDF, then Home at the left of the title bar: this window shows the home screen and the PDF window closes (its place kept in the settings file). No new window.' },
   { png: 'real-16-menu-card.png', about: 'grover.tex opened again from Recent in that window, then File > Open from Git…: with no home window open, the menu opens one with the card up and the caret in the link.' },
+  { png: 'real-1-opened.png', about: 'v0.5 step 6, part b, in the real app (release build, scratch home, its logins in a keychain file of its own; 2026-12-15), against a Git server on this Mac: the sample project, where a co-author changed the preamble, two paragraphs, equation (2), the reference and the picture and pushed, and this side changed the same and saved. Sample changes.' },
+  { png: 'real-2-clash.png', about: 'Sync pressed and the login typed into the card: the merge waits. The first paragraph keeps this side in place, outlined, with the co-author’s under it; the notice and the status bar say what waits. The notice covers the box’s buttons here (open question).' },
+  { png: 'real-3-reopened.png', about: 'QuTeX quit and started again on the file (a new build, with Show it going in reading order): what was left to pick is shown again from Git’s merge state and the record of picks.' },
+  { png: 'real-4-picked-one.png', about: 'Keep 127.0.0.1’s pressed under the paragraph: their text in place, the outline gone, the count in the status bar one less.' },
+  { png: 'real-5-panel.png', about: 'The file name opens the Document panel: its Sync part lists every pick, 6 of 7 left. The picture, the preamble, equation (2), the paragraph deleted there, the paragraphs added at the same spot and the reference were then picked from here.' },
+  { png: 'real-6-all-picked.png', about: 'Every version picked: the status bar says Picked: Sync sends the result, and the preamble has their \\usepackage{physics} before this side’s \\usepackage{amssymb} (Keep both).' },
+  { png: 'real-7-sent.png', about: 'Sync pressed (and the login typed again, as this build started with a new keychain file): the merge is sent. On the server, main is the merge with both sides as parents, every pick in its files, and it compiles with latexmk.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)
