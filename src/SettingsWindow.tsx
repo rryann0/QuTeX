@@ -15,7 +15,7 @@ import { useEffect, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { LogicalPosition, LogicalSize, currentMonitor, getCurrentWindow } from '@tauri-apps/api/window';
 import { FileType, RefreshCw, Settings, SquareTerminal } from 'lucide-react';
-import { SyncSettings } from './view/SyncSettings.tsx';
+import { SyncPane, SyncSettings } from './view/SyncSettings.tsx';
 import { gitScene, lookSettings } from './looks/git.ts';
 import { SAMPLES } from './view/Home.tsx';
 import { setWindowTitle } from './view/title.ts';
@@ -104,8 +104,8 @@ const PANES: { pane: Pane; label: string; Icon: typeof Settings }[] = [
   { pane: 'general', label: 'General', Icon: Settings },
   { pane: 'tex', label: 'TeX', Icon: FileType },
   { pane: 'python', label: 'Python', Icon: SquareTerminal },
-  // Round 1 of v0.5 step 6: the Sync pane, with sample states (src/looks/git.ts).
-  ...(gitScene ? [{ pane: 'sync' as Pane, label: 'Sync', Icon: RefreshCw }] : []),
+  // Git sync (v0.5 step 6); round 1's sample states with ?git= (src/looks/git.ts).
+  { pane: 'sync', label: 'Sync', Icon: RefreshCw },
 ];
 const PANE_KEY = 'qutex-settings-pane';
 const isPane = (p: string | null): p is Pane => PANES.some((x) => x.pane === p);
@@ -417,7 +417,7 @@ export function SettingsWindow() {
         ))}
       </div>
       <div className="settings-pane" id="settings-pane" role="tabpanel" aria-labelledby={`settings-tab-${pane}`}>
-        {pane === 'general' ? general : pane === 'tex' ? texPane : pane === 'sync' ? <SyncSettings state={lookSettings()} /> : pythonPane}
+        {pane === 'general' ? general : pane === 'tex' ? texPane : pane === 'sync' ? gitScene ? <SyncSettings state={lookSettings()} /> : <SyncPane /> : pythonPane}
         {problem && <p className="settings-note warn">{problem}</p>}
       </div>
     </div>

@@ -3,9 +3,21 @@
 // that syncs. Sync is also in the Document panel (SyncSection.tsx) and the
 // File menu.
 
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { syncLine } from '../git/status.ts';
 import type { SyncState } from '../git/status.ts';
+import type { DocSync } from '../git/docSync.ts';
+
+// The time now, again every 30 seconds, for "Synced 2 min ago".
+export function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
 
 export function SyncStatus({ status, now, onSync }: { status: SyncState; now: number; onSync: () => void }) {
   const line = syncLine(status, now);
@@ -29,4 +41,11 @@ export function SyncStatus({ status, now, onSync }: { status: SyncState; now: nu
       </span>
     </span>
   );
+}
+
+// The document's own.
+export function DocSyncStatus({ sync }: { sync: DocSync }) {
+  useSyncExternalStore(sync.subscribe, sync.getStatus);
+  const now = useNow();
+  return <SyncStatus status={sync.syncState()} now={now} onSync={() => void sync.sync()} />;
 }

@@ -19,6 +19,15 @@ QuTeX's own TeX, used when no TeX is installed on the Mac or when Settings picks
   - bzip2, its BSD-style license, Julian Seward.
   - Rust crates under the MIT, Apache 2.0 and similar licenses, listed in its source's `Cargo.lock`.
 
+## Git, for Sync and Open from Git
+
+Built into QuTeX's own program (since v0.5 step 6), through the `git2` crate 0.20.4 (MIT or Apache 2.0, Josh Triplett and Alex Crichton).
+
+- libgit2 1.9.7 (https://libgit2.org): the GNU General Public License, version 2, with libgit2's linking exception, which allows it to be built into other programs and shared without that license reaching them. Its source for this version comes with the `libgit2-sys` crate 0.18.8. Parts it carries inside: xdiff (Davide Libenzi, GNU LGPL 2.1 or later), llhttp (MIT), PCRE2 (BSD 3-clause with the PCRE2 exception, Philip Hazel and the University of Cambridge) and SHA-1 collision detection (Marc Stevens and Dan Shumow, MIT).
+- libssh2 1.11 (https://libssh2.org), for `ssh://` and `git@` addresses: its BSD 3-clause license, Sara Golemon, Daniel Stenberg and others.
+- OpenSSL 3.6.3 (https://www.openssl.org), which libssh2 uses for its encryption: the Apache License 2.0, the OpenSSL Project. HTTPS goes through macOS's own Secure Transport, and zlib is macOS's own.
+- The `security-framework` crate 3.7.0 (MIT or Apache 2.0, Steven Fackler and Kornel), which keeps logins in macOS's Keychain.
+
 ## The TeX files Tectonic gets
 
 Tectonic gets the TeX files a document needs from the internet the first time (TeX Live 2022, from the Tectonic Project's server), and keeps them in `~/Library/Caches/io.github.rryann0.qutex/tectonic`. Each carries its own license, most often the LaTeX Project Public License.

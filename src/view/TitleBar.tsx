@@ -333,7 +333,8 @@ export function TitleBar(props: {
     <>
       <header className={classes.filter(Boolean).join(' ')} ref={header} data-tauri-drag-region>
         <div className="lights-space" data-tauri-drag-region />
-        <IconButton label="Home" keys="⌘N" onClick={props.onHome}>
+        {/* The home screen in this window (his ask, 2026-12-15); ⌘N opens it in a window of its own, so the tooltip names no keys. */}
+        <IconButton label="Home" onClick={props.onHome}>
           <House size={17} aria-hidden />
         </IconButton>
         <IconButton label={props.sidebar ? 'Hide sidebar' : 'Show sidebar'} pressed={props.sidebar} onClick={props.onSidebar}>
@@ -346,7 +347,7 @@ export function TitleBar(props: {
           className="docname"
           aria-haspopup="dialog"
           aria-expanded={props.documentOpen}
-          title={`${props.name}: title, author and preamble`}
+          title={`${props.name}: title, author, preamble and Sync`}
           onClick={props.onDocument}
         >
           <FileText size={15} aria-hidden />

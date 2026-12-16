@@ -10,10 +10,11 @@ import type { Session } from '../file/session.ts';
 import { saveLine } from '../file/status.ts';
 import type { Compiler } from '../compile/compiler.ts';
 import { count, placeLine, seconds, texLine } from '../compile/status.ts';
-import { SyncStatus } from './SyncStatus.tsx';
+import { DocSyncStatus, SyncStatus } from './SyncStatus.tsx';
 import { LOOK_NOW, gitScene, lookSync } from '../looks/git.ts';
+import type { DocSync } from '../git/docSync.ts';
 
-export function StatusBar({ session, compiler, pages }: { session: Session; compiler: Compiler; pages: number | null }) {
+export function StatusBar({ session, compiler, sync, pages }: { session: Session; compiler: Compiler; sync: DocSync; pages: number | null }) {
   const status = useSyncExternalStore(session.subscribe, session.getStatus);
   const compile = useSyncExternalStore(compiler.subscribe, compiler.getStatus);
   const line = saveLine(status);
@@ -23,8 +24,8 @@ export function StatusBar({ session, compiler, pages }: { session: Session; comp
       <span role="status" className={line.warn ? 'warn' : undefined} title={line.short ? line.text : line.detail}>
         {line.short ?? line.text}
       </span>
-      {/* Round 1 of v0.5 step 6: Sync beside saving, with sample states (src/looks/git.ts). */}
-      {gitScene && <SyncStatus status={lookSync()} now={LOOK_NOW} onSync={() => {}} />}
+      {/* Git sync (v0.5 step 6); round 1's sample states with ?git= (src/looks/git.ts). */}
+      {gitScene ? <SyncStatus status={lookSync()} now={LOOK_NOW} onSync={() => {}} /> : <DocSyncStatus sync={sync} />}
       {!status.autosave && status.path !== null && <span>Autosave off</span>}
       {tex && <span className={compile.tex?.found ? undefined : 'warn'}>{tex}</span>}
       {compile.seconds !== null && <span>Last compile {seconds(compile.seconds)}</span>}

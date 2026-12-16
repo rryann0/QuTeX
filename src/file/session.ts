@@ -23,6 +23,9 @@ import { fileName, textHash } from './backend.ts';
 
 export const DELAYS = { autosave: 1000, recovery: 2000, look: 1000, reloadedNote: 6000 };
 
+// withFile's refusal: the document couldn't be saved first.
+export const NOT_SAVED = 'not-saved';
+
 export type Problem =
   | { kind: 'save-failed'; message: string } // the last save failed
   | { kind: 'missing' } // the file was moved or deleted
@@ -59,6 +62,8 @@ export class Session {
   private autosave: boolean;
   private problem: Problem | null = null;
   private reloaded = false;
+  private quiet = false; // a reload from Sync: its own notice says what came in
+  private waiting: (() => void)[] = []; // shown()'s, until an editor attaches
   private current: (() => string) | null = null;
   private status: Status;
   private listeners = new Set<() => void>();
@@ -90,6 +95,11 @@ export class Session {
   };
   getStatus = () => this.status;
 
+  // The file's text as last read or saved; null when there is no file.
+  savedText(): string | null {
+    return this.diskText;
+  }
+
   // Is `text` what the file holds now (as last read or saved)? The PDF goes
   // next to the file only when it was made from the file's text.
   onDisk(text: string): boolean {
@@ -102,6 +112,7 @@ export class Session {
   // starts here, once there is an editor to compare it with.
   attach(current: () => string): () => void {
     this.current = current;
+    for (const shown of this.waiting.splice(0)) shown();
     if (!this.closed && this.path !== null && this.looker === null) this.looker = setInterval(() => void this.look(), DELAYS.look);
     this.schedule(); // a restored text is unsaved from the start
     return () => {
@@ -173,6 +184,25 @@ export class Session {
     });
   }
 
+  // Sync (v0.5 step 6): saves first (asking where for a document saved
+  // nowhere), then runs `job` with nothing else reading or writing the file.
+  // A file the job changed (a merge) is then shown as a reload is, without
+  // the "Reloaded" note. Rejects with NOT_SAVED when the save didn't happen.
+  async withFile<T>(job: (path: string) => Promise<T>): Promise<T> {
+    if (!(await this.save('user')) || this.path === null) throw NOT_SAVED;
+    return this.run(async () => {
+      const answer = await job(this.path!);
+      if (this.closed) return answer;
+      this.quiet = true;
+      try {
+        await this.lookAtFile();
+      } finally {
+        this.quiet = false;
+      }
+      return answer;
+    });
+  }
+
   // Looks at the file now (every second, and when the window gets focus).
   look(): Promise<void> {
     if (this.closed || this.path === null || this.looking) return Promise.resolve();
@@ -213,9 +243,17 @@ export class Session {
     return true;
   }
 
+  // Resolves once an editor shows the document: after a reload, the new
+  // window's (Sync's note and marks are for it, not the one going away).
+  shown(): Promise<void> {
+    if (this.current || this.closed) return Promise.resolve();
+    return new Promise((resolve) => this.waiting.push(resolve));
+  }
+
   // Stops everything without asking (after close(), or for a file never shown).
   dispose() {
     this.closed = true;
+    for (const shown of this.waiting.splice(0)) shown();
     this.stopLooking();
     this.clear('autosave');
     this.clear('recovery');
@@ -357,12 +395,14 @@ export class Session {
     this.clear('autosave');
     this.clear('recovery');
     this.current = null; // until the new editor attaches
-    this.reloaded = true;
     this.clear('note');
-    this.timers.note = setTimeout(() => {
-      this.reloaded = false;
-      this.update();
-    }, DELAYS.reloadedNote);
+    if (!this.quiet) {
+      this.reloaded = true;
+      this.timers.note = setTimeout(() => {
+        this.reloaded = false;
+        this.update();
+      }, DELAYS.reloadedNote);
+    }
     await this.discardRecovery();
     this.update();
     this.o.onReload(text);

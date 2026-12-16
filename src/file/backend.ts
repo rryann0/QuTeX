@@ -57,6 +57,9 @@ export interface Dialogs {
   // Move to Trash… in a Recent row's menu; `pdf`, the PDF beside the file:
   // both go, the .tex alone, or nothing.
   confirmTrash(name: string, pdf: string | null): Promise<'both' | 'tex' | 'cancel'>;
+  // The first Sync of a document in a Git folder QuTeX hasn't synced
+  // (v0.5 step 6): true to go on.
+  firstSync(name: string, address: string): Promise<boolean>;
 }
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
@@ -103,6 +106,11 @@ export const wording = {
       (changedSince ? ' The file has changed since then; restoring replaces that.' : ''),
     restore: 'Restore Changes',
     discard: 'Throw Away',
+  }),
+  firstSync: (name: string, address: string) => ({
+    title: `Sync ${name} with ${address}?`,
+    text: `${name} is in a Git project that syncs with ${address}. Sync puts your changes in that project’s history and sends them there. QuTeX asks this once.`,
+    sync: 'Sync',
   }),
   trash: (name: string, pdf: string | null) => ({
     title: `Move ${name} to the Trash?`,
@@ -182,5 +190,10 @@ export const tauriDialogs: Dialogs = {
     // it, the third on the left.
     const answer = await message(w.text, { title: w.title, kind: 'warning', buttons: { yes: w.both, no: 'Cancel', cancel: w.tex } });
     return answer === w.both ? 'both' : answer === w.tex ? 'tex' : 'cancel';
+  },
+  async firstSync(name, address) {
+    const w = wording.firstSync(name, address);
+    const answer = await message(w.text, { title: w.title, kind: 'info', buttons: { ok: w.sync, cancel: 'Cancel' } });
+    return answer === w.sync;
   },
 };

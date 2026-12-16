@@ -1,7 +1,8 @@
 //! The app's back end: kept thin (docs/RESEARCH.md). It reads and writes
 //! `.tex` files, keeps recovery copies and the app's settings, runs latexmk
 //! or the bundled Tectonic, keeps a window for each document (windows.rs),
-//! opens the PDF windows, makes the menus and copies text to the pasteboard. Everything about LaTeX, about
+//! opens the PDF windows, makes the menus, copies text to the pasteboard and
+//! runs Git for Git sync (git.rs, keychain.rs). Everything about LaTeX, about
 //! when to save and when to compile lives in the TypeScript front end
 //! (src/latex/, src/file/, src/compile/).
 
@@ -9,7 +10,10 @@ mod compile;
 #[cfg(test)]
 mod scratch;
 mod files;
+pub mod git;
+pub mod gitapp;
 mod images;
+pub mod keychain;
 mod manage;
 mod ownpython;
 mod pasteboard;
@@ -712,7 +716,7 @@ fn open_settings<R: Runtime>(app: AppHandle<R>, pane: Option<String>) -> Result<
 }
 
 /// Settings' panes, as the page names them (`src/SettingsWindow.tsx`).
-const SETTINGS_PANES: [&str; 3] = ["general", "tex", "python"];
+const SETTINGS_PANES: [&str; 4] = ["general", "tex", "python", "sync"];
 
 fn open_settings_window<R: Runtime>(app: &AppHandle<R>, pane: Option<&str>) -> tauri::Result<()> {
     let pane = pane.filter(|p| SETTINGS_PANES.contains(p));
@@ -758,6 +762,14 @@ fn window_start<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) -> wind
 /// one comes forward instead.
 #[tauri::command]
 fn window_shows<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, key: Option<String>) -> bool {
+    // A document's window turned into the home screen (the Home button, his
+    // ask of 2026-12-15): its PDF window goes, its place kept for next time.
+    if key.is_none()
+        && let Some(pdf) = windows::pdf_of(window.label()).and_then(|l| app.get_webview_window(&l))
+    {
+        keep_pdf(&app, pdf.label());
+        let _ = pdf.destroy();
+    }
     let shown = windows::registry(&app).shows(window.label(), key.as_deref().map(windows::key_of));
     match shown {
         Ok(()) => true,
@@ -795,6 +807,7 @@ fn quit_reply<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, quit: boo
 }
 
 const NEW: &str = "new";
+const OPEN_GIT: &str = "open-git";
 const SETTINGS: &str = "settings";
 const OPEN: &str = "open";
 const SAVE: &str = "save";
@@ -802,14 +815,15 @@ const AUTOSAVE: &str = "autosave";
 const COMPILE: &str = "compile";
 const UNDO: &str = "undo";
 const REDO: &str = "redo";
+const SYNC: &str = "sync";
 
 /// File > Autosave, kept so its tick can be read when it is clicked.
 struct AutosaveItem<R: Runtime>(CheckMenuItem<R>);
 
 /// macOS's standard menus, as Tauri makes them, with Settings… (⌘,) in the
-/// app's menu, and New… (⌘N, the home screen), Open… (⌘O), Save (⌘S),
-/// Autosave and Compile (⌘↩) in File. Quitting asks about unsaved changes
-/// (src/quit.rs). The menu takes ⌘↩ before the page sees it, so it compiles
+/// app's menu, and New… (⌘N, the home screen), Open… (⌘O), Open from Git…,
+/// Save (⌘S), Autosave, Compile (⌘↩) and Sync (the last two from v0.5 step
+/// 6) in File. Quitting asks about unsaved changes (src/quit.rs). The menu takes ⌘↩ before the page sees it, so it compiles
 /// even while an equation or a raw LaTeX block has the keyboard. The Window
 /// menu is macOS's, which lists the open windows (v0.4 step 4).
 fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
@@ -848,12 +862,14 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &[
             &MenuItem::with_id(app, NEW, "New…", true, Some("CmdOrCtrl+N"))?,
             &MenuItem::with_id(app, OPEN, "Open…", true, Some("CmdOrCtrl+O"))?,
+            &MenuItem::with_id(app, OPEN_GIT, "Open from Git…", true, None::<&str>)?,
             &separator()?,
             &PredefinedMenuItem::close_window(app, None)?,
             &MenuItem::with_id(app, SAVE, "Save", true, Some("CmdOrCtrl+S"))?,
             &autosave,
             &separator()?,
             &MenuItem::with_id(app, COMPILE, "Compile", true, Some("CmdOrCtrl+Enter"))?,
+            &MenuItem::with_id(app, SYNC, "Sync", true, None::<&str>)?,
         ],
     )?;
     let edit = Submenu::with_items(
@@ -892,12 +908,17 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 }
 
 /// Makes or brings forward the home screen's window, away from the menu's
-/// own call (a window made inside it can wait on the main thread); with
-/// `pick`, the Open dialog over it.
-fn home_later<R: Runtime>(app: &AppHandle<R>, pick: bool) {
+/// own call (a window made inside it can wait on the main thread); `then`
+/// says what it shows: the home screen, the Open dialog over it (Pick) or
+/// Open from Git…'s card (Git).
+fn home_later<R: Runtime>(app: &AppHandle<R>, then: windows::Start) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        let made = if pick { windows::open_picking(&handle) } else { windows::open_home(&handle) };
+        let made = match then {
+            windows::Start::Pick => windows::open_picking(&handle),
+            windows::Start::Git => windows::open_git(&handle),
+            _ => windows::open_home(&handle),
+        };
         if let Err(e) = made {
             eprintln!("QuTeX couldn't open the home screen: {e}");
         }
@@ -908,15 +929,17 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
     match id {
         // The page in front shows the dialogs and does the reading and
         // saving; the menu's commands go to it alone (windows.rs).
-        NEW => home_later(app, false),
+        NEW => home_later(app, windows::Start::Home),
+        OPEN_GIT => home_later(app, windows::Start::Git),
         SETTINGS => drop(open_settings_window(app, None)),
         OPEN => {
             if !windows::send(app, "menu-open") {
-                home_later(app, true);
+                home_later(app, windows::Start::Pick);
             }
         }
         SAVE => drop(windows::send(app, "menu-save")),
         COMPILE => drop(windows::send(app, "menu-compile")),
+        SYNC => drop(windows::send(app, "menu-sync")),
         UNDO => drop(windows::send(app, "menu-undo")),
         REDO => drop(windows::send(app, "menu-redo")),
         AUTOSAVE => {
@@ -929,6 +952,113 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         }
         _ => {}
     }
+}
+
+// ---- Git sync (v0.5 step 6) ------------------------------------------------
+// Thin: gitapp.rs has the rules, git.rs the Git. Each call runs off the main
+// thread, as Git may wait on a server.
+
+fn git_place<R: Runtime>(app: &AppHandle<R>) -> Result<gitapp::Place, String> {
+    Ok(gitapp::Place { settings: settings_dir(app)?, home: home(), scratch: cache_dir(app)? })
+}
+
+async fn off_main<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, git::Problem> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| git::Problem::Other { message: e.to_string() })
+}
+
+/// A document's place in Git (none: not in a Git folder), and when QuTeX last
+/// synced it. `files`: its `.tex`, `.bib` files and figures.
+#[tauri::command]
+async fn git_state<R: Runtime>(app: AppHandle<R>, path: String, files: Vec<String>) -> Result<Option<gitapp::DocGit>, git::Problem> {
+    let p = git_place(&app).map_err(|message| git::Problem::Other { message })?;
+    off_main(move || gitapp::state(&p, &path, &files)).await
+}
+
+/// Looks for changes there with the logins kept, merging nothing.
+#[tauri::command]
+async fn git_look<R: Runtime>(app: AppHandle<R>, path: String, files: Vec<String>) -> Result<Option<gitapp::DocGit>, git::Problem> {
+    let p = git_place(&app).map_err(|message| git::Problem::Other { message })?;
+    off_main(move || gitapp::look(&p, &path, &files)).await?
+}
+
+/// The document's text as last committed, for the commit message.
+#[tauri::command]
+async fn git_head_text(path: String) -> Result<Option<String>, git::Problem> {
+    off_main(move || git::head_text(Path::new(&path))).await
+}
+
+/// Sync: commits, brings in the other side's changes and sends the result.
+#[tauri::command]
+async fn git_sync<R: Runtime>(app: AppHandle<R>, path: String, files: Vec<String>, message: String, label: String, login: Option<keychain::Login>) -> Result<git::Synced, git::Problem> {
+    let p = git_place(&app).map_err(|message| git::Problem::Other { message })?;
+    off_main(move || gitapp::sync(&p, &path, &files, &message, &label, login)).await?
+}
+
+/// Sync with a Git address… for a document on this Mac.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn git_connect<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+    url: String,
+    files: Vec<String>,
+    message: String,
+    label: String,
+    beside: bool,
+    login: Option<keychain::Login>,
+) -> Result<git::Synced, git::Problem> {
+    let p = git_place(&app).map_err(|message| git::Problem::Other { message })?;
+    off_main(move || gitapp::connect(&p, &path, &url, &files, &message, &label, beside, login)).await?
+}
+
+/// Open from Git…: gets the project into `into` and gives the documents in
+/// it; `got` hears how far it has come.
+#[tauri::command]
+async fn git_clone<R: Runtime>(app: AppHandle<R>, url: String, into: String, login: Option<keychain::Login>, got: tauri::ipc::Channel<git::Got>) -> Result<Vec<String>, git::Problem> {
+    let p = git_place(&app).map_err(|message| git::Problem::Other { message })?;
+    off_main(move || gitapp::clone(&p, &url, &into, login, &|g| drop(got.send(g)))).await?
+}
+
+/// Stop, while a project comes in.
+#[tauri::command]
+fn git_stop() {
+    gitapp::stop();
+}
+
+/// Settings' Sync pane: the name for the history and the logins kept.
+#[tauri::command]
+async fn git_settings<R: Runtime>(app: AppHandle<R>) -> Result<gitapp::WhoAndLogins, git::Problem> {
+    let p = git_place(&app).map_err(|message| git::Problem::Other { message })?;
+    off_main(move || gitapp::who_and_logins(&p)).await
+}
+
+#[tauri::command]
+fn set_git_who<R: Runtime>(app: AppHandle<R>, name: String, email: String) -> Result<(), String> {
+    gitapp::set_who(&git_place(&app)?, &name, &email)
+}
+
+/// Settings' Forget: the login kept for `host` taken out of the Keychain.
+#[tauri::command]
+fn git_forget<R: Runtime>(app: AppHandle<R>, host: String) -> Result<(), String> {
+    gitapp::forget(&git_place(&app)?, &host)
+}
+
+/// The folder Open from Git… puts projects in unless another is chosen.
+#[tauri::command]
+fn git_documents_folder<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
+    Ok(gitapp::documents_folder(&git_place(&app)?))
+}
+
+/// Opens a project's page (Open on Overleaf, Open on GitHub) or Overleaf's
+/// settings in the browser: https addresses only.
+#[tauri::command]
+fn open_web_page(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Only https:// pages open from here.".into());
+    }
+    #[cfg(target_os = "macos")]
+    std::process::Command::new("/usr/bin/open").arg(&url).spawn().map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1036,7 +1166,19 @@ pub fn run() {
             show_samples,
             open_sample_window,
             quit_ready,
-            quit_reply
+            quit_reply,
+            git_state,
+            git_look,
+            git_head_text,
+            git_sync,
+            git_connect,
+            git_clone,
+            git_stop,
+            git_settings,
+            set_git_who,
+            git_forget,
+            git_documents_folder,
+            open_web_page
         ])
         .build(tauri::generate_context!())
         .expect("the app failed to start")
@@ -1074,7 +1216,7 @@ pub fn run() {
             tauri::RunEvent::Reopen { has_visible_windows, .. } => {
                 let front = windows::registry(app).in_front();
                 match front {
-                    None => home_later(app, false),
+                    None => home_later(app, windows::Start::Home),
                     Some(label) if !has_visible_windows => windows::bring(app, &label),
                     Some(_) => {}
                 }

@@ -8,7 +8,8 @@
 //   opens the new document. IEEE's conference or journal layout and APS's
 //   reprint or preprint are chosen in the Document panel; a tile stays one
 //   click (his pick of 2026-12-08).
-// - Open… (⌘O), for any .tex file.
+// - Open… (⌘O), for any .tex file, and Open from Git… (v0.5 step 6,
+//   OpenFromGit.tsx) for a project on Overleaf, GitHub or another Git server.
 // - Recent: the documents opened last, with their folder and when they were
 //   edited, then the two samples, which are saved nowhere. Each row has a
 //   menu (src/view/RecentMenu.tsx): right-click it, or click its ⋯ button.
@@ -18,6 +19,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Ellipsis, FileText, FolderGit2, FolderOpen, Settings } from 'lucide-react';
 import { GitCard } from './GitCard.tsx';
+import { OpenFromGit } from './OpenFromGit.tsx';
 import { gitScene, lookHomeCard } from '../looks/git.ts';
 import type { RowAction, ShowMenu } from './RecentMenu.tsx';
 import { openSettings } from '../settings.ts';
@@ -116,6 +118,7 @@ export function Home(props: {
   onSample: (name: string) => void;
   files: RowFileActions;
   showMenu: ShowMenu;
+  gitAsk?: number; // File > Open from Git…, counted: opens its card
 }) {
   const now = new Date();
   // The row being renamed, and the name typed before a refusal, to fix.
@@ -194,8 +197,17 @@ export function Home(props: {
           <div className="home-row">
             <h1>New document</h1>
             <div className="spacer" />
-            {/* Round 1 of v0.5 step 6: Open from Git… and its card, with sample states (src/looks/git.ts). */}
-            {gitScene && <span className="home-git"><button type="button" tabIndex={0} className="text-btn bordered"><FolderGit2 size={15} aria-hidden /> Open from Git…</button>{lookHomeCard() && <GitCard card={lookHomeCard()!} className="home-git-card" />}</span>}
+            {/* Open from Git… (v0.5 step 6); round 1's sample states with ?git= (src/looks/git.ts). */}
+            {gitScene ? (
+              <span className="home-git">
+                <button type="button" tabIndex={0} className="text-btn bordered">
+                  <FolderGit2 size={15} aria-hidden /> Open from Git…
+                </button>
+                {lookHomeCard() && <GitCard card={lookHomeCard()!} className="home-git-card" />}
+              </span>
+            ) : (
+              <OpenFromGit onOpenPath={props.onRecent} asked={props.gitAsk} />
+            )}
             <button type="button" tabIndex={0} className="text-btn bordered" onClick={props.onOpen}>
               <FolderOpen size={15} aria-hidden /> Open…
               <kbd>⌘O</kbd>

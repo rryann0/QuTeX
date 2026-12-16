@@ -25,6 +25,7 @@
     "test:cite": "node scripts/cite-check.ts",
     "test:windows": "node scripts/windows-check.ts",
     "test:sync": "node scripts/sync-check.ts",
+    "test:git": "node scripts/git-check.ts",
     "test:sim-speed": "node scripts/sim-speed.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

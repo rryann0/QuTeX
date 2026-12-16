@@ -89,17 +89,20 @@ try {
 
   // ---- From the home screen: the window turns into the document --------------------
   await answer(page, '/Users/sample/a.tex');
-  await page.getByRole('button', { name: /^Open/ }).first().click();
+  await page.getByRole('button', { name: /^Open…/ }).first().click();
   await page.waitForSelector('.ProseMirror');
   check('Open… on the home screen opens the file in that window', (await titleShown(page)) === 'Paper A' && (await wanted(page)).length === 0);
 
   // ---- From a document: other windows ----------------------------------------------
   {
-    await page.getByRole('button', { name: 'Home' }).first().click();
-    await page.waitForTimeout(150);
-    check('the Home button asks for the home window; the document stays', (await wanted(page)).join() === 'home' && (await titleShown(page)) === 'Paper A');
     await inPage(page, (q) => q.homeWindow(), null);
-    check('⌘N does the same', (await wanted(page)).join() === 'home' && (await titleShown(page)) === 'Paper A');
+    check('⌘N asks for the home window; the document stays', (await wanted(page)).join() === 'home' && (await titleShown(page)) === 'Paper A');
+    // The Home button: the home screen in this window (his ask, 2026-12-15).
+    await page.getByRole('button', { name: 'Home' }).first().click();
+    await page.waitForSelector('.home');
+    check('the Home button shows the home screen in this window, asking for no other', (await wanted(page)).length === 0 && (await page.locator('.ProseMirror').count()) === 0);
+    await inPage(page, (q) => q.open('/Users/sample/a.tex'), null);
+    await page.waitForSelector('.ProseMirror');
 
     await answer(page, '/Users/sample/b.tex');
     await inPage(page, (q) => q.openMenu(), null);
@@ -115,16 +118,24 @@ try {
     await page.locator('.ProseMirror > p').first().click();
     await page.keyboard.press('End');
     await page.keyboard.type(' Unsaved.');
-    await page.getByRole('button', { name: 'Home' }).first().click();
     await answer(page, '/Users/sample/b.tex');
     await inPage(page, (q) => q.openMenu(), null);
     await page.waitForTimeout(150);
     const questions = (await asked(page)).filter((a) => a.startsWith('Do you want to save'));
     const both = (await wanted(page)).join();
     check(
-      'with unsaved changes, the Home button and Open… ask nothing and keep them',
-      questions.length === 0 && both === 'home,open /Users/sample/b.tex' && (await page.locator('.ProseMirror').innerText()).includes('Unsaved.'),
+      'with unsaved changes, Open… asks nothing and keeps them',
+      questions.length === 0 && both === 'open /Users/sample/b.tex' && (await page.locator('.ProseMirror').innerText()).includes('Unsaved.'),
       `${questions} | ${both}`,
+    );
+    // The Home button closes this window's document, so it asks first, as
+    // closing does; Cancel keeps it.
+    await answer(page, 'cancel');
+    await page.getByRole('button', { name: 'Home' }).first().click();
+    await page.waitForTimeout(150);
+    check(
+      'with unsaved changes, the Home button asks first, and Cancel keeps the document',
+      (await asked(page)).some((a) => a.startsWith('Do you want to save')) && (await page.locator('.home').count()) === 0 && (await page.locator('.ProseMirror').innerText()).includes('Unsaved.'),
     );
     await inPage(page, (q) => void q.fake.answers.splice(0), null);
     await answer(page, 'dont-save');
@@ -143,7 +154,7 @@ try {
     await page.waitForTimeout(200);
     check('a sample shown in another window brings it forward too', (await wanted(page)).join() === 'front sample:grover-sample.tex' && (await onHome(page)));
     await answer(page, '/Users/sample/a.tex');
-    await page.getByRole('button', { name: /^Open/ }).first().click();
+    await page.getByRole('button', { name: /^Open…/ }).first().click();
     await page.waitForTimeout(200);
     check('so does Open… on the home screen', (await wanted(page)).join() === 'front /Users/sample/a.tex' && (await onHome(page)));
     await page.getByRole('button', { name: /^homework-sample\.tex/ }).click();

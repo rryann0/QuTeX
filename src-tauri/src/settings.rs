@@ -9,7 +9,9 @@
 //! (v0.4 step 2), and the windows open when it last quit (v0.4 step 4), and
 //! where each document's PDF window was (v0.5 step 1), and whether the PDF
 //! follows the cursor (v0.5 step 3), and which Python: the user's own or
-//! QuTeX's own (v0.5 step 5).
+//! QuTeX's own (v0.5 step 5), and for Git sync the name and email for the
+//! history, the servers with a login in the Keychain and when each document
+//! was last synced (v0.5 step 6).
 //! Never in the `.tex`.
 
 use crate::files;
@@ -66,6 +68,21 @@ pub struct Settings {
     /// The PDF header's Follow cursor, for every document (v0.5 step 3).
     #[serde(default = "on")]
     pub follow_cursor: bool,
+    /// Settings' Sync pane: the name and email each sync is saved under;
+    /// empty, Git's own (~/.gitconfig) are used (v0.5 step 6).
+    #[serde(default)]
+    pub git_name: String,
+    #[serde(default)]
+    pub git_email: String,
+    /// The servers whose login is kept in the Keychain (keychain.rs), for
+    /// Settings to list and forget.
+    #[serde(default)]
+    pub git_logins: Vec<String>,
+    /// When QuTeX last synced each document, by its path. A document here
+    /// is looked at for changes when it opens and every 5 minutes; one in a
+    /// Git folder QuTeX hasn't synced goes online only when Sync is pressed.
+    #[serde(default)]
+    pub git_synced: BTreeMap<String, u64>,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
@@ -94,7 +111,7 @@ fn auto() -> String {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false, python: None, python_choice: auto(), tex: auto(), reopen: Vec::new(), hidden_samples: Vec::new(), pdf_windows: BTreeMap::new(), follow_cursor: on() }
+        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false, python: None, python_choice: auto(), tex: auto(), reopen: Vec::new(), hidden_samples: Vec::new(), pdf_windows: BTreeMap::new(), follow_cursor: on(), git_name: String::new(), git_email: String::new(), git_logins: Vec::new(), git_synced: BTreeMap::new() }
     }
 }
 
@@ -123,6 +140,9 @@ impl Settings {
         }
         if let Some(frame) = self.pdf_windows.remove(from) {
             self.pdf_windows.insert(to.into(), frame);
+        }
+        if let Some(at) = self.git_synced.remove(from) {
+            self.git_synced.insert(to.into(), at);
         }
     }
 }

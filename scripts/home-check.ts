@@ -204,13 +204,16 @@ try {
     await page.locator('.recent button', { hasText: 'harmony.tex' }).click();
     await page.waitForSelector('.ProseMirror');
     check('a Recent row opens its file', (await titleShown(page)) === 'Harmony from Grover’s search');
-    // The Home button (his rule: a main feature has a button) asks for the
-    // home screen's window, as ⌘N does, and the document stays (v0.4 step 4).
+    // The Home button (his rule: a main feature has a button) shows the
+    // home screen in this window, the document closed (his ask of
+    // 2026-12-15; from v0.4 step 4 it asked for a window of its own).
     await inPage(page, (q) => void q.fake.windows.splice(0), null);
     await page.getByRole('button', { name: 'Home' }).first().click();
-    await page.waitForTimeout(150);
+    await page.waitForSelector('.home');
     const wanted = await inPage(page, (q) => q.fake.windows.splice(0), null);
-    check('the Home button asks for the home window and leaves the document open', wanted.join() === 'home' && (await page.locator('.ProseMirror').count()) === 1, wanted.join());
+    check('the Home button shows the home screen in this window, asking for no other', wanted.length === 0 && (await page.locator('.ProseMirror').count()) === 0, wanted.join());
+    await page.locator('.recent button', { hasText: 'harmony.tex' }).click();
+    await page.waitForSelector('.ProseMirror');
     // With autosave off, closing asks first; Cancel stays.
     await inPage(page, (q) => q.setAutosave(false), null);
     await page.locator('.ProseMirror > p').first().click();

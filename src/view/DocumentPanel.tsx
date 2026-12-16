@@ -27,7 +27,8 @@ import type { FieldName } from '../latex/preamble.ts';
 import { APS_JOURNALS, JOURNAL_NAMES, asJournal, authorForm, hasEmail, lookOf, readAuthors, setAuthors, setClassOption } from '../latex/front.ts';
 import type { Author, AuthorForm, Look } from '../latex/front.ts';
 import { lineContentEnd } from '../latex/scan.ts';
-import { SyncSection } from './SyncSection.tsx';
+import { DocSyncSection, SyncSection } from './SyncSection.tsx';
+import type { DocSync } from '../git/docSync.ts';
 import { LOOK_NOW, gitScene, lookGithubLogin, lookPanelCard, lookSync } from '../looks/git.ts';
 
 const LABELS: Record<FieldName, string> = { title: 'Title', author: 'Author', date: 'Date' };
@@ -438,6 +439,13 @@ export function DocumentPanel(props: {
   onFront: (latex: string, what: string) => void;
   field: FieldName | null; // the field to start in
   onClose: () => void; // Esc or ×, which put the focus back
+  // Git sync (v0.5 step 6): the document's, its file name, whether it is
+  // saved anywhere, and whether the panel opened for it (a login asked for),
+  // when no field takes the keyboard: the card does.
+  sync: DocSync;
+  name: string;
+  saved: boolean;
+  toSync?: boolean;
 }) {
   const { preamble, front, onClose } = props;
   const first = useRef<HTMLInputElement>(null);
@@ -493,8 +501,11 @@ export function DocumentPanel(props: {
   );
 
   useLayoutEffect(() => {
+    if (props.toSync) return;
     first.current?.focus();
     first.current?.select();
+    // Where the keyboard starts is settled when the panel opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const body: ReactNode =
@@ -502,8 +513,8 @@ export function DocumentPanel(props: {
       <p className="muted">This file has no preamble: it has no \begin{'{document}'}, as with a part of a document meant for \input.</p>
     ) : (
       <>
-        {/* Round 1 of v0.5 step 6: the document's sync, with sample states (src/looks/git.ts). */}
-        {gitScene && <SyncSection status={lookSync()} now={LOOK_NOW} github={lookGithubLogin()} card={lookPanelCard()} />}
+        {/* Git sync (v0.5 step 6); round 1's sample states with ?git= (src/looks/git.ts). */}
+        {gitScene ? <SyncSection status={lookSync()} now={LOOK_NOW} github={lookGithubLogin()} card={lookPanelCard()} /> : <DocSyncSection sync={props.sync} name={props.name} saved={props.saved} />}
         <LayoutFields look={lookOf(preamble)} onPick={pickLayout} />
         {fields.filter((f) => f.name === 'title').map(field)}
         {list ? (

@@ -441,3 +441,22 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-15: Sync works on the current branch only.
 - 2026-12-15: Git sync is built in three parts, each ending at a STOP: (a) any address: get a project, sync, commit, push, logins kept in macOS's Keychain; (b) clashes block by block; (c) GitHub's sign-in, the repository list and Put on GitHub. They're tried against a Git server on this Mac; on GitHub or Overleaf only with his yes and his accounts (Overleaf's needs a paid plan).
 - 2026-12-15: Round 1 committed on `v0.5-step-6` (his word: "and commit").
+- 2026-12-15: Part (a) of Git sync built on `v0.5-step-6` on his word ("begin the next part"). The calls below were mine, made while building it.
+- 2026-12-15: A "Changed on <where>" tag stays on its block until the block is edited here or the next sync (mine; round 1 left this open).
+- 2026-12-15: Until part (b), a sync whose changes clash with the other side's changes nothing on this Mac and sends nothing, and says which files (mine).
+- 2026-12-15: Sync with a Git address… on a repository that already has files lists them and offers Put beside them; a file with the same name as one there isn't replaced, Sync stops and says which (mine).
+- 2026-12-15: A repository is never made in the home folder, Documents, Desktop, Downloads or `/`; Sync with a Git address… on a document right in one of those asks to move it into a folder of its own first (mine).
+- 2026-12-15: Getting a project shows how much has come so far (KB, then MB) and a bar that moves without a fill: Git doesn't say the size before it's all down, and counting its objects misleads (mine).
+- 2026-12-15: The name and email for the history come from Settings' Sync pane, else from Git's own settings on the Mac; with neither, Sync stops and points to the pane (mine).
+- 2026-12-15: A login is kept in the Keychain only once its server takes it; a refused one is asked for again with the user name kept (mine).
+- 2026-12-15: One Git call runs at a time in QuTeX, so a 5-minute look, a Sync and a save's state check never overlap (mine).
+- 2026-12-15: He tried part (a) in the release build against the sample server (`scripts/git-try.ts`): it worked, and no macOS dialog came up (his "1. yes").
+- 2026-12-15: The "Changed on <where>" tag stays inside the page: beside its bar, wrapping in the page's margin, and above the block at the right when the margin is too narrow for it (his ask, "runs past the page, which looks weird"; the layout mine).
+- 2026-12-15: Home in the title bar shows the home screen in the same window and closes that document's PDF window, asking first if there are unsaved changes (his ask: "the home button should take you to home in the same window, not a new one"). This changes the line of 2026-12-08 for the button only: ⌘N and File > New… still open the home screen in a window of its own, or bring it forward (mine, reading his ask as about the button).
+- 2026-12-15: The tags from a sync go whenever Sync is pressed again, whatever comes of it, so a tag stays until its block is edited here or Sync is pressed (his "2-5. ill take your picks", as mine, for this line and the three below).
+- 2026-12-15: The first Sync of a document in a folder QuTeX hasn't synced asks once, in macOS's own dialog, naming the address ("Sync grover.tex with github.com/rryann0/QuTeX?", Sync or Cancel). Cancel sends nothing; after Sync it isn't asked again while the document is open, and never once a sync has worked (the wording and when, mine).
+- 2026-12-15: Open from Git… is in the File menu under Open…: it brings the home window forward with the card open, or opens a home window with it when there is none.
+- 2026-12-15: The Document panel at 735 wide is a small step of its own after part (a), pictures first.
+- 2026-12-15: Part (a) and his answers committed on `v0.5-step-6`, without `.impeccable/` (his "ill take your picks", as mine, for this line and the two below).
+- 2026-12-15: The status bar cut off at 735 wide once Sync and its line are in it ("2 page") joins the Document panel's 735-wide step, pictures first.
+- 2026-12-15: Home in a document while another home window is open leaves two home windows; ⌘N brings forward the one used last.

@@ -140,7 +140,19 @@ export const GitMarks = Extension.create({
       key,
       state: {
         init: () => [],
-        apply: (tr, marks) => (tr.getMeta(key) as GitMark[] | undefined) ?? marks,
+        // A tag goes once its block is edited here.
+        apply: (tr, marks) => {
+          const set = tr.getMeta(key) as GitMark[] | undefined;
+          if (set) return set;
+          if (!tr.docChanged || !marks.some((m) => 'came' in m)) return marks;
+          const kept = marks.filter((m) => {
+            if (!('came' in m)) return true;
+            const was = findBlock(tr.before, m.id);
+            const is = findBlock(tr.doc, m.id);
+            return !!is && !!was && was.node.eq(is.node);
+          });
+          return kept.length === marks.length ? marks : kept;
+        },
       },
       props: { decorations },
     }),

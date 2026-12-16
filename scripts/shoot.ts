@@ -24,6 +24,7 @@
 //   node scripts/shoot.ts v0.5-step-3-round-2 sync  v0.5 step 3: going between the PDF and the text (look B, his pick)
 //   node scripts/shoot.ts v0.5-step-5 python  v0.5 step 5: QuTeX's own Python in Settings, a sphere's place, the Qiskit card and the paste note, each state real (a real download through the dev server)
 //   node scripts/shoot.ts v0.5-step-6-round-1 git  v0.5 step 6, round 1: Git sync's screens in sample states (?git=<scene>)
+//   node scripts/shoot.ts v0.5-step-6-part-a git-a  v0.5 step 6, part a: Git sync for real, against a Git server on this Mac
 //   node scripts/shoot.ts v0.5-step-4 tables  v0.5 step 4: table blocks beside each class's PDF, their toolbar, and cells kept as LaTeX drawn as printed (round 1, with look B: v0.5-step-4-round-1)
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
@@ -31,14 +32,15 @@
 // With his paper in assets-inbox/ (never in git), it also takes its title
 // block, into screens/ only.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { webkit } from 'playwright';
-import type { Page } from 'playwright';
+import type { BrowserContext, Page } from 'playwright';
 import type { DevHooks } from '../src/App.tsx';
 import { blockLatex } from '../src/latex/write.ts';
 import { roundVector } from '../src/latex/bloch.ts';
@@ -3433,7 +3435,7 @@ const git: CompileShot[] = [
   gitWindow('changed', 'changed.png', 'Saved changes here that Overleaf doesn’t have yet: the status bar says so. Sync sends them.'),
   gitWindow('incoming', 'incoming.png', 'QuTeX looked (when the document opened, and every 5 minutes) and found changes on Overleaf: Sync turns blue and the status bar says so. Nothing is merged until Sync is pressed.'),
   gitWindow('syncing', 'syncing.png', 'Sync pressed: sending this side’s changes and bringing in Overleaf’s.'),
-  gitWindow('merged', 'merged.png', 'Synced: Overleaf’s changes are in the document (here a paragraph of “One iteration” and Figure 1), each marked in the margin until it is edited here or the next sync, and a note says what came in.', async (page) => {
+  gitWindow('merged', 'merged.png', 'Synced: Overleaf’s changes are in the document (here a paragraph of “One iteration” and Figure 1), each marked in the margin until it is edited here or Sync is pressed again, and a note says what came in.', async (page) => {
     await gitMarks(page);
     await page.locator('.notice').first().waitFor();
     await page.evaluate(() => document.querySelector('.came-in')?.scrollIntoView({ block: 'center' }));
@@ -3453,7 +3455,296 @@ const git: CompileShot[] = [
   gitSettings('settings-out', 'settings-out.png', 'The Sync pane signed out: Sign in with GitHub…, and an email typed by hand.'),
   { ...gitWindow('narrow', 'narrow.png', 'Half his screen, 735 wide: the status bar with Sync, the save state first. What doesn’t fit is cut at the right, as before.'), width: 735 },
 ];
-const compileShots = only === 'git' ? git : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
+// v0.5 step 6, part a: Git sync for real, one window going through the
+// states in turn. A Git server on this Mac that asks for a login
+// (scripts/git-server.ts, Git's own http-backend) holds the sample page as a
+// project; the page's Git calls run the app's own Rust (scripts/dev-git.ts)
+// in a scratch home folder and keychain file; a co-author's changes are made
+// with Git on the command line. Nothing goes online.
+type GitA = { page: Page; context: BrowserContext; tmp: string; served: string; home: string; url: (name: string, slow?: boolean) => string; servers: ChildProcess[] };
+let gitASetUp: Promise<GitA> | null = null;
+const gitAt = () => (gitASetUp ??= gitASetup());
+const gitSh = (args: string[], cwd?: string) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const CO_AUTHOR = ['-c', 'user.name=Co Author', '-c', 'user.email=co@example.org'];
+function gitServe(served: string, slow: boolean): Promise<{ child: ChildProcess; port: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('node', [join(root, 'scripts', 'git-server.ts'), served, '0', 'student:right', ...(slow ? ['--slow'] : [])], { stdio: ['ignore', 'pipe', 'inherit'] });
+    child.stdout!.once('data', (b: Buffer) => {
+      const m = /ready (\d+)/.exec(b.toString());
+      if (m) resolve({ child, port: m[1] });
+      else reject(new Error(b.toString()));
+    });
+    child.on('error', reject);
+  });
+}
+async function gitASetup(): Promise<GitA> {
+  const tmp = mkdtempSync(join(tmpdir(), 'qutex-shoot-git-'));
+  const served = join(tmp, 'served');
+  const home = join(tmp, 'app', 'home');
+  mkdirSync(served, { recursive: true });
+  mkdirSync(join(home, 'Documents'), { recursive: true });
+  // A bare repository with `files` in its first commit.
+  const repo = (name: string, files: Record<string, string>) => {
+    gitSh(['init', '-q', '--bare', '-b', 'main', join(served, name)]);
+    const w = join(tmp, `seed-${name}`);
+    gitSh(['clone', '-q', join(served, name), w]);
+    for (const [f, t] of Object.entries(files)) writeFileSync(join(w, f), t);
+    gitSh(['add', '-A'], w);
+    gitSh([...CO_AUTHOR, 'commit', '-q', '-m', 'Started'], w);
+    gitSh(['push', '-q', 'origin', 'main'], w);
+    rmSync(w, { recursive: true, force: true });
+  };
+  repo('grover.git', { 'grover.tex': SMALL });
+  repo('big.git', { 'grover.tex': SMALL, 'data.txt': Array.from({ length: 150000 }, (_, i) => `${i} ${Math.random()}`).join('\n') });
+  repo('shared.git', { 'slides.tex': '\\documentclass{beamer}\n\\begin{document}\n\\begin{frame}{Grover’s search}\nSample slides.\n\\end{frame}\n\\end{document}\n', 'refs.bib': '@book{nielsen2010, title={Quantum Computation and Quantum Information}}\n' });
+  const plain = await gitServe(served, false);
+  const slow = await gitServe(served, true);
+  await devPost('git-test', { place: join(tmp, 'app'), fresh: true });
+  const context = await browser.newContext({ viewport: { width: 1470, height: 956 }, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => console.error('page error:', e.message));
+  await page.goto('http://localhost:1421/');
+  await page.waitForFunction(() => 'qutex' in window);
+  return { page, context, tmp, served, home, url: (name, s) => `http://127.0.0.1:${(s ? slow : plain).port}/${name}`, servers: [plain.child, slow.child] };
+}
+async function gitAEnd() {
+  const g = await gitASetUp!;
+  for (const s of g.servers) s.kill();
+  await devPost('git-test', {});
+  rmSync(g.tmp, { recursive: true, force: true });
+}
+// A co-author's change to one file, pushed.
+function coAuthor(g: GitA, name: string, file: string, change: (t: string) => string) {
+  const them = join(g.tmp, 'them');
+  rmSync(them, { recursive: true, force: true });
+  gitSh(['clone', '-q', join(g.served, name), them]);
+  writeFileSync(join(them, file), change(readFileSync(join(them, file), 'utf8')));
+  gitSh(['add', '-A'], them);
+  gitSh([...CO_AUTHOR, 'commit', '-q', '-m', 'Their change'], them);
+  gitSh(['push', '-q', 'origin', 'main'], them);
+}
+// Types `text` at the end of the paragraph that starts with `start`; waits
+// for the save.
+async function typeAtEnd(page: Page, start: string, text: string) {
+  await page.evaluate(
+    ([s, t]) => {
+      const ed = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor;
+      let at: number | null = null;
+      ed.state.doc.descendants((n, p) => {
+        if (at === null && n.isTextblock && n.textContent.startsWith(s)) at = p + n.nodeSize - 1;
+        return at === null;
+      });
+      if (at === null) throw new Error(`no paragraph starting ${s}`);
+      ed.chain().insertContentAt(at, t).run();
+    },
+    [start, text] as const,
+  );
+  await page.waitForFunction(() => !(window as unknown as Required<DevHooks>).qutex.session().getStatus().dirty, null, { timeout: 10000 });
+  await page.waitForTimeout(600); // the status bar's state after the save
+}
+const syncLineIs = (page: Page, text: string) => page.waitForFunction((t) => document.querySelector('.sb-sync-line')?.textContent === t, text, { timeout: 30000 });
+const noticeSays = (page: Page, text: string) => page.waitForFunction((t) => [...document.querySelectorAll('.notice-text')].some((n) => n.textContent?.includes(t)), text, { timeout: 30000 });
+async function pressSyncNow(page: Page) {
+  await page.locator('.sb-sync button').click();
+  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('.sb-sync button')?.disabled, null, { timeout: 30000 });
+}
+async function openFromDisk(page: Page, path: string) {
+  await inPage(page, (q, [p, t]: string[]) => {
+    q.fake.put(p, t);
+    return q.open(p);
+  }, [path, readFileSync(path, 'utf8')]);
+  await page.waitForFunction((n) => document.querySelector('.titlebar .docname-text')?.textContent === n, path.split('/').pop());
+  await page.waitForSelector('.b-title-view');
+  await compiledNow(page).catch(() => undefined);
+}
+const GIT_LINK = 'input[placeholder="An Overleaf project, or a Git address"]';
+const signIn = (page: Page) => page.locator('[role="dialog"][aria-label="Sign in to 127.0.0.1"]');
+const lastSent = (g: GitA, name: string) => gitSh(['--git-dir', join(g.served, name), 'log', '-1', '--format=%s” by %an <%ae>']);
+const gitAShot = (png: string, about: string, run: (g: GitA, shot: CompileShot) => Promise<Page | void>, width?: number): CompileShot => {
+  const shot: CompileShot = {
+    png,
+    about,
+    width,
+    run: async () => {
+      const g = await gitAt();
+      return (await run(g, shot)) ?? g.page;
+    },
+  };
+  return shot;
+};
+const gitA: CompileShot[] = [
+  gitAShot('home.png', 'The home screen: Open from Git… beside Open…. (Recent: sample files.)', async ({ page }) => {
+    await fillRecent(page);
+    await page.mouse.move(1400, 900);
+  }),
+  gitAShot('open.png', 'Open from Git… pressed and a Git address pasted: here a test server on this Mac (127.0.0.1) holding the sample page as a project. The folder name comes from the address and can be changed; the folder goes in ~/Documents unless Choose… picks another place. GitHub’s sign-in is part c, so it isn’t on the card yet.', async ({ page, url }) => {
+    await page.locator('.home-git > button').click();
+    await page.locator(GIT_LINK).fill(url('grover.git'));
+    await page.waitForFunction(() => document.querySelector('.git-path')?.textContent === '~/Documents/');
+  }),
+  gitAShot('login.png', 'Open pressed: the server asked who you are, so QuTeX asks for the login it wants (a name and a password or token, typed here), kept in macOS’s Keychain once it works.', async ({ page }) => {
+    await page.locator('.home-git button:has-text("Open")').last().click();
+    await signIn(page).waitFor({ timeout: 60000 });
+    await signIn(page).locator('input[type="text"]').fill('student');
+    await signIn(page).locator('input[type="password"]').fill('wrong');
+  }),
+  gitAShot('refused.png', 'A wrong password: the server refused it, and the card says so in red. The user name stays; the password field is empty again, with the cursor in it.', async ({ page }) => {
+    await signIn(page).locator('button:has-text("Continue")').click();
+    await signIn(page).locator('.git-note.warn').waitFor({ timeout: 30000 });
+  }),
+  gitAShot('opened.png', 'The right password: the project came down into ~/Documents/grover and its document opened. The status bar has Sync, beside saving, and says it is synced. Nothing was sent anywhere but the test server.', async ({ page }) => {
+    await signIn(page).locator('input[type="password"]').fill('right');
+    await signIn(page).locator('button:has-text("Continue")').click();
+    await page.waitForFunction(() => document.querySelector('.titlebar .docname-text')?.textContent === 'grover.tex', null, { timeout: 60000 });
+    await page.waitForSelector('.b-title-view');
+    await compiledNow(page).catch(() => undefined);
+    await syncLineIs(page, 'Synced with 127.0.0.1 just now');
+    await page.mouse.move(1400, 600);
+  }),
+  gitAShot('changed.png', 'A sentence typed at the end of the first paragraph and saved: the status bar says there is a change to send.', async ({ page }) => {
+    await typeAtEnd(page, 'We are given', ' The oracle is the only way to tell the marked item apart.');
+    await page.mouse.move(1400, 600);
+  }),
+  gitAShot('no-name.png', 'Sync pressed with no name or email set (the scratch home folder has no Git settings either): nothing is committed, and the note says where to put them, with Open Settings.', async ({ page }) => {
+    await pressSyncNow(page);
+    await noticeSays(page, 'Git saves each sync under a name and email');
+  }),
+  gitAShot(
+    'settings.png',
+    'Settings’ Sync pane: the name and email each sync is saved under, typed here; the login the server took, kept in the Keychain (here a scratch keychain file), with Forget. Left empty, the name and email would come from Git’s own settings, shown in grey.',
+    async ({ context }) => {
+      const s = await context.newPage();
+      await s.goto('http://localhost:1421/?window=settings&pane=sync');
+      await s.waitForSelector('.git-logins li');
+      await s.locator('label:has-text("Name") input').fill('A. Student');
+      await s.locator('label:has-text("Email") input').fill('student@example.org');
+      await s.locator('label:has-text("Email") input').press('Enter');
+      await s.waitForTimeout(800);
+      await s.locator('label:has-text("Email") input').blur();
+      const need = await s.evaluate(() => {
+        const box = document.querySelector<HTMLElement>('.settings-pane')!;
+        return Math.ceil(box.lastElementChild!.getBoundingClientRect().bottom + box.scrollTop + parseFloat(getComputedStyle(box).paddingBottom));
+      });
+      await s.setViewportSize({ width: 460, height: need });
+      return s;
+    },
+    460,
+  ),
+  gitAShot('sent.png', 'Sync pressed again: committed and sent, and the note says so.', async (g, shot) => {
+    await g.page.bringToFront();
+    await pressSyncNow(g.page);
+    await noticeSays(g.page, 'Synced with 127.0.0.1. Your changes are sent.');
+    shot.about += ` The commit on the server, as Git shows it: “${lastSent(g, 'grover.git')}.`;
+  }),
+  gitAShot('incoming.png', 'A co-author changed the last paragraph of “One iteration” and pushed it (with Git on the command line). QuTeX looked (when a document opens and every 5 minutes; here asked at once): Sync turns blue and the status bar says so. Nothing is merged until Sync is pressed.', async (g) => {
+    coAuthor(g, 'grover.git', 'grover.tex', (t) => t.replace('so a single iteration gives $\\sin^2(\\pi/2) = 1$.', 'so a single iteration gives $\\sin^2(\\pi/2) = 1$. For larger $N$, about $\\frac{\\pi}{4}\\sqrt{N}$ iterations are needed.'));
+    await inPage(g.page, (q) => q.gitSync().look(), null);
+    await syncLineIs(g.page, '127.0.0.1 has new changes');
+    await g.page.mouse.move(1400, 600);
+  }),
+  gitAShot('merged.png', 'The abstract changed here too, then Sync: the two are merged, the co-author’s paragraph comes in marked in the margin (until it is edited here or Sync is pressed again), the merge is sent, and the note says what came in.', async (g, shot) => {
+    await typeAtEnd(g.page, 'This sample page', ' Larger cases are left for later.');
+    await pressSyncNow(g.page);
+    await noticeSays(g.page, 'Yours are sent.');
+    await g.page.evaluate(() => document.querySelector('.came-in')?.scrollIntoView({ block: 'center' }));
+    await g.page.mouse.move(1400, 600);
+    shot.about += ` On the server: “${lastSent(g, 'grover.git')}.`;
+  }),
+  gitAShot(
+    'merged-1280.png',
+    'The same at 1280 wide, the real window’s size: “Changed on 127.0.0.1” wraps to two lines beside the bar, inside the page’s margin. Before his try (2026-12-15) it was one line and ran past the page’s edge, at 1470 too.',
+    async (g) => {
+      await g.page.setViewportSize({ width: 1280, height: 821 });
+      await g.page.waitForTimeout(300);
+      await g.page.evaluate(() => document.querySelector('.came-in')?.scrollIntoView({ block: 'center' }));
+      await g.page.mouse.move(1200, 600);
+    },
+    1280,
+  ),
+  gitAShot(
+    'merged-narrow.png',
+    'At 735 wide the page’s margin is too narrow for the words: they sit above the block at the right, as the selected block’s name does at this width, and the bar stays in the margin.',
+    async (g) => {
+      await g.page.setViewportSize({ width: 735, height: 956 });
+      await g.page.waitForTimeout(300);
+      await g.page.evaluate(() => document.querySelector('.came-in')?.scrollIntoView({ block: 'center' }));
+      await g.page.mouse.move(700, 600);
+    },
+    735,
+  ),
+  gitAShot('clash.png', 'The first paragraph changed in the same line here and by the co-author: Git can’t merge that line, so nothing here is changed and nothing is sent. The note says which file; the status bar says it couldn’t sync. Picking a version block by block is part b.', async (g) => {
+    await g.page.setViewportSize({ width: 1470, height: 956 });
+    coAuthor(g, 'grover.git', 'grover.tex', (t) => t.replace('one of which is marked', 'exactly one of which is marked'));
+    await typeAtEnd(g.page, 'We are given', ' Here N = 4.');
+    await pressSyncNow(g.page);
+    await noticeSays(g.page, 'changed in the same lines here and on 127.0.0.1');
+    await g.page.evaluate(() => (document.querySelector('.editor-scroll')!.scrollTop = 0));
+    await g.page.mouse.move(1400, 600);
+  }),
+  gitAShot('panel-off.png', 'Another document, ~/Documents/notes/notes.tex, that doesn’t sync: no Sync in the status bar; the Document panel (the file name in the toolbar) starts with Sync, and Sync with a Git address…. File > Sync opens it here too.', async (g) => {
+    const notes = join(g.home, 'Documents', 'notes', 'notes.tex');
+    mkdirSync(join(g.home, 'Documents', 'notes'), { recursive: true });
+    writeFileSync(notes, SMALL.replace("Grover's search on two qubits", 'Notes on Grover’s search'));
+    await openFromDisk(g.page, notes);
+    await openPanel(g.page);
+  }),
+  gitAShot('connect.png', 'Sync with a Git address…: the address of a repository (here one on the test server that already holds slides and a .bib).', async ({ page, url }) => {
+    await page.locator('button:has-text("Sync with a Git address…")').click();
+    await page.locator('[role="dialog"][aria-label="Sync with a Git address"] input').fill(url('shared.git'));
+  }),
+  gitAShot('has-files.png', 'Connect: the repository already has files, so QuTeX lists them and asks before putting anything there. Nothing was made in the notes folder yet.', async ({ page }) => {
+    await page.locator('[role="dialog"][aria-label="Sync with a Git address"] button:has-text("Connect")').click();
+    await page.waitForSelector('.git-there', { timeout: 30000 });
+  }),
+  gitAShot('panel-synced.png', 'Put beside them: notes.tex goes in beside the slides and the .bib, and theirs come here. The panel now says where it syncs and when it last did, with Sync now; the status bar has Sync.', async ({ page }) => {
+    await page.locator('button:has-text("Put beside them")').click();
+    await syncLineIs(page, 'Synced with 127.0.0.1 just now');
+    await page.waitForSelector('.dp-sync-line');
+    await page.mouse.move(1400, 600);
+  }),
+  gitAShot('panel-login.png', 'The login forgotten in Settings, a change typed and Sync pressed in the status bar: the server asks again, so the Document panel opens at its Sync part with the login card.', async ({ page }) => {
+    await devPost('git', { call: 'forget', host: '127.0.0.1' });
+    await page.keyboard.press('Escape');
+    await typeAtEnd(page, 'We are given', ' More to come.');
+    await pressSyncNow(page);
+    await signIn(page).waitFor({ timeout: 30000 });
+    await signIn(page).locator('input[type="text"]').fill('student');
+    await page.mouse.move(1400, 600);
+  }),
+  gitAShot(
+    'narrow.png',
+    'Half his screen, 735 wide, after the login was typed and Sync went on (the panel closed): the status bar with Sync; what doesn’t fit is cut at the right, as before.',
+    async ({ page }) => {
+      await signIn(page).locator('input[type="password"]').fill('right');
+      await signIn(page).locator('button:has-text("Continue")').click();
+      await noticeSays(page, 'Synced with 127.0.0.1.');
+      await page.locator('.doc-panel button[aria-label="Close"]').click();
+      await page.setViewportSize({ width: 735, height: 956 });
+      await page.waitForTimeout(400);
+    },
+    735,
+  ),
+  gitAShot('getting.png', 'Open from Git… on a bigger project from a slow server: how much has come so far, with Stop; Git doesn’t know the size until it’s all down, so the bar moves without filling. Stop takes the half-made folder away. (Recent shows the two scratch folders in full: the dev page doesn’t know their home folder, while the app shows them from ~.)', async ({ page, url }) => {
+    await page.setViewportSize({ width: 1470, height: 956 });
+    await inPage(page, (q) => q.home(), null);
+    await page.waitForSelector('.home');
+    await page.locator('.home-git > button').click();
+    await page.locator(GIT_LINK).fill(url('big.git', true));
+    await page.locator('.home-git button:has-text("Open")').last().click();
+    await page.waitForFunction(() => /so far\.$/.test(document.querySelector('.home-git .git-note')?.textContent ?? ''), null, { timeout: 30000 });
+    await page.waitForTimeout(1500);
+  }),
+  gitAShot('unreachable.png', 'After Stop, an address on a server that isn’t there (no internet would look the same): the card says so and nothing is made.', async ({ page }) => {
+    await page.locator('.home-git button:has-text("Stop")').click();
+    await page.waitForFunction(() => !!document.querySelector('.home-git button:not([disabled])') && document.querySelector('.home-git')?.textContent?.includes('Choose…'), null, { timeout: 30000 });
+    await page.locator(GIT_LINK).fill('http://127.0.0.1:9/thesis.git');
+    await page.locator('.home-git button:has-text("Open")').last().click();
+    await page.waitForFunction(() => document.querySelector('.home-git .git-note.warn')?.textContent?.startsWith('QuTeX couldn’t reach'), null, { timeout: 40000 });
+    await page.mouse.move(1400, 900);
+  }),
+];
+
+const compileShots = only === 'git' ? git : only === 'git-a' ? gitA : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const devPost = (route: string, body: object) =>
@@ -3533,6 +3824,7 @@ try {
   if (compileShots.some((s) => s.tex)) await texTest({});
   if (compileShots.some((s) => s.py)) await pySetup({ own: 'absent' });
 } finally {
+  if (gitASetUp) await gitAEnd();
   await browser.close();
   await server.close();
   if (imageWork) rmSync(imageWork, { recursive: true, force: true });
@@ -3599,6 +3891,22 @@ const real = [
   { png: 'real-settings-downloading.png', about: 'Download now, about 2 s in (17 MB), just before Stop. After Stop: no folder left behind, no curl running, Download now again.' },
   { png: 'real-update-setting-up.png', about: 'Its update in the real app (release build, scratch home; 2026-12-10): QuTeX’s own Python downloaded with Download now, QuTeX quit, its record changed by hand to an older list (Qiskit 2.5.0), QuTeX started again. A second after the start the update was downloading by itself; Settings, opened by its button, caught it setting up.' },
   { png: 'real-updated.png', about: 'Seconds later: Qiskit 2.6.3, made from this QuTeX’s list, the one before gone from the data folder. A start after that downloaded nothing.' },
+  { png: 'real-01-home.png', about: 'v0.5 step 6, part a, in the real app (release build, scratch home, its logins in a keychain file of its own, never his login keychain; 2026-12-15): the home screen, Open from Git… beside Open….' },
+  { png: 'real-02-open.png', about: 'Open from Git… clicked and the address of a Git server on this Mac (scripts/git-server.ts, which asks for a login) typed with real keys: the card names the server and offers ~/Documents/grover.' },
+  { png: 'real-03-login.png', about: 'Open pressed: the server asked who we are, so the login card came up, the caret in User name.' },
+  { png: 'real-04-refused.png', about: 'student and a wrong password typed, ↩ pressed: the server refused it. The user name stays, the caret goes to the password.' },
+  { png: 'real-05-opened.png', about: 'The right password: the project came down into ~/Documents/grover and grover.tex opened and compiled. The status bar has Sync and says it is synced. (The compile left grover.pdf in the folder; Sync leaves it out, as the Rust tests check.)' },
+  { png: 'real-06-changed.png', about: 'A sentence typed at the end of the abstract with real keys, saved automatically: the status bar says the change isn’t on the server yet.' },
+  { png: 'real-07-synced.png', about: 'Sync in the status bar clicked: the notice says the change is sent. On the server: one new commit, “Changed the abstract”, by A. Student (the name in Settings), grover.tex only. The kept login was used; nothing asked again.' },
+  { png: 'real-08-file-menu.png', about: 'macOS’s own File menu (dark, as his Mac is): Sync under Compile. Another sentence typed, then File > Sync clicked: a second commit on the server.', width: 334 },
+  { png: 'real-09-settings-sync.png', about: 'The real Settings window at its Sync pane: the name and email from the settings file, and the login kept in the keychain file for 127.0.0.1, with Forget.', width: 460 },
+  { png: 'real-10-forgot.png', about: 'Forget clicked: the item is gone from the keychain file (security dump-keychain finds none), and the pane says so. His own keychain list was the same before and after.', width: 460 },
+  { png: 'real-11-file-menu.png', about: 'After his try, a second run (2026-12-15, the same kind of scratch home): macOS’s File menu has Open from Git… under Open….', width: 343 },
+  { png: 'real-12-first-sync.png', about: 'A Git project cloned with Git on the command line, never synced by QuTeX, its grover.tex opened from Recent. Sync pressed: macOS’s own dialog asks once, naming the address. Cancel sent nothing (the server had no new commit).' },
+  { png: 'real-13-login.png', about: 'A sentence typed, Sync pressed again and Sync picked in the dialog: the server asked who we are, so the login card came up in the Document panel.' },
+  { png: 'real-14-synced.png', about: 'The right password: the change is sent (on the server, a new commit “Changed the abstract” by A. Student). Pressed again later, Sync asked nothing.' },
+  { png: 'real-15-home-here.png', about: 'Open PDF, then Home at the left of the title bar: this window shows the home screen and the PDF window closes (its place kept in the settings file). No new window.' },
+  { png: 'real-16-menu-card.png', about: 'grover.tex opened again from Recent in that window, then File > Open from Git…: with no home window open, the menu opens one with the card up and the caret in the link.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

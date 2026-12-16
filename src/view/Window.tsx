@@ -106,6 +106,8 @@ import { labelRenameNote } from '../editor/labels.ts';
 import { setNumbering } from '../editor/plugins.ts';
 import type { Notice } from './Notices.tsx';
 import { gitLookNotices } from '../looks/git.ts';
+import type { DocSync } from '../git/docSync.ts';
+import { setGitMarks } from '../editor/gitMarks.ts';
 import type { BibFiles } from '../file/bib.ts';
 
 const NOTES_SHOWN = 3; // the newest notes, when several are up at once
@@ -320,6 +322,7 @@ function TwoColumnOnly({ attrs, children }: { attrs: CircuitAttrs; children: Rea
 export function Window(props: {
   session: Session;
   compiler: Compiler;
+  sync: DocSync; // Git sync (v0.5 step 6)
   doc: TexDocument;
   place: Place | null;
   layout: LayoutName;
@@ -328,7 +331,7 @@ export function Window(props: {
   onHome: () => void; // the home screen's window, brought forward or made; this document stays open
   actions: WindowActions;
 }) {
-  const { session, compiler, doc, place, layout, actions } = props;
+  const { session, compiler, sync: gitSync, doc, place, layout, actions } = props;
   const editor = useEditor({
     extensions: appExtensions,
     content: toEditorContent(doc),
@@ -381,7 +384,7 @@ export function Window(props: {
   const scroller = useRef<HTMLElement>(null);
   // The Document panel, and the field it opened at; `fromPage`: opened from
   // the title block, so closing it goes back to the page.
-  const [docPanel, setDocPanel] = useState<{ field: FieldName | null; fromPage: boolean } | null>(() =>
+  const [docPanel, setDocPanel] = useState<{ field: FieldName | null; fromPage: boolean; toSync?: boolean } | null>(() =>
     props.panel ? { field: props.panel, fromPage: false } : null,
   );
   const [docButton, setDocButton] = useState<HTMLButtonElement | null>(null);
@@ -475,9 +478,9 @@ export function Window(props: {
     editor.on('transaction', heard);
     return () => void editor.off('transaction', heard);
   }, [editor, showNote]);
-  // A question with buttons, under its own key.
-  const showAsk = useCallback((key: string, text: string, actions: NonNullable<Notice['actions']>) => {
-    const note: Notice = { id: ++noteId.current, key, text, problem: false, actions };
+  // A question with buttons, under its own key (a problem with buttons in red).
+  const showAsk = useCallback((key: string, text: string, actions: NonNullable<Notice['actions']>, problem = false) => {
+    const note: Notice = { id: ++noteId.current, key, text, problem, actions };
     setNotes((list) => keepShown([...list.filter((n) => n.key !== key), note]));
   }, []);
   // A problem as a notice. The one saying there is no Python for Qiskit code
@@ -509,6 +512,34 @@ export function Window(props: {
   );
   // Round 1 of v0.5 step 6: a scene's notices (src/looks/git.ts).
   useEffect(() => gitLookNotices(showNote, showAsk), [showNote, showAsk]);
+  // Git sync (v0.5 step 6, src/git/docSync.ts): what a sync says, and the
+  // tags on the blocks that came in, taken once this window's editor is up
+  // (a merge makes the window again).
+  const gitStatus = useSyncExternalStore(gitSync.subscribe, gitSync.getStatus);
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !gitSync.hasWaiting()) return;
+    for (const n of gitSync.takeNotes()) {
+      if (n.action) showAsk('git-sync', n.text, [n.action], n.problem);
+      else showNote(n.text, n.problem, 'git-sync');
+    }
+    const marks = gitSync.takeMarks();
+    if (marks) {
+      const ids: string[] = [];
+      editor.state.doc.forEach((node) => void ids.push(node.attrs.id as string));
+      setGitMarks(
+        editor,
+        marks.blocks.filter((b) => ids[b.at]).map((b) => ({ id: ids[b.at], came: b.came })),
+      );
+    }
+  }, [editor, gitSync, gitStatus, showNote, showAsk]);
+  // A login asked for during a sync: the Document panel opens at its Sync
+  // part, where the card is.
+  const [seenAsk, setSeenAsk] = useState(gitStatus.showPanel);
+  if (seenAsk !== gitStatus.showPanel) {
+    setSeenAsk(gitStatus.showPanel);
+    setRefsPanel(false);
+    setDocPanel({ field: null, fromPage: false, toSync: true });
+  }
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const onCloseNotice = useRef<Map<string, () => void>>(new Map());
   const closeNotice = useCallback((key: string) => {
@@ -1203,6 +1234,28 @@ export function Window(props: {
     return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
   }, [editor]);
 
+  // File > Sync (v0.5 step 6): Sync for a document that syncs; for one that
+  // doesn't, the Document panel at Sync with a Git address…. In a plain
+  // browser the checks call it as `window.qutexSyncMenu`.
+  useEffect(() => {
+    const act = () => {
+      if (gitSync.getStatus().git?.url) void gitSync.sync();
+      else {
+        setRefsPanel(false);
+        setDocPanel({ field: null, fromPage: false, toSync: true });
+        gitSync.openConnect();
+      }
+    };
+    if (!isTauri()) {
+      if (!import.meta.env.DEV) return;
+      const w = window as unknown as { qutexSyncMenu?: () => void };
+      w.qutexSyncMenu = act;
+      return () => void delete w.qutexSyncMenu;
+    }
+    const stop = listenHere('menu-sync', act);
+    return () => void stop.then((unlisten) => unlisten());
+  }, [gitSync]);
+
   // What circuit blocks need from the window.
   const rawTexts = useEditorState({
     editor,
@@ -1362,7 +1415,18 @@ export function Window(props: {
         </main>
         {/* The Document panel takes a column on the right, in place of the right pane. */}
         {docPanel && (
-          <DocumentPanel preamble={preamble} onChange={setPreamble} front={frontNow} onFront={changeFront} field={docPanel.field} onClose={closeDocPanel} />
+          <DocumentPanel
+            preamble={preamble}
+            onChange={setPreamble}
+            front={frontNow}
+            onFront={changeFront}
+            field={docPanel.field}
+            onClose={closeDocPanel}
+            sync={gitSync}
+            name={status.name}
+            saved={status.path !== null}
+            toSync={docPanel.toSync}
+          />
         )}
         {refsPanel && !docPanel && (
           <ReferencesPanel
@@ -1406,7 +1470,7 @@ export function Window(props: {
       </CircuitContext.Provider>
       {dropLine && <div className="drop-line" style={dropLine} aria-hidden />}
       <Notices notices={notices} onClose={closeNotice} ref={noticesEl} />
-      <StatusBar session={session} compiler={compiler} pages={pdfDoc?.numPages ?? null} />
+      <StatusBar session={session} compiler={compiler} sync={gitSync} pages={pdfDoc?.numPages ?? null} />
     </div>
   );
 }

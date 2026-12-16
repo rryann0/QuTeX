@@ -13,9 +13,11 @@ import { listen } from '@tauri-apps/api/event';
 // What a window shows first: the app's first window looks for unsaved
 // changes kept from last time; a window made for a file opens it; 'pick' is
 // the home screen with the Open dialog over it (File > Open… with no
-// document window in front); 'sample', a sample as it is built in (a window
-// open when QuTeX last quit, opened again at start).
-export type Start = { kind: 'first' } | { kind: 'home' } | { kind: 'pick' } | { kind: 'open'; path: string } | { kind: 'sample'; name: string };
+// document window in front); 'git', the home screen with Open from Git…'s
+// card open (File > Open from Git… with no home window); 'sample', a sample
+// as it is built in (a window open when QuTeX last quit, opened again at
+// start).
+export type Start = { kind: 'first' } | { kind: 'home' } | { kind: 'pick' } | { kind: 'git' } | { kind: 'open'; path: string } | { kind: 'sample'; name: string };
 
 export interface Windows {
   start(): Promise<Start>;
@@ -26,7 +28,7 @@ export interface Windows {
   // Opens the file in a window of its own, or brings forward the one that
   // shows it. Throws why it can't be opened.
   open(path: string): Promise<void>;
-  // The home screen's window, made or brought forward (⌘N, the Home button).
+  // The home screen's window, made or brought forward (⌘N).
   home(): Promise<void>;
   // A sample in a window of its own (Open in New Window in its Recent menu),
   // or the window that shows it brought forward.

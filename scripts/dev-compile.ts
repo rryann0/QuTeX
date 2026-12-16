@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { importImage, readImage } from './dev-images.ts';
 import * as python from './dev-python.ts';
+import * as git from './dev-git.ts';
 import { cacheReady as ready, devCache, prepareCache as prepareTectonic, binaryPath as tectonicPath, VERSION as TECTONIC_VERSION } from './tectonic.ts';
 
 const TEX_DIRS = ['/Library/TeX/texbin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/texbin'];
@@ -339,6 +340,15 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (url.pathname === '/bloch-draw') return json(res, (await python.drawBloch(r.doc, r.figure, r.v)) ?? null);
       if (url.pathname === '/qiskit-run') return json(res, await python.runQiskit(r.code));
       if (url.pathname === '/free-figure') return json(res, python.freeFigure(r.doc, r.stem, r.taken));
+    }
+    // Git sync (dev-git.ts): the app's own Rust, through a Cargo example.
+    if (url.pathname === '/git-got') return json(res, git.progress());
+    if (url.pathname === '/git' || url.pathname === '/git-file' || url.pathname === '/git-test') {
+      if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json') throw new Error('Send JSON.');
+      const r = JSON.parse(await body(req));
+      if (url.pathname === '/git') return json(res, await git.call(r));
+      if (url.pathname === '/git-file') return json(res, git.file(r));
+      return json(res, git.test(r));
     }
     // The .bib beside a document (src/file/bib.ts): read and written on the
     // real disk, as BibTeX reads it there. Only .bib files, by full path.

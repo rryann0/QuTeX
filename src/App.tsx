@@ -30,6 +30,9 @@ import { Session } from './file/session.ts';
 import { fakeWindows, listenHere, sampleKey, tauriWindows } from './file/windows.ts';
 import type { Windows } from './file/windows.ts';
 import { Compiler } from './compile/compiler.ts';
+import { DocSync } from './git/docSync.ts';
+import { devPages, git, setFakeDisk } from './git/api.ts';
+import { openSettings } from './settings.ts';
 import { devBuilder, tauriBuilder } from './compile/backend.ts';
 import type { Builder } from './compile/backend.ts';
 import { compileState } from './compile/status.ts';
@@ -59,6 +62,7 @@ const TEMPLATES: Record<TemplateKind, string> = { paper: paperTemplate, homework
 interface Shown {
   session: Session;
   compiler: Compiler;
+  sync: DocSync; // Git sync (v0.5 step 6), kept through reloads as the compiler is
   doc: TexDocument; // the text shown, as blocks
   serial: number; // a new editor for every file opened or reloaded
   place: Place | null; // where the new editor puts the cursor and scrolls to
@@ -75,6 +79,7 @@ const dialogs: Dialogs = fake ? fake.dialogs : tauriDialogs;
 const builder: Builder = fake ? devBuilder(fake.placed) : tauriBuilder;
 const windows: Windows = fake ? fakeWindows(fake.windows, fake.elsewhere) : tauriWindows;
 const files: FileActions = fake ? fakeFiles(fake) : tauriFiles;
+if (fake) setFakeDisk(fake);
 const showMenu: ShowMenu = fake ? fakeMenu(fake) : macMenu;
 const readPdf = (path: string) => builder.readPdf(path);
 // Circuits' pictures, kept while the app runs, whichever document shows them.
@@ -119,9 +124,17 @@ async function layoutFor(path: string | null, name: string): Promise<LayoutName>
   return openingLayout(await layoutMode(), kept === 'panes' || kept === 'page' ? kept : null);
 }
 
+function docSync(session: Session): DocSync {
+  const s = new DocSync(session, git);
+  s.openSettings = () => openSettings('sync');
+  s.confirmFirst = (name, address) => dialogs.firstSync(name, address);
+  return s;
+}
+
 const shownFor = (session: Session, text: string, layout: LayoutName, panel: FieldName | null = null): Shown => ({
   session,
   compiler: new Compiler(builder, session),
+  sync: docSync(session),
   doc: readDocument(text),
   serial: ++serial,
   place: null,
@@ -198,10 +211,12 @@ export function App() {
   const [recent, setRecent] = useState<RecentFile[] | null>(null);
   const [looked, setLooked] = useState(0); // the home window came forward: read Recent again
   const [hidden, setHidden] = useState<string[]>([]); // samples taken off the home screen
+  const [gitAsk, setGitAsk] = useState(0); // File > Open from Git…: the home screen's card opens
 
   useEffect(() => {
     show = (next) => {
       if (latest && latest.compiler !== next?.compiler) latest.compiler.dispose();
+      if (latest && latest.sync !== next?.sync) latest.sync.dispose();
       latest = next;
       setShown(next);
     };
@@ -325,15 +340,16 @@ export function App() {
     show(shownFor(newSession(path, name, opened.text, opened.stamp), text, await layoutFor(path, name), panel));
   }, []);
 
-  // ⌘N and the Home button: the home screen's window, brought forward or
-  // made (the back end does ⌘N itself; this is the button's way).
+  // ⌘N: the home screen's window, brought forward or made. The back end
+  // does ⌘N itself; this is its way for the checks in a plain browser.
   const goHome = useCallback(async () => {
     await windows.home().catch((e) => dialogs.problem('Couldn’t open the home screen', String(e)));
   }, []);
 
-  // For the checks in a plain browser, where the page is one window: the
-  // home screen here, once the document shown is closed, as ⌘N did before
-  // v0.4 step 4.
+  // The Home button: the home screen in this window, once the document
+  // shown is closed, which may ask about its unsaved changes (his ask of
+  // 2026-12-15; from v0.4 step 4 it opened the home window, as ⌘N does).
+  // The back end closes the document's PDF window (window_shows).
   const homeHere = useCallback(async () => {
     if (!latest || !(await closeShown())) return;
     show(null);
@@ -390,6 +406,7 @@ export function App() {
       if (start.kind === 'open') return openPath(start.path);
       if (start.kind === 'sample') return openSample(start.name);
       if (start.kind === 'pick') return pickAndOpen();
+      if (start.kind === 'git') return setGitAsk((n) => n + 1);
       if (start.kind === 'home') return;
       const [copy] = await disk.recoveries().catch(() => [] as Recovery[]);
       if (!copy) return;
@@ -420,6 +437,8 @@ export function App() {
     const win = getCurrentWindow();
     const stops = [
       listenHere('menu-open', () => void openFromMenu()),
+      // File > Open from Git…: the back end sends it to the home window alone.
+      listenHere('menu-open-git', () => setGitAsk((n) => n + 1)),
       listenHere('menu-save', () => void latest?.session.save('user')),
       listenHere('menu-compile', () => latest?.compiler.compileNow()),
       // From the home window's Recent menu, for the file this window shows.
@@ -470,10 +489,13 @@ export function App() {
       fake,
       session: () => latest!.session,
       compiler: () => latest!.compiler,
+      gitSync: () => latest!.sync,
+      gitPages: () => [...devPages],
       setLayout: onLayout,
       open: openPath,
       home: homeHere,
       homeWindow: goHome,
+      openGitMenu: () => setGitAsk((n) => n + 1),
       openMenu: openFromMenu,
       showSample: (name = 'grover-sample.tex') => openSample(name),
       setAutosave: (on) => {
@@ -504,9 +526,10 @@ export function App() {
         onSample={openSample}
         files={rowFiles}
         showMenu={showMenu}
+        gitAsk={gitAsk}
       />
     );
-  return <DocumentView shown={shown} onLayout={onLayout} onHome={() => void goHome()} />;
+  return <DocumentView shown={shown} onLayout={onLayout} onHome={() => void homeHere()} />;
 }
 
 function HomeView(props: Parameters<typeof Home>[0]) {
@@ -526,6 +549,7 @@ function DocumentView({ shown, onLayout, onHome }: { shown: Shown; onLayout: (l:
       key={shown.serial}
       session={shown.session}
       compiler={shown.compiler}
+      sync={shown.sync}
       doc={shown.doc}
       place={shown.place}
       layout={shown.layout}
@@ -590,12 +614,15 @@ export interface DevHooks {
     fake: NonNullable<typeof fake>;
     session: () => Session;
     open: (path: string) => Promise<void>; // here, as from the home screen
-    home: () => Promise<void>; // the home screen here, once the document is closed (as ⌘N did before v0.4 step 4)
-    homeWindow: () => Promise<void>; // ⌘N and the Home button: the home window, logged in fake.windows
+    home: () => Promise<void>; // the Home button: the home screen here, once the document is closed
+    homeWindow: () => Promise<void>; // ⌘N: the home window, logged in fake.windows
     openMenu: () => Promise<void>; // File > Open…
+    openGitMenu: () => void; // File > Open from Git…, as the home window hears it
     showSample: (name?: string) => Promise<void>;
     setAutosave: (on: boolean) => void;
     compiler: () => Compiler;
+    gitSync: () => DocSync; // the shown document's Git sync (v0.5 step 6)
+    gitPages: () => string[]; // pages Git sync would have opened in the browser
     setLayout: (layout: LayoutName) => void;
     opened: () => string[]; // pages the app would have opened in the browser
     refreshPython: (again: boolean) => Promise<void>; // asks which Python again, as the window coming forward does

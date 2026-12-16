@@ -34,6 +34,9 @@ pub enum Start {
     /// The home screen with the Open dialog over it: File > Open… with no
     /// document window in front.
     Pick,
+    /// The home screen with Open from Git…'s card open: File > Open from
+    /// Git… with no home window (v0.5 step 6).
+    Git,
     Open { path: String },
     /// A sample, as it is built into QuTeX (a window reopened at start).
     Sample { name: String },
@@ -478,6 +481,20 @@ pub fn open_picking<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     }
 }
 
+/// File > Open from Git… (v0.5 step 6, his pick of 2026-12-15): the home
+/// window, brought forward with its Open from Git… card open, or made with
+/// it open. A project is got only from there (his pick of 2026-12-15).
+pub fn open_git<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let home = registry(app).home();
+    match home {
+        Some(label) => {
+            bring(app, &label);
+            app.emit_to(label.as_str(), "menu-open-git", ()).map_err(|e| e.to_string())
+        }
+        None => make(app, Start::Git, None),
+    }
+}
+
 /// Opens the `.tex` file at `path` in a window of its own, or brings forward
 /// the window that shows it. Says why when the file can't be opened, before
 /// any window is made.
@@ -630,6 +647,14 @@ fn reply<R: Runtime>(app: &AppHandle<R>, quit: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn starts_reach_the_page_by_kind() {
+        // src/file/windows.ts, `Start`, reads these.
+        assert_eq!(serde_json::to_string(&Start::Git).unwrap(), r#"{"kind":"git"}"#);
+        assert_eq!(serde_json::to_string(&Start::Pick).unwrap(), r#"{"kind":"pick"}"#);
+        assert_eq!(serde_json::to_string(&Start::Open { path: "/a.tex".into() }).unwrap(), r#"{"kind":"open","path":"/a.tex"}"#);
+    }
 
     fn open(r: &mut Registry, key: Option<&str>) -> String {
         let label = r.add(Start::Home, key.map(String::from));

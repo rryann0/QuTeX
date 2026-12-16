@@ -80,3 +80,101 @@ describe('the words that differ', () => {
     expect(same('“quoted”')).toBe("``quoted''");
   });
 });
+
+// ---- Part a: the document's files, the commit message, the wording --------------
+
+import { docFiles } from '../src/git/files.ts';
+import { blockChanges, cameText, commitMessage } from '../src/git/changes.ts';
+import { problemText } from '../src/git/problems.ts';
+import { remoteOf, shownAddress } from '../src/git/docSync.ts';
+import grover from './fixtures/grover-sample.tex?raw';
+
+describe('docFiles', () => {
+  it('lists the .tex, its .bib files, its images and the files it brings in, from the document’s folder', () => {
+    const text = [
+      '\\documentclass{article}',
+      '\\addbibresource[label=x]{more.bib}',
+      '% \\includegraphics{commented-out}',
+      '\\begin{document}',
+      '\\includegraphics[width=0.8\\linewidth]{figures/bloch-1.pdf}',
+      '\\includegraphics{figures/circuit}',
+      '\\input{part}',
+      '\\include{chapters/two.tex}',
+      '\\includegraphics{/abs/plot.png}',
+      '\\bibliography{refs, other}',
+      '\\end{document}',
+    ].join('\n');
+    expect(docFiles('/p/paper.tex', text)).toEqual([
+      '/p/paper.tex',
+      '/p/refs.bib',
+      '/p/other.bib',
+      '/p/more.bib',
+      '/p/figures/bloch-1.pdf',
+      '/p/figures/circuit.pdf',
+      '/p/figures/circuit.png',
+      '/p/figures/circuit.jpg',
+      '/p/figures/circuit.jpeg',
+      '/p/figures/circuit.eps',
+      '/abs/plot.png',
+      '/p/part.tex',
+      '/p/chapters/two.tex',
+    ]);
+  });
+  it('leaves out names made by macros', () => {
+    expect(docFiles('/p/a.tex', '\\includegraphics{\\figdir/x}\\includegraphics{#1}')).toEqual(['/p/a.tex']);
+  });
+});
+
+describe('blockChanges and the messages from them', () => {
+  const para = 'We are given $N = 2^n$ items, one of which is marked.';
+  it('names a paragraph by its section, an equation by its number, and a figure by its number', () => {
+    const after = grover.replace(para, 'We are given $N = 2^n$ items, exactly one of which is marked.').replace('D = 2\\ket{s}\\bra{s} - I.', 'D = 2\\ket{s}\\bra{s} - \\mathbb{1}.');
+    const changes = blockChanges(grover, after);
+    expect(changes.map((c) => `${c.verb} ${c.name}`)).toEqual(['changed a paragraph in “The search problem”', 'changed equation (2)']);
+    expect(commitMessage(changes)).toBe('Changed a paragraph in “The search problem” and equation (2)');
+  });
+  it('says what was added and removed, with each block’s place in the newer version', () => {
+    const after = grover.replace('\\section{One iteration}\n\n', '\\section{One iteration}\n\nA new paragraph.\n\n').replace(/\nAfter \$k\$ iterations[^\n]*\n/, '\n');
+    const changes = blockChanges(grover, after);
+    expect(changes.map((c) => `${c.verb} ${c.name}`)).toEqual(['added a paragraph in “One iteration”', 'removed a paragraph in “One iteration”']);
+    const added = changes[0];
+    expect(added.at).not.toBeNull();
+    expect(commitMessage(changes)).toBe('Added a paragraph in “One iteration”; removed a paragraph in “One iteration”');
+  });
+  it('names the preamble and the title block, and counts more than four by kind', () => {
+    const after = grover.replace('\\usepackage{amsmath}', '\\usepackage{amsmath,amssymb}').replace("\\title{Grover's search on two qubits}", "\\title{Grover's search}");
+    expect(commitMessage(blockChanges(grover, after))).toBe('Changed the preamble');
+    let many = grover;
+    for (const w of ['We are given', 'Start from', 'Each iteration', 'After $k$', 'The circuit in']) many = many.replace(w, `${w} (changed)`);
+    expect(commitMessage(blockChanges(grover, many))).toBe('Changed 5 paragraphs');
+    expect(commitMessage(blockChanges(grover, grover))).toBe('');
+  });
+  it('says what came in, with other files after the blocks', () => {
+    const changes = blockChanges(grover, grover.replace(para, para.replace('marked', 'flagged')));
+    expect(cameText(changes, ['refs.bib'])).toBe('a paragraph in “The search problem” and refs.bib');
+    expect(cameText([], ['a.pdf', 'b.pdf', 'c.pdf', 'd.pdf'])).toBe('4 other files');
+  });
+});
+
+describe('problemText and remoteOf', () => {
+  it('puts each problem in words, naming the other side', () => {
+    expect(problemText({ kind: 'clash', files: ['main.tex'] }, 'Overleaf')).toBe('main.tex changed in the same lines here and on Overleaf. Nothing here was changed: your version is kept, and nothing was sent.');
+    expect(problemText({ kind: 'unreachable', host: 'git.overleaf.com', why: 'x' }, 'Overleaf')).toBe('QuTeX couldn’t reach git.overleaf.com. Your changes are saved on this Mac; Sync again once you’re online.');
+    expect(problemText({ kind: 'in-the-way', files: ['figures/x.pdf'] }, 'GitHub')).toBe('GitHub added figures/x.pdf, which is here already but not in Git. Move or rename yours, then Sync again.');
+    expect(problemText({ kind: 'other', message: 'Something broke' }, 'x')).toBe('Something broke.');
+  });
+  it('names a remote by its service, else its server', () => {
+    expect(remoteOf('https://git.overleaf.com/6571a2c4e9f1b0a3d2c8e4f7').label).toBe('Overleaf');
+    expect(remoteOf('http://127.0.0.1:8123/paper.git').label).toBe('127.0.0.1');
+    expect(remoteOf('git@git.example.org:group/paper.git').label).toBe('git.example.org');
+    expect(remoteOf('file:///tmp/paper.git').label).toBe('the other copy');
+  });
+  it('names the address in the first Sync’s question without its scheme, login or .git', () => {
+    expect(shownAddress('https://github.com/rryann0/QuTeX.git')).toBe('github.com/rryann0/QuTeX');
+    expect(shownAddress('https://student:secret@gitlab.example.edu/group/paper.git/')).toBe('gitlab.example.edu/group/paper');
+    expect(shownAddress('git@github.com:rryann0/QuTeX.git')).toBe('github.com:rryann0/QuTeX');
+    expect(shownAddress('ssh://git@git.example.org:2222/paper')).toBe('git.example.org:2222/paper');
+    expect(shownAddress('https://git.overleaf.com/6571a2c4e9f1b0a3d2c8e4f7')).toBe('git.overleaf.com/6571a2c4e9f1b0a3d2c8e4f7');
+    expect(shownAddress('http://127.0.0.1:8941/grover.git')).toBe('127.0.0.1:8941/grover');
+  });
+});

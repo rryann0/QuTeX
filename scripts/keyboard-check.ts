@@ -424,13 +424,17 @@ try {
     }
   }
   console.log(`Settings tabs by arrow keys: ${tabs.join(', ')}`);
-  if (tabs.join() !== 'TeX,Python,General,Python,General,Python') failures++;
+  if (tabs.join() !== 'TeX,Python,Sync,Sync,General,Sync') failures++;
   await page.goto('http://localhost:1422/?window=settings&pane=tex');
   await page.waitForSelector('.settings-window input[name="tex"]:checked, .settings-window .tex-line');
   await pass('the Settings window, TeX');
   await page.goto('http://localhost:1422/?window=settings&pane=python');
   await page.waitForFunction(() => !document.querySelector('.python-line')?.textContent?.startsWith('Looking'), null, { timeout: 30000 });
   await pass('the Settings window, Python');
+  await page.goto('http://localhost:1422/?window=settings&pane=sync');
+  await page.waitForSelector('.settings-window label.field input');
+  await page.waitForTimeout(300); // its settings, from the dev server
+  await pass('the Settings window, Sync');
 
   console.log(`problems: ${failures}`);
 } finally {

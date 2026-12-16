@@ -122,6 +122,10 @@ export function makeFake(): Fake {
       asked.push(wording.trash(name, pdf).title);
       return answer<'both' | 'tex' | 'cancel'>('cancel');
     },
+    async firstSync(name, address) {
+      asked.push(wording.firstSync(name, address).title);
+      return answer<'sync' | 'cancel'>('sync') === 'sync';
+    },
   };
 
   return {
