@@ -16,7 +16,9 @@
 // - No text on it can be selected (styles.css).
 
 import { useEffect, useRef, useState } from 'react';
-import { Ellipsis, FileText, FolderOpen, Settings } from 'lucide-react';
+import { Ellipsis, FileText, FolderGit2, FolderOpen, Settings } from 'lucide-react';
+import { GitCard } from './GitCard.tsx';
+import { gitScene, lookHomeCard } from '../looks/git.ts';
 import type { RowAction, ShowMenu } from './RecentMenu.tsx';
 import { openSettings } from '../settings.ts';
 import type { RecentFile } from '../file/backend.ts';
@@ -192,6 +194,8 @@ export function Home(props: {
           <div className="home-row">
             <h1>New document</h1>
             <div className="spacer" />
+            {/* Round 1 of v0.5 step 6: Open from Git… and its card, with sample states (src/looks/git.ts). */}
+            {gitScene && <span className="home-git"><button type="button" tabIndex={0} className="text-btn bordered"><FolderGit2 size={15} aria-hidden /> Open from Git…</button>{lookHomeCard() && <GitCard card={lookHomeCard()!} className="home-git-card" />}</span>}
             <button type="button" tabIndex={0} className="text-btn bordered" onClick={props.onOpen}>
               <FolderOpen size={15} aria-hidden /> Open…
               <kbd>⌘O</kbd>

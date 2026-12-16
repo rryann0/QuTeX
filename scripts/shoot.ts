@@ -23,6 +23,7 @@
 //   node scripts/shoot.ts v0.5-step-2 theorems  v0.5 step 2: theorem blocks beside each setup's PDF, and changed in place
 //   node scripts/shoot.ts v0.5-step-3-round-2 sync  v0.5 step 3: going between the PDF and the text (look B, his pick)
 //   node scripts/shoot.ts v0.5-step-5 python  v0.5 step 5: QuTeX's own Python in Settings, a sphere's place, the Qiskit card and the paste note, each state real (a real download through the dev server)
+//   node scripts/shoot.ts v0.5-step-6-round-1 git  v0.5 step 6, round 1: Git sync's screens in sample states (?git=<scene>)
 //   node scripts/shoot.ts v0.5-step-4 tables  v0.5 step 4: table blocks beside each class's PDF, their toolbar, and cells kept as LaTeX drawn as printed (round 1, with look B: v0.5-step-4-round-1)
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
@@ -3368,7 +3369,91 @@ const tables: CompileShot[] = [
     run: inGates,
   },
 ];
-const compileShots = only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
+// Round 1 of v0.5 step 6: Git sync's screens, each in a sample state set by
+// ?git=<scene> (src/looks/git.ts). Nothing goes online or touches Git.
+const GIT_PATH = '~/Documents/Papers/grover.tex';
+async function gitDoc(page: Page, text = SMALL) {
+  await inPage(page, (q, [p, t]: string[]) => {
+    q.fake.put(p, t);
+    return q.open(p);
+  }, [GIT_PATH, text]);
+  await page.waitForSelector('.titlebar .docname:has-text("grover.tex")');
+  await page.waitForSelector('.b-title-view');
+  await compiledNow(page);
+}
+const gitMarks = (page: Page) => page.evaluate(() => {
+  const w = window as unknown as { qutexGitLook: (e: unknown) => void; qutexEditor: unknown };
+  w.qutexGitLook(w.qutexEditor);
+});
+const gitHome = (scene: string, png: string, about: string): CompileShot => ({
+  png,
+  about,
+  url: `?git=${scene}`,
+  run: async (page) => {
+    await fillRecent(page);
+    await page.mouse.move(1400, 900);
+  },
+});
+const gitWindow = (scene: string, png: string, about: string, more?: (page: Page) => Promise<void>, text?: string): CompileShot => ({
+  png,
+  about,
+  url: `?git=${scene}`,
+  run: async (page) => {
+    await gitDoc(page, text);
+    await more?.(page);
+    await page.mouse.move(1400, 600);
+  },
+});
+const gitSettings = (scene: string, png: string, about: string): CompileShot => ({
+  png,
+  about,
+  width: 460,
+  height: 900,
+  url: `?window=settings&pane=sync&git=${scene}`,
+  run: async (page) => {
+    await page.waitForSelector('.settings-tab[aria-selected="true"]');
+    const need = await page.evaluate(() => {
+      const box = document.querySelector<HTMLElement>('.settings-pane')!;
+      return Math.ceil(box.lastElementChild!.getBoundingClientRect().bottom + box.scrollTop + parseFloat(getComputedStyle(box).paddingBottom));
+    });
+    await page.setViewportSize({ width: 460, height: need });
+  },
+});
+const CLASH_TEXT = SMALL.replace('Checking items one at a time takes', 'A classical search checks them one at a time and takes');
+const git: CompileShot[] = [
+  gitHome('home', 'home.png', 'The home screen: Open from Git… beside Open…. It opens a project from Overleaf, GitHub or any Git server into a folder on this Mac.'),
+  gitHome('open', 'open.png', 'Open from Git… pressed, not signed in to GitHub: a link to paste, Sign in with GitHub… to pick from your repositories instead, and the folder it goes in. Open waits for a link.'),
+  gitHome('open-overleaf', 'open-overleaf.png', 'An Overleaf project’s address pasted, as the browser shows it (sample id): QuTeX reads it as an Overleaf project and says its Git needs the owner’s paid plan. The folder name comes from the link and can be changed.'),
+  gitHome('token', 'token.png', 'Open pressed: Overleaf asks for its Git token, as Overleaf’s Git does. Where to make one in Overleaf, and that it is kept in macOS’s Keychain. (Sample: a token typed.)'),
+  gitHome('token-refused', 'token-refused.png', 'The same card when Overleaf refused the token: why it may have been refused, in red, and the field empty again.'),
+  gitHome('code', 'code.png', 'Sign in with GitHub…: QuTeX opens github.com/login/device in the browser and shows the code to type there (GitHub’s own example code), then waits. Needs the OAuth app registered under his account.'),
+  gitHome('open-github', 'open-github.png', 'Signed in to GitHub (sample account a-student): the person’s repositories to pick from, with Find; the link field still works for Overleaf or another server.'),
+  gitHome('getting', 'getting.png', 'Open pressed: the project coming down, with Stop. Once it is down, the document opens in its own window.'),
+  gitWindow('synced', 'synced.png', 'A document that syncs with Overleaf: Sync in the status bar, beside saving, and when it last synced. The sample page, opened from ~/Documents/Papers.'),
+  gitWindow('changed', 'changed.png', 'Saved changes here that Overleaf doesn’t have yet: the status bar says so. Sync sends them.'),
+  gitWindow('incoming', 'incoming.png', 'QuTeX looked (when the document opened, and every 5 minutes) and found changes on Overleaf: Sync turns blue and the status bar says so. Nothing is merged until Sync is pressed.'),
+  gitWindow('syncing', 'syncing.png', 'Sync pressed: sending this side’s changes and bringing in Overleaf’s.'),
+  gitWindow('merged', 'merged.png', 'Synced: Overleaf’s changes are in the document (here a paragraph of “One iteration” and Figure 1), each marked in the margin until it is edited here or the next sync, and a note says what came in.', async (page) => {
+    await gitMarks(page);
+    await page.locator('.notice').first().waitFor();
+    await page.evaluate(() => document.querySelector('.came-in')?.scrollIntoView({ block: 'center' }));
+  }),
+  gitWindow('clash', 'clash.png', 'The first paragraph changed here and on Overleaf (sample changes): this side’s version stays in place, marked Yours; Overleaf’s is under it as the PDF prints it, with who and when; the words that differ are marked in both. Keep yours or Keep Overleaf’s settles it; the status bar asks for a pick, and Sync waits.', async (page) => {
+    await gitMarks(page);
+    await page.locator('.notice').first().waitFor();
+  }, CLASH_TEXT),
+  gitWindow('failed', 'failed.png', 'No internet: the status bar says “Couldn’t sync” in red, and a note says why and that the changes are saved here.', async (page) => {
+    await page.locator('.notice').first().waitFor();
+  }),
+  gitWindow('panel-off', 'panel-off.png', 'A document on this Mac that doesn’t sync: the Document panel (the file name in the toolbar) starts with Sync, Put on GitHub… and Sync with a Git address…. The status bar shows no Sync until it syncs.', openPanel),
+  gitWindow('put', 'put.png', 'Put on GitHub… (signed in): a new repository under the person’s account, private unless Public is picked; what goes in it.', openPanel),
+  gitWindow('connect', 'connect.png', 'Sync with a Git address…: an Overleaf project’s address (or any Git address) for a document already on this Mac. A repository that already has files is shown first and asked about.', openPanel),
+  gitWindow('panel-synced', 'panel-synced.png', 'The Document panel of a document that syncs: where it syncs with, when it last did, Sync now, and the project’s page on Overleaf.', openPanel),
+  gitSettings('settings', 'settings.png', 'Settings’ new Sync pane, signed in to GitHub (sample account): Sign out; the name each sync is saved under, with GitHub’s private address for the email; the logins kept in macOS’s Keychain, each with Forget.'),
+  gitSettings('settings-out', 'settings-out.png', 'The Sync pane signed out: Sign in with GitHub…, and an email typed by hand.'),
+  { ...gitWindow('narrow', 'narrow.png', 'Half his screen, 735 wide: the status bar with Sync, the save state first. What doesn’t fit is cut at the right, as before.'), width: 735 },
+];
+const compileShots = only === 'git' ? git : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const devPost = (route: string, body: object) =>

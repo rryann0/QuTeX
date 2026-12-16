@@ -27,6 +27,8 @@ import type { FieldName } from '../latex/preamble.ts';
 import { APS_JOURNALS, JOURNAL_NAMES, asJournal, authorForm, hasEmail, lookOf, readAuthors, setAuthors, setClassOption } from '../latex/front.ts';
 import type { Author, AuthorForm, Look } from '../latex/front.ts';
 import { lineContentEnd } from '../latex/scan.ts';
+import { SyncSection } from './SyncSection.tsx';
+import { LOOK_NOW, gitScene, lookGithubLogin, lookPanelCard, lookSync } from '../looks/git.ts';
 
 const LABELS: Record<FieldName, string> = { title: 'Title', author: 'Author', date: 'Date' };
 const HINTS: Partial<Record<FieldName, string>> = {
@@ -500,6 +502,8 @@ export function DocumentPanel(props: {
       <p className="muted">This file has no preamble: it has no \begin{'{document}'}, as with a part of a document meant for \input.</p>
     ) : (
       <>
+        {/* Round 1 of v0.5 step 6: the document's sync, with sample states (src/looks/git.ts). */}
+        {gitScene && <SyncSection status={lookSync()} now={LOOK_NOW} github={lookGithubLogin()} card={lookPanelCard()} />}
         <LayoutFields look={lookOf(preamble)} onPick={pickLayout} />
         {fields.filter((f) => f.name === 'title').map(field)}
         {list ? (

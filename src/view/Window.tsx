@@ -105,6 +105,7 @@ import { changeReferences, insertReferences, referencesAt } from '../editor/refe
 import { labelRenameNote } from '../editor/labels.ts';
 import { setNumbering } from '../editor/plugins.ts';
 import type { Notice } from './Notices.tsx';
+import { gitLookNotices } from '../looks/git.ts';
 import type { BibFiles } from '../file/bib.ts';
 
 const NOTES_SHOWN = 3; // the newest notes, when several are up at once
@@ -506,6 +507,8 @@ export function Window(props: {
     },
     [showNote],
   );
+  // Round 1 of v0.5 step 6: a scene's notices (src/looks/git.ts).
+  useEffect(() => gitLookNotices(showNote, showAsk), [showNote, showAsk]);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const onCloseNotice = useRef<Map<string, () => void>>(new Map());
   const closeNotice = useCallback((key: string) => {

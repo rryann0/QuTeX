@@ -39,6 +39,7 @@ import { tableEditing } from '@tiptap/pm/tables';
 import { texCellsPlugin } from './texCells.ts';
 import { LabelRenames } from './labels.ts';
 import { SyncFlash } from './sync.ts';
+import { GitMarks } from './gitMarks.ts';
 
 // A block view's outer element carries what the CSS and the outline need:
 // the block's id, how it joins the block above, and its kind. Tiptap's React
@@ -131,6 +132,7 @@ export const appExtensions: AnyExtension[] = [
   LabelRenames,
   TexErrors,
   SyncFlash,
+  GitMarks,
   QuietSelection,
   Keys,
   UndoRedo,

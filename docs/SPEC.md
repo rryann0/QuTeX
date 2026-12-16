@@ -744,6 +744,20 @@ v0.5 step 3 (2026-12-09): a click in the PDF reaches the block it came from, and
 - Not done: marks are whole blocks, not words.
 - Tests: `tests/sync.test.ts` reads records stored in `tests/fixtures/sync/` (six fixtures, each by pdfLaTeX and by Tectonic, their paths made neutral; remade by `node scripts/sync-fixtures.ts`) and checks every body word of each PDF lands in a block whose lines hold it, that each such word is inside one of its block's boxes and not the record's other block's, and that the PDF's boxes for each block come back to that block. `npm run test:sync` (`node scripts/sync-check.ts [tectonic]`) clicks words in WebKit, in Three panes and in Page's PDF window, and checks the block and the word the cursor reaches, the bar, and Follow cursor kept across documents.
 
+## Git sync (v0.5 step 6, planned)
+
+Round 1 (2026-12-15, his picks on all of it) is pictures only: `screens/v0.5-step-6-round-1/index.html`, made from the real interface code in sample states by a development look (`?git=<scene>`, `src/looks/git.ts`). Nothing syncs yet. His picks of 2026-12-15 are in `docs/DECISIONS.md`; the research and sizes are in `docs/research-git.md`. What follows is round 1 as pictured, with his picks of 2026-12-15.
+
+- What it syncs with: any Git address. A link pasted is read as it is typed (`src/git/remote.ts`): an Overleaf project's page or its `git.overleaf.com` address (Overleaf's Git needs the project owner's paid plan, and the field says so), GitHub and GitLab addresses (https or SSH), and any other Git URL. A sign-in button for GitHub (GitHub's device flow: the person types a code QuTeX shows on github.com) lists their repositories and puts a document on GitHub as a new repository, private or public.
+- Where: Open from Git… on the home screen (a card with the address, the folder in Documents it goes to, and the GitHub list when signed in); the Document panel's Sync part (off: Put on GitHub… and Sync with a Git address…; on: where it syncs, the branch, when it last synced, Sync now and Open on GitHub or Overleaf); the status bar's Sync button and a line saying where the document stands ("Synced with Overleaf 2 min ago", "Your changes aren’t on Overleaf yet", "Overleaf has new changes", "Syncing with Overleaf…", "Pick a version: 1 paragraph", "Couldn’t sync"; `src/git/status.ts`); Settings' Sync pane (GitHub signed in or not, the name and email the history records, and the logins kept in macOS's Keychain, each with Forget).
+- When: Sync sends this Mac's changes and brings in the other side's. QuTeX also looks (without merging) when the document opens and every 5 minutes, and the status bar says when there are changes there.
+- What came in: after a sync, a notice says what changed there ("Synced with Overleaf. Changed there: a paragraph in “One iteration” and Figure 1, marked in the margin. Yours are sent."), and each block changed there has a green "Changed on Overleaf" tag in the margin. How long the tags stay is not settled.
+- Clashes: a block changed on both sides is outlined, with "Yours" on it, the other version under it with the words that differ marked (`src/git/words.ts`, word by word), and Keep yours or Keep Overleaf’s.
+- How: Git inside QuTeX, through libgit2 (the `git2` crate), which adds about 4.7 MB to the app; logins go in macOS's Keychain.
+- What Sync sends: the `.tex`, its `.bib` files and figures, and changes to files Git already tracks; never Compile's PDF or other new files in the folder. Each commit's message is written from the blocks that changed. Only the current branch is synced. Sync is also File > Sync in the menu bar.
+- A document in a Git folder that already has a remote shows Sync, and QuTeX goes online for it only after the first press. A clash is settled block by block; raw LaTeX blocks and the preamble are shown as LaTeX, and images are picked whole.
+- Built in three parts, each with its own STOP: (a) any address, (b) clashes, (c) GitHub's sign-in (with the `repo` scope, so private repositories work), the repository list and Put on GitHub.
+
 ## Roadmap
 
 v0.1, the block editor:

@@ -423,3 +423,21 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-10: An update that is stopped or fails leaves the one before in use, says so in Settings, and comes again at the next start; Settings has Update now beside Remove meanwhile. No notice in the document's window (mine).
 - 2026-12-10: QuTeX's own Python downloaded before updates were kept track of (his try of round 2), counts as up to date when its Python and Qiskit versions are the list's, so his copy isn't downloaded again (mine).
 - 2026-12-15: The update committed on `v0.5-step-5`, merged into `main` and pushed (his word: "yes commit merge and push").
+- 2026-12-15: v0.5 step 6 (Git sync) started on his word ("begin step 6"), on `v0.5-step-6` made from `main` at 9c275f9.
+- 2026-12-15: A document syncs with any Git address: Overleaf, GitHub, GitLab or a university server, by pasting the project's link (his pick, as mine). This widens the decision of 2026-12-05 again: QuTeX goes online for Tectonic's TeX files, for its own Python, and for the syncs the user sets up. Overleaf's Git needs the project owner's paid plan; QuTeX can't change that.
+- 2026-12-15: QuTeX has a Sign in with GitHub button, through GitHub's device flow (his pick; mine was not now). It needs a GitHub OAuth app registered under his account or an organization he makes, its client ID shipped inside QuTeX; he registers it himself, and nothing is built against a real one before he has.
+- 2026-12-15: A document syncs when Sync is pressed (saved changes sent, others' brought in, in one go); when it opens, and every few minutes while it's open, QuTeX checks for others' changes and says so without merging them (his pick, as mine).
+- 2026-12-15: Git is inside QuTeX (libgit2, through the `git2` crate with HTTPS and SSH), not the Mac's git, which needs Apple's Command Line Tools (his pick, as mine). Measured: 4.7 MB more in the app, 2.4 MB more zipped.
+- 2026-12-15: Round 1's look for Git sync, as pictured in `screens/v0.5-step-6-round-1/`, the green change bar beside a block changed on the other side included (his "ill take your picks for 1-12", all mine, for this line and the eleven below).
+- 2026-12-15: The GitHub OAuth app is registered under his personal account (it can move to an organization later): named QuTeX, homepage and callback URL https://github.com/rryann0/QuTeX, Enable Device Flow ticked. He registers it himself and sends the Client ID, which is public.
+- 2026-12-15: Sign in with GitHub asks for the `repo` scope, so private repositories work.
+- 2026-12-15: Sync sends the `.tex`, its `.bib` files and figures, and changes to files Git already tracks; never Compile's PDF or other new files in the folder.
+- 2026-12-15: QuTeX writes each commit's message from the blocks that changed.
+- 2026-12-15: A clash is settled block by block; raw LaTeX blocks and the preamble are shown as LaTeX; images and other binary files are picked whole.
+- 2026-12-15: Sync is in the status bar, and in the menu bar as File > Sync.
+- 2026-12-15: Sync is set up only from the Document panel, and a project is got only from Open from Git… on the home screen.
+- 2026-12-15: A document in a Git folder that already has a remote shows Sync, and QuTeX goes online for it only after the first press.
+- 2026-12-15: QuTeX checks for others' changes every 5 minutes while a synced document is open, with no setting.
+- 2026-12-15: Sync works on the current branch only.
+- 2026-12-15: Git sync is built in three parts, each ending at a STOP: (a) any address: get a project, sync, commit, push, logins kept in macOS's Keychain; (b) clashes block by block; (c) GitHub's sign-in, the repository list and Put on GitHub. They're tried against a Git server on this Mac; on GitHub or Overleaf only with his yes and his accounts (Overleaf's needs a paid plan).
+- 2026-12-15: Round 1 committed on `v0.5-step-6` (his word: "and commit").

@@ -4481,3 +4481,321 @@ table.tbl {
 .notice-acts .notice-act {
   margin-top: 0;
 }
+
+/* ---- Git sync (v0.5 step 6, round 1) ---------------------------------------
+   Sync in the status bar, the cards (Open from Git…, a server's login,
+   GitHub's code, Put on GitHub…), the Document panel's Sync part, Settings'
+   Sync pane, and the marks a sync leaves on blocks. */
+.sb-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none; /* in a narrow window the TeX and compile words are cut first */
+}
+.sb-btn {
+  height: 20px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  cursor: default;
+}
+.sb-btn:hover {
+  background: var(--hover);
+}
+.sb-btn:disabled {
+  color: var(--faint);
+  background: var(--bg);
+}
+.sb-btn.news {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.sb-sync-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sb-sync-line.news {
+  color: var(--accent);
+}
+.sb-sync-line.ask {
+  color: var(--k-raw);
+}
+
+.home-git {
+  position: relative;
+  display: inline-flex;
+  margin-right: 8px;
+}
+.git-card {
+  width: 460px;
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: left;
+}
+.home-git-card {
+  top: calc(100% + 6px);
+  right: 0;
+}
+.git-card input[type='password'] {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.git-card .text-btn.primary:disabled {
+  color: #fff;
+  background: var(--line-strong);
+}
+.git-said {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--muted);
+}
+.git-said svg {
+  flex: none;
+  color: var(--ok);
+  align-self: center;
+}
+.git-said.warn,
+.git-note.warn {
+  color: var(--danger);
+}
+.git-or {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.git-folder,
+.git-owner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.git-folder input,
+.git-owner input {
+  flex: 1;
+  min-width: 0;
+}
+.git-folder svg {
+  color: var(--muted);
+}
+.git-path {
+  font: 12px var(--mono);
+  color: var(--muted);
+}
+.git-find {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px;
+  color: var(--muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+}
+.git-find input[type='text'] {
+  flex: 1;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  color: var(--text);
+}
+.git-repos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.git-repos li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  color: var(--text);
+}
+.git-repos li + li {
+  border-top: 1px solid var(--line);
+}
+.git-repos li[aria-selected='true'] {
+  background: var(--accent-soft);
+}
+.git-repo {
+  font-weight: 500;
+}
+.git-repos .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.git-note {
+  margin: 0;
+}
+.git-code {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.git-code-text {
+  padding: 8px 14px;
+  font: 600 24px/1.2 var(--mono);
+  letter-spacing: 0.08em;
+  background: var(--chrome);
+  border-radius: 6px;
+}
+.git-wait {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.git-who {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The Document panel's Sync part, at its top. */
+.dp-sync {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.dp-sync-line {
+  margin: 0;
+  font-size: 13px;
+}
+.dp-sync-where {
+  margin: 0;
+  font: 12px var(--mono);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dp-sync-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.git-card.dp-card {
+  position: static;
+  width: auto;
+  margin-top: 6px;
+}
+.git-card.dp-card .field > span {
+  font-size: 12px;
+}
+
+/* Settings' Sync pane. */
+.git-set-line {
+  margin: 0;
+}
+.git-set-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.git-set-fields input[type='text'][readonly] {
+  color: var(--muted);
+  background: var(--chrome);
+}
+.git-logins {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.git-logins li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.git-logins li > span:first-child {
+  display: flex;
+  flex-direction: column;
+}
+
+/* A block brought in from the other side: its tag and a bar in the left
+   margin, until the next sync or an edit here. */
+.ProseMirror > .block.came-in:not(.selected)::after {
+  content: attr(data-came);
+  position: absolute;
+  right: calc(100% + 12px);
+  top: 0;
+  bottom: 0;
+  padding-right: 8px;
+  border-right: 3px solid var(--ok);
+  font: 500 11px/1.4 var(--ui);
+  font-style: normal;
+  color: var(--ok);
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* A block changed on both sides: this side's version outlined, the other's
+   under it, the words that differ marked in both. */
+.ProseMirror > .block.clash {
+  outline: 1.5px solid var(--k-raw);
+  outline-offset: 8px;
+}
+.ProseMirror > .block.clash:not(.selected)::after {
+  content: attr(data-clash);
+  position: absolute;
+  right: calc(100% + 18px);
+  top: 0;
+  padding: 0 6px;
+  border-radius: 4px;
+  font: 500 11px/1.4 var(--ui);
+  font-style: normal;
+  color: var(--k-raw);
+  background: var(--k-raw-soft);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.clash-word {
+  background: #fde3c3;
+  border-radius: 2px;
+}
+mark.clash-word {
+  color: inherit;
+}
+.clash-theirs {
+  margin-top: 22px;
+  padding: 10px 14px 12px;
+  border: 1.5px dashed var(--k-raw);
+  border-radius: 6px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.clash-head {
+  margin-bottom: 6px;
+  font: 500 11px/1.4 var(--ui);
+  color: var(--k-raw);
+}
+.clash-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  font: 12px/1.4 var(--ui);
+  color: var(--muted);
+}
+.clash-row .text-btn {
+  font: 13px/1.4 var(--ui);
+}

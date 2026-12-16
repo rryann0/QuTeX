@@ -108,7 +108,7 @@ export async function setKetSymbolsSetting(on: boolean): Promise<void> {
 }
 
 // Settings' panes (src/SettingsWindow.tsx).
-export type SettingsPane = 'general' | 'tex' | 'python';
+export type SettingsPane = 'general' | 'tex' | 'python' | 'sync';
 
 // Opens the Settings window, or brings it forward, as QuTeX > Settings…
 // does: at `pane`, else at the pane looked at last. In a plain browser, a
