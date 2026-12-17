@@ -6,7 +6,8 @@
 //! later line "stop" stops a clone. Each line out is JSON: {"got": …} while a
 //! clone comes in, then {"ok": …} or {"problem": …}. The settings, home and
 //! scratch folders come from QUTEX_GIT_SETTINGS, QUTEX_GIT_HOME and
-//! QUTEX_GIT_SCRATCH; QUTEX_KEYCHAIN names the keychain file for logins.
+//! QUTEX_GIT_SCRATCH; QUTEX_KEYCHAIN names the keychain file for logins, and
+//! QUTEX_GITHUB the server that stands in for GitHub.
 
 use qutex_lib::gitapp::{self, Place};
 use qutex_lib::keychain::Login;
@@ -58,6 +59,12 @@ fn main() {
         "set-who" => done(gitapp::set_who(&place, &s("name"), &s("email"))),
         "forget" => done(gitapp::forget(&place, &s("host"))),
         "documents-folder" => done::<_, ()>(Ok(gitapp::documents_folder(&place))),
+        // GitHub (part c), against the stand-in QUTEX_GITHUB names. The code
+        // to type comes out as a "got" line, as a clone's progress does.
+        "github-sign-in" => done(gitapp::github_sign_in(&place, &|c| say(json!({ "got": c })))),
+        "github-sign-out" => done(gitapp::github_sign_out(&place)),
+        "github-repos" => done(gitapp::github_repos()),
+        "github-put" => done(gitapp::put_on_github(&place, &s("path"), &s("name"), req["private"].as_bool().unwrap_or(true), &files, &s("message"), &s("label"))),
         other => say(json!({ "problem": { "kind": "other", "message": format!("No such call: {other}") } })),
     }
 }

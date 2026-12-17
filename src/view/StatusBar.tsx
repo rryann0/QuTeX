@@ -27,8 +27,16 @@ export function StatusBar({ session, compiler, sync, pages }: { session: Session
       {/* Git sync (v0.5 step 6); round 1's sample states with ?git= (src/looks/git.ts). */}
       {gitScene ? <SyncStatus status={lookSync()} now={LOOK_NOW} onSync={() => {}} /> : <DocSyncStatus sync={sync} />}
       {!status.autosave && status.path !== null && <span>Autosave off</span>}
-      {tex && <span className={compile.tex?.found ? undefined : 'warn'}>{tex}</span>}
-      {compile.seconds !== null && <span>Last compile {seconds(compile.seconds)}</span>}
+      {tex && (
+        <span className={`sb-cut sb-tex${compile.tex?.found ? '' : ' warn'}`} title={tex}>
+          {tex}
+        </span>
+      )}
+      {compile.seconds !== null && (
+        <span className="sb-cut" title={`Last compile ${seconds(compile.seconds)}`}>
+          Last compile {seconds(compile.seconds)}
+        </span>
+      )}
       {compile.errors.length > 0 && <span className="warn">{count(compile.errors.length, 'error')}</span>}
       {compile.placeProblem && (
         <span className="warn" title={placeLine(status.name)}>

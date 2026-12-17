@@ -7,7 +7,8 @@
 // - LoginCard: a server asking who it is. Overleaf wants its Git token (user
 //   "git"); another server a user name and a password or token. Kept in
 //   macOS's Keychain.
-// - CodeCard: Sign in with GitHub, by GitHub's device flow (part c).
+// - CodeCard: Sign in with GitHub, by GitHub's device flow (part c;
+//   useGithubSignIn.ts).
 // - GettingCard: the project coming down, with Stop.
 // - ConnectCard: Sync with a Git address… for a document already on this Mac;
 //   HasFilesCard when the repository there already has files.
@@ -16,7 +17,7 @@
 // GitCard draws any of them from a sample state, for the development look
 // (src/looks/git.ts); the window uses the cards themselves.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Check, Copy, ExternalLink, FolderOpen, LoaderCircle, Lock, LogIn, Search } from 'lucide-react';
 import { readLink } from '../git/remote.ts';
@@ -28,15 +29,34 @@ export interface Repo {
   updated: string; // "Updated today"
 }
 
+// When a repository last changed, as the list says it (round 1's words).
+export function updatedLine(iso: string, now: number): string {
+  const day = (t: number) => new Date(t).toLocaleDateString('en-CA'); // 2026-12-17, this Mac's day
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return '';
+  if (day(t) === day(now)) return 'Updated today';
+  if (day(t) === day(now - 86_400_000)) return 'Updated yesterday';
+  return `Updated ${day(t)}`;
+}
+
+// Signed in with GitHub, in Open from Git…'s card: the repositories (null
+// while they come), the one picked, and what went wrong getting them.
+export interface GithubList {
+  login: string;
+  repos: Repo[] | null;
+  picked: string | null;
+  problem?: string | null;
+}
+
 export type CardView =
   | {
       view: 'open';
       link: string;
       folder: string; // where it goes: ~/Documents
-      github: { login: string; repos: Repo[]; picked: string | null } | null; // signed in
+      github: GithubList | null; // signed in
     }
   | { view: 'login'; label: string; host: string; overleaf: boolean; refused?: string; typed?: boolean }
-  | { view: 'code'; code: string }
+  | { view: 'code'; code: string | null }
   | { view: 'getting'; what: string; from: string; got: number; size: number }
   | { view: 'connect'; link: string; name: string }
   | { view: 'put'; name: string; owner: string; files: string[]; isPrivate: boolean };
@@ -103,6 +123,61 @@ function Folder({ folder, name, onName, onChoose }: { folder: string; name: stri
   );
 }
 
+// The repositories, one Tab stop: ↑ and ↓ move the pick, as a list box does.
+function RepoList({ github, onPick, onOpen }: { github: GithubList; onPick: (name: string) => void; onOpen: () => void }) {
+  const [find, setFind] = useState('');
+  const list = useRef<HTMLUListElement>(null);
+  const shown = (github.repos ?? []).filter((r) => r.name.toLowerCase().includes(find.trim().toLowerCase()));
+  const at = shown.findIndex((r) => r.name === github.picked);
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [github.picked]);
+  const key = (e: React.KeyboardEvent) => {
+    const to = e.key === 'ArrowDown' ? Math.min(shown.length - 1, at + 1) : e.key === 'ArrowUp' ? Math.max(0, at - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? shown.length - 1 : null;
+    if (to !== null && shown.length) {
+      e.preventDefault();
+      onPick(shown[to].name);
+    }
+    if (e.key === 'Enter' && github.picked) {
+      e.preventDefault();
+      onOpen();
+    }
+  };
+  return (
+    <div className="field">
+      <span>Or one of your repositories on GitHub, signed in as {github.login}</span>
+      <div className="git-find">
+        <Search size={14} aria-hidden />
+        <input type="text" tabIndex={0} placeholder="Find" aria-label="Find a repository" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={key} spellCheck={false} />
+      </div>
+      {github.problem ? (
+        <p className="git-note warn">{github.problem}</p>
+      ) : github.repos === null ? (
+        <p className="git-wait">
+          <LoaderCircle size={14} className="spin" aria-hidden /> Getting your repositories…
+        </p>
+      ) : shown.length === 0 ? (
+        <p className="git-note muted">{find.trim() ? 'None of your repositories has that in its name.' : 'You have no repositories on GitHub yet.'}</p>
+      ) : (
+        <ul ref={list} className="git-repos" role="listbox" tabIndex={0} aria-label="Your repositories" aria-activedescendant={at >= 0 ? `git-repo-${at}` : undefined} onKeyDown={key}>
+          {shown.map((r, i) => (
+            <li key={r.name} id={`git-repo-${i}`} role="option" aria-selected={github.picked === r.name} onClick={() => onPick(r.name)} onDoubleClick={onOpen}>
+              <span className="git-repo">{r.name}</span>
+              {r.private && (
+                <span className="tag">
+                  <Lock size={10} aria-hidden /> Private
+                </span>
+              )}
+              <span className="spacer" />
+              <span className="muted">{r.updated}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function OpenCard(props: {
   link: string;
   onLink: (l: string) => void;
@@ -111,44 +186,27 @@ export function OpenCard(props: {
   onName: (n: string) => void;
   onChoose: () => void;
   problem: string | null;
-  github: { login: string; repos: Repo[]; picked: string | null } | null; // signed in (part c)
+  github: GithubList | null; // signed in (part c)
+  onPick?: (repo: string) => void;
   signIn: boolean; // show "Sign in with GitHub…" (part c)
+  onSignIn?: () => void;
   onCancel: () => void;
   onOpen: () => void;
   className?: string;
 }) {
   const { github } = props;
-  const ready = !!props.name.trim() && (linkWorks(props.link) || !!github?.picked);
+  // No folder yet: Documents is still being asked for as the card opens.
+  const ready = !!props.folder && !!props.name.trim() && (linkWorks(props.link) || !!github?.picked);
   return (
     <Card title="Open from Git" className={props.className}>
       <LinkField link={props.link} label="Link to the project" onLink={props.onLink} autoFocus />
       {github ? (
-        <div className="field">
-          <span>Or one of your repositories on GitHub, signed in as {github.login}</span>
-          <div className="git-find">
-            <Search size={14} aria-hidden />
-            <input type="text" tabIndex={0} placeholder="Find" aria-label="Find a repository" />
-          </div>
-          <ul className="git-repos" role="listbox" aria-label="Your repositories">
-            {github.repos.map((r) => (
-              <li key={r.name} role="option" tabIndex={0} aria-selected={github.picked === r.name}>
-                <span className="git-repo">{r.name}</span>
-                {r.private && (
-                  <span className="tag">
-                    <Lock size={10} aria-hidden /> Private
-                  </span>
-                )}
-                <span className="spacer" />
-                <span className="muted">{r.updated}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <RepoList github={github} onPick={props.onPick ?? none} onOpen={() => ready && props.onOpen()} />
       ) : (
         props.signIn && (
           <div className="git-or">
             <span>Or pick from your repositories:</span>
-            <button type="button" tabIndex={0} className="text-btn bordered">
+            <button type="button" tabIndex={0} className="text-btn bordered" onClick={props.onSignIn}>
               <LogIn size={14} aria-hidden /> Sign in with GitHub…
             </button>
           </div>
@@ -242,29 +300,54 @@ export function LoginCard(props: {
   );
 }
 
-function CodeCard({ code, className }: { code: string; className?: string }) {
+// Sign in with GitHub: the code to type on GitHub's page, opened in the
+// browser as it comes (useGithubSignIn.ts); before it comes, a line.
+export function CodeCard(props: { code: string | null; problem?: string | null; onCopy?: () => void; onOpenPage?: () => void; onCancel?: () => void; className?: string }) {
+  const { code } = props;
+  const [copied, setCopied] = useState(false);
   return (
-    <Card title="Sign in with GitHub" className={className}>
-      <p className="git-note">QuTeX opened GitHub’s sign-in page in your browser. Type this code there:</p>
-      <div className="git-code">
-        <span className="git-code-text" aria-label={`Code ${code.split('').join(' ')}`}>
-          {code}
-        </span>
-        <button type="button" tabIndex={0} className="text-btn bordered">
-          <Copy size={14} aria-hidden /> Copy
-        </button>
-      </div>
-      <p className="git-wait">
-        <LoaderCircle size={14} className="spin" aria-hidden /> Waiting for GitHub…
-      </p>
-      <p className="code-card-note">GitHub then asks whether QuTeX may reach your repositories. The sign-in is kept in macOS’s Keychain; Settings’ Sync pane signs out.</p>
+    <Card title="Sign in with GitHub" className={props.className}>
+      {props.problem && <p className="git-note warn">{props.problem}</p>}
+      {code ? (
+        <>
+          <p className="git-note">QuTeX opened GitHub’s sign-in page in your browser. Type this code there:</p>
+          <div className="git-code">
+            <span className="git-code-text" aria-label={`Code ${code.split('').join(' ')}`}>
+              {code}
+            </span>
+            <button
+              type="button"
+              tabIndex={0}
+              className="text-btn bordered"
+              onClick={() => {
+                props.onCopy?.();
+                setCopied(true);
+              }}
+            >
+              {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />} {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          <p className="git-wait" role="status">
+            <LoaderCircle size={14} className="spin" aria-hidden /> Waiting for GitHub…
+          </p>
+          <p className="code-card-note">GitHub then asks whether QuTeX may reach your repositories. The sign-in is kept in macOS’s Keychain; Settings’ Sync pane signs out.</p>
+        </>
+      ) : (
+        !props.problem && (
+          <p className="git-wait" role="status">
+            <LoaderCircle size={14} className="spin" aria-hidden /> Asking GitHub for a code…
+          </p>
+        )
+      )}
       <Actions>
-        <button type="button" tabIndex={0} className="text-btn bordered">
-          <ExternalLink size={14} aria-hidden /> Open the page again
-        </button>
+        {code && (
+          <button type="button" tabIndex={0} className="text-btn bordered" onClick={props.onOpenPage}>
+            <ExternalLink size={14} aria-hidden /> Open the page again
+          </button>
+        )}
         <span className="spacer" />
-        <button type="button" tabIndex={0} className="text-btn bordered">
-          Cancel
+        <button type="button" tabIndex={0} className="text-btn bordered" onClick={props.onCancel}>
+          {props.problem ? 'Close' : 'Cancel'}
         </button>
       </Actions>
     </Card>
@@ -357,41 +440,70 @@ export function HasFilesCard(props: { label: string; files: string[]; name: stri
   );
 }
 
-function PutCard({ card, className }: { card: Extract<CardView, { view: 'put' }>; className?: string }) {
+// Put on GitHub…: a new repository of the person's, private unless they
+// pick Public, then a sync with it.
+export function PutCard(props: {
+  owner: string;
+  name: string;
+  onName: (n: string) => void;
+  isPrivate: boolean;
+  onPrivate: (p: boolean) => void;
+  sends: string; // "grover.tex", or "grover.tex and the files it uses"
+  busy: boolean;
+  problem: string | null;
+  onCancel: () => void;
+  onPut: () => void;
+  className?: string;
+}) {
+  const ready = !props.busy && !!props.name && !nameProblem(props.name);
+  const said = props.name ? nameProblem(props.name) : null;
   return (
-    <Card title="Put on GitHub" className={className}>
+    <Card title="Put on GitHub" className={props.className}>
       <label className="field">
         <span>Repository name</span>
         <div className="git-owner">
-          <span className="git-path">{card.owner}/</span>
-          <input type="text" tabIndex={0} defaultValue={card.name} spellCheck={false} />
+          <span className="git-path">{props.owner}/</span>
+          <input
+            type="text"
+            tabIndex={0}
+            value={props.name}
+            onChange={(e) => props.onName(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && ready && (e.preventDefault(), props.onPut())}
+            spellCheck={false}
+            autoFocus
+          />
         </div>
+        {said && <em className="git-said warn">{said}</em>}
       </label>
       <div className="git-who" role="radiogroup" aria-label="Who can see it">
         <label className="settings-choice">
-          <input type="radio" tabIndex={0} name="git-private" defaultChecked={card.isPrivate} />
+          <input type="radio" tabIndex={0} name="git-private" checked={props.isPrivate} onChange={() => props.onPrivate(true)} />
           <span>
             <span className="settings-label">Private</span>
             <span className="settings-about">Only you, and the people you add on GitHub.</span>
           </span>
         </label>
         <label className="settings-choice">
-          <input type="radio" tabIndex={0} name="git-private" defaultChecked={!card.isPrivate} />
+          <input type="radio" tabIndex={0} name="git-private" checked={!props.isPrivate} onChange={() => props.onPrivate(false)} />
           <span>
             <span className="settings-label">Public</span>
             <span className="settings-about">Anyone can read it.</span>
           </span>
         </label>
       </div>
-      <p className="code-card-note">
-        Sends {card.files.length === 1 ? card.files[0] : `${card.files.length} files: ${card.files.join(', ')}`}. Compile’s PDF stays on this Mac.
-      </p>
+      {props.problem && <p className="git-note warn">{props.problem}</p>}
+      <p className="code-card-note">Sends {props.sends}. Compile’s PDF stays on this Mac.</p>
       <Actions>
+        {props.busy && (
+          <span className="git-wait">
+            <LoaderCircle size={14} className="spin" aria-hidden /> Putting it on GitHub…
+          </span>
+        )}
         <span className="spacer" />
-        <button type="button" tabIndex={0} className="text-btn bordered">
+        <button type="button" tabIndex={0} className="text-btn bordered" onClick={props.onCancel} disabled={props.busy}>
           Cancel
         </button>
-        <button type="button" tabIndex={0} className="text-btn primary">
+        <button type="button" tabIndex={0} className="text-btn primary" disabled={!ready} onClick={props.onPut}>
           Put on GitHub
         </button>
       </Actions>
@@ -399,15 +511,33 @@ function PutCard({ card, className }: { card: Extract<CardView, { view: 'put' }>
   );
 }
 
+// A repository's name as GitHub takes it: letters, digits, - _ and .,
+// 100 at most (GitHub's new-repository page).
+export function nameProblem(name: string): string | null {
+  if (name.length > 100) return 'GitHub takes names of up to 100 characters.';
+  if (!/^[A-Za-z0-9._-]+$/.test(name)) return 'GitHub takes letters, digits, - _ and . in a name.';
+  if (name === '.' || name === '..') return 'GitHub doesn’t take that name.';
+  return null;
+}
+
+// A name GitHub takes, from a document's file name: grover.tex is
+// "grover", "My notes.tex" is "My-notes".
+export const repoNameFor = (file: string): string =>
+  file
+    .replace(/\.tex$/i, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 100) || 'paper';
+
 // A card from a sample state, for the development look (src/looks/git.ts).
 export function GitCard({ card, className }: { card: CardView; className?: string }) {
   switch (card.view) {
     case 'open': {
       const read = readLink(card.link);
       const name = card.github?.picked?.split('/')[1] ?? (read && !('problem' in read) ? read.folder : '');
-      return (
-        <OpenCard link={card.link} onLink={none} folder={card.folder} name={name} onName={none} onChoose={none} problem={null} github={card.github} signIn onCancel={none} onOpen={none} className={className} />
-      );
+      return <OpenCard link={card.link} onLink={none} folder={card.folder} name={name} onName={none} onChoose={none} problem={null} github={card.github} signIn onCancel={none} onOpen={none} className={className} />;
     }
     case 'login':
       return <LoginCard label={card.label} host={card.host} overleaf={card.overleaf} refused={card.refused ?? null} typed={card.typed} onOpenOverleaf={none} onCancel={none} onContinue={none} className={className} />;
@@ -418,6 +548,6 @@ export function GitCard({ card, className }: { card: CardView; className?: strin
     case 'connect':
       return <ConnectCard link={card.link} onLink={none} name={card.name} problem={null} busy={false} onCancel={none} onConnect={none} className={className} />;
     case 'put':
-      return <PutCard card={card} className={className} />;
+      return <PutCard owner={card.owner} name={card.name} onName={none} isPrivate={card.isPrivate} onPrivate={none} sends={card.files.join(' and ')} busy={false} problem={null} onCancel={none} onPut={none} className={className} />;
   }
 }

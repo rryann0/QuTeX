@@ -6,11 +6,12 @@
 //! (examples/git_cli.rs), so both run the same code.
 
 use crate::git::{self, Access, Clash, GitState, Got, Problem, Synced, Who};
+use crate::github::{self, Code, Repo, User};
 use crate::keychain::{self, Login};
 use crate::settings;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 /// Where things are: the settings folder, the home folder (for ~/.ssh and
@@ -40,6 +41,15 @@ pub struct WhoAndLogins {
     pub git_name: Option<String>,
     pub git_email: Option<String>,
     pub logins: Vec<KeptLogin>,
+    /// Signed in with GitHub (part c), and whether this copy can.
+    pub github: Option<GithubShown>,
+    pub github_ready: bool,
+}
+
+#[derive(Serialize, Debug, Clone)]
+pub struct GithubShown {
+    pub login: String,
+    pub noreply: String,
 }
 
 #[derive(Serialize, Debug, Clone)]
@@ -66,8 +76,9 @@ fn paths(files: &[String]) -> Vec<PathBuf> {
     files.iter().map(PathBuf::from).collect()
 }
 
+// The sign-in's token is refreshed here when it's about to run out.
 fn kept(host: &str) -> Option<Login> {
-    keychain::get(host)
+    github::kept(host)
 }
 
 fn access(p: &Place, typed: Option<Login>) -> Access<'static> {
@@ -98,8 +109,15 @@ fn synced_now(p: &Place, path: &str) {
     });
 }
 
+// Signed in with GitHub, the email is GitHub's private address (round 1's
+// Settings, his pick), and the name, when none is typed or set in Git, the
+// GitHub login.
 fn who(p: &Place, doc: &Path) -> Result<Who, Problem> {
     let s = settings::load(&p.settings);
+    if let Some(u) = &s.github {
+        let name = Some(s.git_name.trim().to_string()).filter(|n| !n.is_empty()).or_else(|| git::who_for(doc, None).map(|w| w.name)).unwrap_or_else(|| u.login.clone());
+        return Ok(Who { name, email: u.noreply() });
+    }
     git::who_for(doc, Some(&Who { name: s.git_name, email: s.git_email })).ok_or(Problem::NoName)
 }
 
@@ -190,7 +208,44 @@ pub fn who_and_logins(p: &Place) -> WhoAndLogins {
     let s = settings::load(&p.settings);
     let (git_name, git_email) = git::default_who();
     let logins = s.git_logins.iter().filter_map(|host| keychain::get(host).map(|l| KeptLogin { host: host.clone(), user: l.user })).collect();
-    WhoAndLogins { name: s.git_name, email: s.git_email, git_name, git_email, logins }
+    let github = s.github.as_ref().map(|u| GithubShown { login: u.login.clone(), noreply: u.noreply() });
+    WhoAndLogins { name: s.git_name, email: s.git_email, git_name, git_email, logins, github, github_ready: github::available() }
+}
+
+// ---- GitHub (part c) ---------------------------------------------------------------
+
+/// Sign in with GitHub: `show` gets the code to type on GitHub's page;
+/// stop() ends the wait, and so does a newer sign-in (one cancelled and
+/// started again before the first saw the stop).
+pub fn github_sign_in(p: &Place, show: &dyn Fn(Code)) -> Result<User, Problem> {
+    static NEWEST: AtomicU64 = AtomicU64::new(0);
+    let mine = NEWEST.fetch_add(1, Ordering::SeqCst) + 1;
+    STOP.store(false, Ordering::SeqCst);
+    github::sign_in(&p.settings, &|| STOP.load(Ordering::SeqCst) || NEWEST.load(Ordering::SeqCst) != mine, show)
+}
+
+pub fn github_sign_out(p: &Place) -> Result<(), String> {
+    github::sign_out(&p.settings)
+}
+
+pub fn github_repos() -> Result<Vec<Repo>, Problem> {
+    github::repos()
+}
+
+/// Put on GitHub…: a new repository of the person's, then Sync with its
+/// address. What would stop the sync before it sends (the folder, no name
+/// for the history) is asked first, so nothing is made on GitHub for it.
+#[allow(clippy::too_many_arguments)]
+pub fn put_on_github(p: &Place, path: &str, name: &str, private: bool, files: &[String], message: &str, label: &str) -> Result<Synced, Problem> {
+    let doc = Path::new(path);
+    {
+        let _one = one_at_a_time();
+        git::can_connect(doc, &p.home)?;
+        who(p, doc)?;
+    }
+    let login = settings::load(&p.settings).github.map(|u| u.login).ok_or_else(|| Problem::Other { message: "QuTeX isn’t signed in to GitHub.".into() })?;
+    let repo = github::create(&login, name, private)?;
+    connect(p, path, &repo.url, files, message, label, false, None)
 }
 
 pub fn set_who(p: &Place, name: &str, email: &str) -> Result<(), String> {

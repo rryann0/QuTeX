@@ -1,18 +1,19 @@
 // Git sync in the Document panel (v0.5 step 6): where a document on this Mac
-// starts to sync (Sync with a Git address…; Put on GitHub… comes with the
-// GitHub sign-in, part c), and, once it does, where it syncs with, when it
+// starts to sync (Put on GitHub…, part c, signing in first if need be; Sync
+// with a Git address…), and, once it does, where it syncs with, when it
 // last did, Sync now and the project's page. A login asked for during a
 // sync shows here too. The status bar's Sync button shows only for a
 // document that syncs. A merge waiting for picks (part b) lists each pick
 // here: those in the preamble and in other files with both versions and
 // their buttons, those on the page with Show on the page as well.
 
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { ExternalLink, LogIn, RefreshCw } from 'lucide-react';
 import { agoLine } from '../git/status.ts';
 import type { SyncState } from '../git/status.ts';
-import { GitCard, ConnectCard, HasFilesCard, LoginCard, OVERLEAF_SETTINGS } from './GitCard.tsx';
+import { CodeCard, GitCard, ConnectCard, HasFilesCard, LoginCard, OVERLEAF_SETTINGS, PutCard, repoNameFor } from './GitCard.tsx';
+import { useGithubSignIn } from './useGithubSignIn.ts';
 import type { CardView } from './GitCard.tsx';
 import type { DocSync } from '../git/docSync.ts';
 import { remoteOf } from '../git/docSync.ts';
@@ -73,6 +74,38 @@ export function DocSyncSection({ sync, name, saved }: { sync: DocSync; name: str
   const now = useNow();
   const [link, setLink] = useState('');
   const g = s.git;
+  // GitHub: whether this copy can sign in and who is (asked when the panel
+  // opens), the sign-in's card, and Put on GitHub…'s name and choice.
+  const [gh, setGh] = useState<{ ready: boolean; login: string | null } | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [repoName, setRepoName] = useState(() => repoNameFor(name));
+  const [isPrivate, setPrivate] = useState(true);
+  useEffect(() => {
+    let live = true;
+    void git.settings().then(
+      (v) => live && setGh({ ready: v.githubReady, login: v.github?.login ?? null }),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  const signIn = useGithubSignIn((u) => {
+    setGh({ ready: true, login: u.login });
+    setSigningIn(false);
+    sync.openPut();
+  });
+  const put = () => {
+    if (gh?.login) return sync.openPut();
+    sync.closeConnect();
+    setSigningIn(true);
+    void signIn.start();
+  };
+  const closeSignIn = () => {
+    if (signIn.problem) signIn.clear();
+    else signIn.cancel();
+    setSigningIn(false);
+  };
   const login = s.ask && (
     <LoginCard
       key={`${s.ask.host}-${s.ask.refused ?? ''}`}
@@ -98,15 +131,56 @@ export function DocSyncSection({ sync, name, saved }: { sync: DocSync; name: str
             : 'Not synced. Once the document is saved, QuTeX can send it to Overleaf, GitHub or another Git server, and bring in your co-authors’ changes.'}
         </p>
         <div className="insp-actions dp-sync-acts">
-          <button type="button" tabIndex={0} className="text-btn bordered" aria-expanded={!!c} onClick={() => (c ? sync.closeConnect() : sync.openConnect())}>
+          {gh?.ready && (
+            <button type="button" tabIndex={0} className="text-btn bordered" aria-expanded={signingIn || c?.step === 'put' || c?.step === 'putting'} onClick={put} disabled={c?.step === 'putting'}>
+              {gh.login ? null : <LogIn size={14} aria-hidden />} Put on GitHub…
+            </button>
+          )}
+          <button
+            type="button"
+            tabIndex={0}
+            className="text-btn bordered"
+            aria-expanded={!!c && c.step !== 'put' && c.step !== 'putting'}
+            disabled={c?.step === 'putting'}
+            onClick={() => {
+              if (signingIn) closeSignIn();
+              if (c && c.step !== 'put') sync.closeConnect();
+              else sync.openConnect();
+            }}
+          >
             Sync with a Git address…
           </button>
         </div>
         {login}
+        {!login && signingIn && (
+          <CodeCard
+            code={signIn.code?.code ?? null}
+            problem={signIn.problem}
+            onCopy={() => signIn.code && void git.copy(signIn.code.code)}
+            onOpenPage={() => signIn.code && git.openPage(signIn.code.page)}
+            onCancel={closeSignIn}
+            className="dp-card"
+          />
+        )}
+        {!login && gh?.login && (c?.step === 'put' || c?.step === 'putting') && (
+          <PutCard
+            owner={gh.login}
+            name={repoName}
+            onName={setRepoName}
+            isPrivate={isPrivate}
+            onPrivate={setPrivate}
+            sends={sync.sends()}
+            busy={c.step === 'putting'}
+            problem={c.step === 'put' ? c.problem : null}
+            onCancel={() => sync.closeConnect()}
+            onPut={() => void sync.putOnGithub(repoName.trim(), isPrivate)}
+            className="dp-card"
+          />
+        )}
         {!login && c?.step === 'has-files' && (
           <HasFilesCard label={remoteOf(c.url).label} files={c.files} name={name} busy={s.syncing} onCancel={() => sync.closeConnect()} onBeside={() => void sync.connectTo(c.url, true)} className="dp-card" />
         )}
-        {!login && c && c.step !== 'has-files' && (
+        {!login && c && (c.step === 'address' || c.step === 'connecting') && (
           <ConnectCard
             link={link}
             onLink={setLink}

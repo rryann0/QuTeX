@@ -70,6 +70,24 @@ export interface WhoAndLogins {
   gitName: string | null; // Git's own, from ~/.gitconfig
   gitEmail: string | null;
   logins: { host: string; user: string }[];
+  github: { login: string; noreply: string } | null; // signed in with GitHub (part c)
+  githubReady: boolean; // this copy can sign in with GitHub
+}
+
+// GitHub (part c; src-tauri/src/github.rs).
+export interface GithubCode {
+  code: string; // to type on GitHub's page
+  page: string;
+}
+export interface GithubUser {
+  login: string;
+  id: number;
+}
+export interface GithubRepo {
+  name: string; // owner/name
+  private: boolean;
+  updated: string; // as GitHub writes it: 2026-12-17T09:30:00Z
+  url: string; // its Git address
 }
 
 export type Problem =
@@ -103,6 +121,12 @@ export interface GitApi {
   documentsFolder(): Promise<string>;
   openPage(url: string): void;
   pickFolder(start: string): Promise<string | null>; // Open from Git…'s Choose…
+  copy(text: string): Promise<void>; // onto the pasteboard
+  // GitHub (part c). stop() ends a sign-in's wait.
+  signIn(code: (c: GithubCode) => void): Promise<GithubUser>;
+  signOut(): Promise<void>;
+  repos(): Promise<GithubRepo[]>;
+  put(path: string, name: string, isPrivate: boolean, files: string[], message: string, label: string): Promise<Synced>;
 }
 
 const KINDS = new Set(['login-needed', 'login-refused', 'unreachable', 'not-found', 'clash', 'in-the-way', 'has-files', 'no-name', 'not-here', 'stopped', 'other']);
@@ -138,6 +162,15 @@ export const tauriGit: GitApi = {
     const path = await open({ directory: true, multiple: false, title: 'Choose where to put the project', defaultPath: start });
     return typeof path === 'string' ? path : null;
   },
+  copy: (text) => invoke('copy_text', { text }),
+  signIn: (code) => {
+    const channel = new Channel<GithubCode>();
+    channel.onmessage = code;
+    return invoke('github_sign_in', { code: channel });
+  },
+  signOut: () => invoke('github_sign_out'),
+  repos: () => invoke('github_repos'),
+  put: (path, name, isPrivate, files, message, label) => invoke('github_put', { path, name, private: isPrivate, files, message, label }),
 };
 
 // ---- In a plain browser ---------------------------------------------------------
@@ -145,8 +178,9 @@ export const tauriGit: GitApi = {
 let fake: Fake | null = null;
 export const setFakeDisk = (f: Fake) => void (fake = f);
 
-// Pages opened in a plain browser; the checks read this.
+// Pages opened, and text copied, in a plain browser; the checks read these.
 export const devPages: string[] = [];
+export const devCopied: string[] = [];
 
 async function call<T>(body: Record<string, unknown>): Promise<T> {
   const res = await fetch('/__qutex/git', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -214,23 +248,13 @@ export const devGit: GitApi = {
       }
     }),
   clone: async (url, into, login, got) => {
-    // The dev server keeps how far the clone has come; asked every 100 ms.
-    let done = false;
-    const ask = async () => {
-      while (!done) {
-        const res = await fetch('/__qutex/git-got').catch(() => null);
-        const g = res?.ok ? ((await res.json()) as Got | null) : null;
-        if (g && !done) got(g);
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    };
-    void ask();
+    const done = hearGot(got);
     try {
       const docs = await call<string[]>({ call: 'clone', url, into, login });
       for (const d of docs) await fromDisk(d);
       return docs;
     } finally {
-      done = true;
+      done();
     }
   },
   stop: () => call({ call: 'stop' }),
@@ -243,6 +267,42 @@ export const devGit: GitApi = {
     fake?.asked.push('Choose a folder');
     return fake?.answers.shift() || null;
   },
+  copy: async (text) => void devCopied.push(text),
+  signIn: async (code) => {
+    let said = '';
+    const done = hearGot<GithubCode>((c) => c.code !== said && ((said = c.code), code(c)));
+    try {
+      return await call<GithubUser>({ call: 'github-sign-in' });
+    } finally {
+      done();
+    }
+  },
+  signOut: () => call({ call: 'github-sign-out' }),
+  repos: () => call({ call: 'github-repos' }),
+  put: (path, name, isPrivate, files, message, label) =>
+    inTurn(async () => {
+      await toDisk(path);
+      try {
+        return await call<Synced>({ call: 'github-put', path, name, private: isPrivate, files, message, label });
+      } finally {
+        await fromDisk(path);
+      }
+    }),
 };
+
+// What the running call has said so far (a clone's progress, a sign-in's
+// code): the dev server keeps the last, asked every 100 ms until `done()`.
+function hearGot<T = Got>(heard: (g: T) => void): () => void {
+  let done = false;
+  void (async () => {
+    while (!done) {
+      const res = await fetch('/__qutex/git-got').catch(() => null);
+      const g = res?.ok ? ((await res.json()) as T | null) : null;
+      if (g && !done) heard(g);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  })();
+  return () => void (done = true);
+}
 
 export const git: GitApi = isTauri() ? tauriGit : devGit;

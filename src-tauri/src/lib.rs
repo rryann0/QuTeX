@@ -12,6 +12,7 @@ mod scratch;
 mod files;
 pub mod git;
 pub mod gitapp;
+pub mod github;
 mod images;
 pub mod keychain;
 mod manage;
@@ -1076,6 +1077,33 @@ fn git_documents_folder<R: Runtime>(app: AppHandle<R>) -> Result<String, String>
     Ok(gitapp::documents_folder(&git_place(&app)?))
 }
 
+/// Sign in with GitHub (part c): `code` hears the code to type on GitHub's
+/// page; git_stop ends the wait. Gives who signed in.
+#[tauri::command]
+async fn github_sign_in<R: Runtime>(app: AppHandle<R>, code: tauri::ipc::Channel<github::Code>) -> Result<github::User, git::Problem> {
+    let p = git_place(&app).map_err(|message| git::Problem::Other { message })?;
+    off_main(move || gitapp::github_sign_in(&p, &|c| drop(code.send(c)))).await?
+}
+
+#[tauri::command]
+fn github_sign_out<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    gitapp::github_sign_out(&git_place(&app)?)
+}
+
+/// The signed-in person's repositories, for Open from Git….
+#[tauri::command]
+async fn github_repos() -> Result<Vec<github::Repo>, git::Problem> {
+    off_main(gitapp::github_repos).await?
+}
+
+/// Put on GitHub…: a new repository named `name`, then Sync with it.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn github_put<R: Runtime>(app: AppHandle<R>, path: String, name: String, private: bool, files: Vec<String>, message: String, label: String) -> Result<git::Synced, git::Problem> {
+    let p = git_place(&app).map_err(|message| git::Problem::Other { message })?;
+    off_main(move || gitapp::put_on_github(&p, &path, &name, private, &files, &message, &label)).await?
+}
+
 /// Opens a project's page (Open on Overleaf, Open on GitHub) or Overleaf's
 /// settings in the browser: https addresses only.
 #[tauri::command]
@@ -1209,6 +1237,10 @@ pub fn run() {
             set_git_who,
             git_forget,
             git_documents_folder,
+            github_sign_in,
+            github_sign_out,
+            github_repos,
+            github_put,
             open_web_page
         ])
         .build(tauri::generate_context!())

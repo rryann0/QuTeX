@@ -87,7 +87,9 @@ const problems: string[] = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 780 } });
   page.on('console', (m) => {
-    if (m.type() === 'error') problems.push(m.text());
+    // Here, with no Tauri, the page takes itself for the dev server's and asks
+    // its /__qutex/ routes (Python, Git), which the app never calls: not counted.
+    if (m.type() === 'error' && !m.text().includes('/__qutex/')) problems.push(m.text());
   });
   page.on('pageerror', (e) => problems.push(e.message));
   await page.addInitScript(() =>

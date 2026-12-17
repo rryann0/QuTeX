@@ -1,5 +1,6 @@
-// v0.5 step 6, parts a and b: Git sync with any address, and clashes
-// settled block by block, in Playwright's WebKit,
+// v0.5 step 6, parts a to c: Git sync with any address, clashes settled
+// block by block, and GitHub's sign-in, repositories and Put on GitHub
+// (against the same server standing in for GitHub), in Playwright's WebKit,
 // against a Git server on this Mac that asks for a login
 // (scripts/git-server.ts, Git's own `git http-backend`). The page's Git calls
 // run the app's own Rust (src-tauri/src/gitapp.rs) through the dev server
@@ -124,6 +125,7 @@ repo('clash.git', { 'main.tex': CLASH_DOC, 'refs.bib': BIB });
 repo('empty.git', {});
 // A project big enough to be stopped while it comes in from the slow server.
 repo('big.git', { 'main.tex': DOC, 'data.txt': Array.from({ length: 150000 }, (_, i) => `${i} ${Math.random()}`).join('\n') });
+let gh: ChildProcess | null = null;
 const plain = await gitServer();
 const slow = await gitServer('--slow');
 const url = (name: string, s = plain) => `http://127.0.0.1:${s.port}/${name}`;
@@ -233,7 +235,7 @@ try {
   const open = card(page, 'Open from Git');
   check('its card opens', await open.isVisible());
   check('Open waits for a link', await open.locator('button:has-text("Open")').isDisabled());
-  check('no GitHub sign-in in part a', (await open.locator('text=Sign in with GitHub').count()) === 0);
+  check('with QuTeX’s Client ID, Open from Git… offers Sign in with GitHub…', await waitFor(async () => (await open.locator('text=Sign in with GitHub').count()) === 1, 10000));
   await open.locator('input[placeholder="An Overleaf project, or a Git address"]').fill('notalink');
   check('a wrong link is said to be one', (await open.locator('.git-said.warn').innerText()).includes('doesn’t read as a Git address'));
   await open.locator('input[placeholder="An Overleaf project, or a Git address"]').fill(url('nothing.git'));
@@ -278,7 +280,7 @@ try {
   await settings.goto(`${base}/?window=settings&pane=sync`);
   await settings.waitForSelector('legend:has-text("Your name in the history")');
   check('the Sync pane is a tab of Settings', (await settings.locator('[role="tab"]:has-text("Sync")').count()) === 1);
-  check('the GitHub sign-in waits for part c', (await settings.locator('legend:has-text("GitHub")').count()) === 0);
+  check('Settings has a GitHub group, signed out', await waitFor(async () => (await settings.locator('legend:has-text("GitHub")').count()) === 1, 10000));
   check('the login typed is listed as kept', await waitFor(async () => (await settings.locator('.git-logins li').innerText().catch(() => '')).includes('127.0.0.1') && (await settings.locator('.git-logins li').innerText()).includes('As student')));
   await settings.locator('label:has-text("Name") input').fill('A. Student');
   await settings.locator('label:has-text("Email") input').fill('student@example.org');
@@ -616,10 +618,126 @@ try {
   check('File > Open from Git… opens the card', await waitFor(() => open.isVisible(), 3000));
   check('…its link field ready to type in', await waitFor(async () => (await page.evaluate(() => document.activeElement?.getAttribute('placeholder'))) === 'An Overleaf project, or a Git address', 3000));
   await page.keyboard.press('Escape');
+
+  // ---- Part c: GitHub, against the server standing in for it ----------------------
+  // Its own home and keychain; tokens run out after 3 seconds, so Git's
+  // login has to be refreshed.
+  const ghRoot = join(tmp, 'github');
+  const seedGh = (name: string, isPrivate: boolean) => {
+    sh(['init', '-q', '--bare', '-b', 'main', join(ghRoot, 'a-student', `${name}.git`)]);
+    if (isPrivate) writeFileSync(join(ghRoot, 'a-student', `${name}.git`, 'qutex-private'), '');
+    const w = join(tmp, `seed-gh-${name}`);
+    sh(['clone', '-q', join(ghRoot, 'a-student', `${name}.git`), w]);
+    writeFileSync(join(w, 'main.tex'), DOC);
+    sh(['add', '-A'], w);
+    sh([...as, 'commit', '-q', '-m', 'Started'], w);
+    sh(['push', '-q', 'origin', 'main'], w);
+    rmSync(w, { recursive: true, force: true });
+  };
+  mkdirSync(join(ghRoot, 'a-student'), { recursive: true });
+  seedGh('notes', false);
+  seedGh('thesis', true);
+  const ghPort = await new Promise<string>((resolve, reject) => {
+    gh = spawn('node', [join(root, 'scripts', 'git-server.ts'), ghRoot, '0', 'a-student:unused', '--github', '--expire=3'], { stdio: ['ignore', 'pipe', 'inherit'] });
+    gh.stdout!.once('data', (b: Buffer) => (/ready (\d+)/.exec(b.toString()) ? resolve(/ready (\d+)/.exec(b.toString())![1]) : reject(new Error(b.toString()))));
+  });
+  const ghBase = `http://127.0.0.1:${ghPort}`;
+  const ghHome = join(tmp, 'gh', 'home');
+  mkdirSync(join(ghHome, 'Documents'), { recursive: true });
+  await post(page, 'git-test', { place: join(tmp, 'gh'), fresh: true, github: ghBase });
+  const answer = (code: string, yes: boolean) => fetch(`${ghBase}/login/device?code=${encodeURIComponent(code)}&answer=${yes ? 'yes' : 'no'}`).then((r) => r.text());
+  const codeShown = (where: Page) =>
+    waitFor(async () => (await where.locator('.git-code-text').count()) === 1, 15000).then(async (ok) => (ok ? where.locator('.git-code-text').innerText() : ''));
+
+  await page.getByRole('button', { name: 'Home' }).first().click();
+  await waitFor(async () => (await page.locator('.home').count()) === 1, 5000);
+  await page.locator('.home-git > button').click();
+  const signInBtn = open.locator('button:has-text("Sign in with GitHub…")');
+  check('with a Client ID, Open from Git… offers Sign in with GitHub…', await waitFor(async () => (await signInBtn.count()) === 1, 10000), await open.innerText());
+  // Cancel while waiting for the code to be typed.
+  await signInBtn.click();
+  const codeCard = card(page, 'Sign in with GitHub');
+  let code = await codeShown(page);
+  check('the sign-in shows a code to type on GitHub', /^QTX\d+-CHEK$/.test(code), code);
+  check('…and opens GitHub’s page', (await inPage(page, (q) => q.gitPages(), null)).includes(`${ghBase}/login/device`));
+  await codeCard.locator('button:has-text("Copy")').click();
+  check('Copy puts the code on the pasteboard, and says so', (await inPage(page, (q) => q.gitCopied(), null)).includes(code) && (await codeCard.locator('button:has-text("Copied")').count()) === 1);
+  await codeCard.locator('button:has-text("Cancel")').click();
+  check('Cancel goes back to the card', await waitFor(async () => (await signInBtn.count()) === 1, 5000));
+  check('…and the code no longer signs in', (await answer(code, true)).includes('Answered') && (await post(page, 'git', { call: 'settings' })).includes('"github":null'));
+  // Said no on GitHub's page.
+  await signInBtn.click();
+  code = await codeShown(page);
+  await answer(code, false);
+  check('a no on GitHub’s page is said', await waitFor(async () => (await codeCard.locator('.git-note.warn').innerText().catch(() => '')).startsWith('GitHub’s page was told not to let QuTeX in'), 15000), await codeCard.innerText().catch(() => 'no card'));
+  await codeCard.locator('button:has-text("Close")').click();
+  // Signed in: the repositories.
+  await signInBtn.click();
+  code = await codeShown(page);
+  await answer(code, true);
+  const repos = open.locator('.git-repos [role="option"]');
+  check('signed in, the card lists the repositories', await waitFor(async () => (await repos.count()) === 2, 15000), await open.innerText().catch(() => 'no card'));
+  check('…signed in as a-student', (await open.innerText()).includes('Or one of your repositories on GitHub, signed in as a-student'));
+  check('…private ones marked', (await open.locator('.git-repos li:has-text("a-student/thesis") .tag').innerText()).includes('Private') && (await open.locator('.git-repos li:has-text("a-student/notes") .tag').count()) === 0);
+  await open.locator('input[aria-label="Find a repository"]').fill('the');
+  check('Find narrows the list', (await repos.count()) === 1);
+  await page.keyboard.press('Tab');
+  check('the list is the next Tab stop', await page.evaluate(() => document.activeElement?.getAttribute('role') === 'listbox'));
+  await page.keyboard.press('ArrowDown');
+  check('↓ picks a repository, and the folder follows its name', (await open.locator('[aria-selected="true"]').innerText()).includes('a-student/thesis') && (await open.locator('input[aria-label="Folder name"]').inputValue()) === 'thesis');
+  await page.keyboard.press('Enter');
+  check('Return opens it, with the sign-in as its login', await waitFor(async () => (await docName(page)) === 'main.tex', 30000), await page.locator('.home-git').innerText().catch(() => ''));
+  check('…into ~/Documents/thesis, synced', existsSync(join(ghHome, 'Documents', 'thesis', 'main.tex')) && (await waitFor(async () => (await syncLine(page)) === 'Synced with 127.0.0.1 just now')));
+  // The token runs out after 3 seconds: Sync refreshes it.
+  await page.waitForTimeout(3500);
+  await typeInto(page, 'Alpha', ' From GitHub.');
+  await pressSync(page);
+  const thesisLast = () => sh(['--git-dir', join(ghRoot, 'a-student', 'thesis.git'), 'log', '-1', '--format=%s|%an <%ae>']);
+  check('Sync sends with the token refreshed, under GitHub’s private address', await waitFor(async () => thesisLast().endsWith('|a-student <12345678+a-student@users.noreply.github.com>'), 20000), thesisLast());
+
+  // Put on GitHub…, from the Document panel.
+  const grover = join(ghHome, 'Documents', 'grover', 'grover.tex');
+  mkdirSync(join(grover, '..'), { recursive: true });
+  await openDoc(page, grover, DOC);
+  await page.locator('.titlebar .docname').click();
+  await page.waitForSelector('.doc-panel');
+  const putBtn = page.locator('.dp-sync button:has-text("Put on GitHub…")');
+  check('the Document panel offers Put on GitHub…', await waitFor(async () => (await putBtn.count()) === 1, 10000));
+  await putBtn.click();
+  const putCard = card(page, 'Put on GitHub');
+  check('signed in, it opens the Put card, private, named from the file', (await putCard.isVisible()) && (await putCard.locator('input[type="text"]').inputValue()) === 'grover' && (await putCard.locator('input[type="radio"]').first().isChecked()) && (await putCard.innerText()).includes('a-student/'));
+  check('…saying what it sends', (await putCard.innerText()).includes('Sends grover.tex. Compile’s PDF stays on this Mac.'));
+  await putCard.locator('input[type="text"]').fill('my notes');
+  check('a name GitHub wouldn’t take is said, and Put waits', (await putCard.locator('.git-said.warn').innerText()).includes('letters, digits') && (await putCard.locator('button:has-text("Put on GitHub")').isDisabled()));
+  await putCard.locator('input[type="text"]').fill('thesis');
+  await putCard.locator('button:has-text("Put on GitHub")').click();
+  check('a name already on GitHub is said', await waitFor(async () => (await putCard.locator('.git-note.warn').innerText().catch(() => '')) === 'a-student/thesis is already on GitHub. Pick another name.', 20000), await page.locator('.dp-sync').innerText());
+  await putCard.locator('input[type="text"]').fill('grover');
+  await putCard.locator('button:has-text("Put on GitHub")').click();
+  check('Put on GitHub makes the repository and syncs with it', await waitFor(async () => (await syncLine(page)) === 'Synced with 127.0.0.1 just now', 30000), `${await syncLine(page)} | ${await page.locator('.dp-sync').innerText()}`);
+  const groverGit = join(ghRoot, 'a-student', 'grover.git');
+  check('…private, with the document in it', existsSync(join(groverGit, 'qutex-private')) && sh(['--git-dir', groverGit, 'show', 'main:grover.tex']).includes('Alpha paragraph here.'));
+  check('…its first commit named for the document', sh(['--git-dir', groverGit, 'log', '-1', '--format=%s']) === 'Started grover.tex');
+  await page.keyboard.press('Escape');
+
+  // Settings: signed in, the private address, Sign out, and a sign-in there.
+  await settings.goto(`${base}/?window=settings&pane=sync`);
+  await settings.waitForSelector('legend:has-text("Your name in the history")');
+  check('Settings says who is signed in', await waitFor(async () => (await settings.locator('fieldset:has(legend:has-text("GitHub"))').innerText().catch(() => '')).includes('Signed in as a-student'), 5000));
+  check('…the email is GitHub’s private address, not to be typed', (await settings.locator('label:has-text("Email") input').inputValue()) === '12345678+a-student@users.noreply.github.com' && (await settings.locator('label:has-text("Email") input').getAttribute('readonly')) !== null);
+  check('…and the sign-in isn’t listed again with the logins', !(await settings.locator('.git-logins').innerText().catch(() => '')).includes('127.0.0.1'));
+  await settings.locator('button:has-text("Sign out")').click();
+  check('Sign out forgets it', await waitFor(async () => (await settings.locator('button:has-text("Sign in with GitHub…")').count()) === 1, 5000) && (await post(page, 'git', { call: 'settings' })).includes('"github":null'));
+  await settings.locator('button:has-text("Sign in with GitHub…")').click();
+  code = await codeShown(settings);
+  await answer(code, true);
+  check('signing in from Settings works too', await waitFor(async () => (await settings.locator('fieldset:has(legend:has-text("GitHub"))').innerText().catch(() => '')).includes('Signed in as a-student'), 15000));
+  await post(page, 'git-test', { github: null });
 } catch (e) {
   check('the check ran to the end', false, String(e instanceof Error ? e.stack : e));
 } finally {
   plain.child.kill();
+  (gh as ChildProcess | null)?.kill();
   slow.child.kill();
   await browser.close();
   await server.close();

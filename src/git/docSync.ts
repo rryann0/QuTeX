@@ -82,11 +82,13 @@ export interface LoginAsk {
   user?: string; // the user name typed last time, kept when the login is refused
 }
 
-// What Sync with a Git address… is showing.
+// What Sync with a Git address… is showing, or Put on GitHub… (part c).
 export type ConnectView =
   | { step: 'address'; problem: string | null }
   | { step: 'has-files'; url: string; files: string[] }
-  | { step: 'connecting'; url: string };
+  | { step: 'connecting'; url: string }
+  | { step: 'put'; problem: string | null }
+  | { step: 'putting' };
 
 // Something to pick in a merge waiting (part b).
 export interface Pick {
@@ -331,9 +333,40 @@ export class DocSync {
     });
   }
 
+  // Put on GitHub…: a new repository of the person's (src-tauri/src/github.rs),
+  // then a sync with it, as Sync with a Git address… does.
+  putOnGithub(name: string, isPrivate: boolean): Promise<void> {
+    if (this.syncing) return Promise.resolve();
+    this.connect = { step: 'putting' };
+    // shortcut: a login typed in the card after GitHub refused the sign-in's token isn't used; Put again after signing in again.
+    return this.run('GitHub', null, () => void this.putOnGithub(name, isPrivate), async (path, text) => {
+      const head = await this.api.headText(path);
+      const message = head === null ? startMessage(fileName(path)) : commitMessage(blockChanges(head, text));
+      return this.api.put(path, name, isPrivate, docFiles(path, text), message, 'GitHub');
+    });
+  }
+
+  // What Put on GitHub… sends, as its card says it.
+  sends(): string {
+    const { path, name } = this.session.getStatus();
+    const text = this.session.savedText();
+    return path && text && docFiles(path, text).length > 1 ? `${name} and the files it uses` : name;
+  }
+
+  openPut() {
+    this.connect = { step: 'put', problem: null };
+    this.update();
+  }
+
   openConnect() {
     this.connect = { step: 'address', problem: null };
     this.update();
+  }
+
+  // The card back from Connecting… or Putting…, with what went wrong.
+  private cardBack(problem: string | null) {
+    if (this.connect?.step === 'connecting') this.connect = { step: 'address', problem };
+    if (this.connect?.step === 'putting') this.connect = { step: 'put', problem };
   }
   closeConnect() {
     this.connect = null;
@@ -351,7 +384,7 @@ export class DocSync {
   cancelLogin() {
     this.ask = null;
     this.retry = null;
-    if (this.connect?.step === 'connecting') this.connect = { step: 'address', problem: null };
+    this.cardBack(null);
     this.update();
   }
 
@@ -415,7 +448,7 @@ export class DocSync {
     } catch (e) {
       this.syncing = false;
       if (e === NOT_SAVED) {
-        if (this.connect?.step === 'connecting') this.connect = { step: 'address', problem: null };
+        this.cardBack(null);
         this.update();
         return;
       }
@@ -438,7 +471,7 @@ export class DocSync {
   }
 
   private failedWith(p: Problem, label: string, login: Login | null, again: (l: Login) => void) {
-    const connecting = this.connect?.step === 'connecting';
+    const connecting = this.connect?.step === 'connecting' || this.connect?.step === 'putting';
     if (p.kind === 'login-needed' || p.kind === 'login-refused') {
       const overleaf = p.host === 'git.overleaf.com';
       this.ask = {
@@ -456,7 +489,8 @@ export class DocSync {
       return;
     }
     if (connecting) {
-      this.connect = p.kind === 'has-files' ? { step: 'has-files', url: (this.connect as { url: string }).url, files: p.files } : { step: 'address', problem: problemText(p, label) };
+      if (p.kind === 'has-files' && this.connect?.step === 'connecting') this.connect = { step: 'has-files', url: this.connect.url, files: p.files };
+      else this.cardBack(p.kind === 'unreachable' && this.connect?.step === 'putting' ? 'QuTeX couldn’t reach GitHub. Put it on GitHub once you’re online.' : problemText(p, label));
       this.update();
       return;
     }

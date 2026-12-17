@@ -83,6 +83,10 @@ pub struct Settings {
     /// Git folder QuTeX hasn't synced goes online only when Sync is pressed.
     #[serde(default)]
     pub git_synced: BTreeMap<String, u64>,
+    /// Signed in with GitHub (part c, github.rs): who, for Settings and the
+    /// private email address. The token is in the Keychain.
+    #[serde(default)]
+    pub github: Option<crate::github::User>,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
@@ -111,7 +115,7 @@ fn auto() -> String {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false, python: None, python_choice: auto(), tex: auto(), reopen: Vec::new(), hidden_samples: Vec::new(), pdf_windows: BTreeMap::new(), follow_cursor: on(), git_name: String::new(), git_email: String::new(), git_logins: Vec::new(), git_synced: BTreeMap::new() }
+        Self { autosave: on(), layouts: BTreeMap::new(), layout_mode: by_document(), recent: Vec::new(), ket_symbols: false, python: None, python_choice: auto(), tex: auto(), reopen: Vec::new(), hidden_samples: Vec::new(), pdf_windows: BTreeMap::new(), follow_cursor: on(), git_name: String::new(), git_email: String::new(), git_logins: Vec::new(), git_synced: BTreeMap::new(), github: None }
     }
 }
 

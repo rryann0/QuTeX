@@ -362,15 +362,26 @@ export function Window(props: {
   );
   const pdfDoc = usePdf(compile.pdf, actions.readPdf);
   const [sidebar, setSidebar] = useState(true);
+  // The References panel (docs/SPEC.md, "Citations"), a column on the right
+  // as the Document panel is; one of the two at a time.
+  const [refsPanel, setRefsPanel] = useState(false);
+  // The Document panel, and the field it opened at; `fromPage`: opened from
+  // the title block, so closing it goes back to the page.
+  const [docPanel, setDocPanel] = useState<{ field: FieldName | null; fromPage: boolean; toSync?: boolean } | null>(() =>
+    props.panel ? { field: props.panel, fromPage: false } : null,
+  );
   // Three panes in a window under 1000 wide starts with the sidebar hidden
   // (his pick, 2026-12-06): on switching to it, on opening a file in it, and
   // when the window is made that narrow. The sidebar's button brings it back.
   // It comes back by itself once the window is wide again or the layout is
-  // Page, unless it was hidden or shown by hand in between.
+  // Page, unless it was hidden or shown by hand in between. So does Page
+  // while the Document or References panel is open: at 735 wide the sidebar
+  // and the panel left the page a letter wide.
   const narrow = useNarrow(NARROW_PANES);
   const hiddenForRoom = useRef(false);
+  const panelOpen = docPanel !== null || refsPanel;
   useLayoutEffect(() => {
-    if (layout === 'panes' && narrow)
+    if ((layout === 'panes' || panelOpen) && narrow)
       setSidebar((shown) => {
         if (shown) hiddenForRoom.current = true;
         return false;
@@ -379,19 +390,11 @@ export function Window(props: {
       hiddenForRoom.current = false;
       setSidebar(true);
     }
-  }, [layout, narrow]);
+  }, [layout, narrow, panelOpen]);
   const [rightPane, setRightPane] = useState(true);
   const [tab, setTab] = useState<'pdf' | 'block'>('pdf');
   const [sheet, setSheet] = useState<HTMLElement | null>(null);
-  // The References panel (docs/SPEC.md, "Citations"), a column on the right
-  // as the Document panel is; one of the two at a time.
-  const [refsPanel, setRefsPanel] = useState(false);
   const scroller = useRef<HTMLElement>(null);
-  // The Document panel, and the field it opened at; `fromPage`: opened from
-  // the title block, so closing it goes back to the page.
-  const [docPanel, setDocPanel] = useState<{ field: FieldName | null; fromPage: boolean; toSync?: boolean } | null>(() =>
-    props.panel ? { field: props.panel, fromPage: false } : null,
-  );
   const [docButton, setDocButton] = useState<HTMLButtonElement | null>(null);
   // The circuit editor, docked at the window's foot: the circuit it edits, and
   // a number that, each time it changes, puts the keyboard in its grid.

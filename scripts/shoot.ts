@@ -26,6 +26,7 @@
 //   node scripts/shoot.ts v0.5-step-6-round-1 git  v0.5 step 6, round 1: Git sync's screens in sample states (?git=<scene>)
 //   node scripts/shoot.ts v0.5-step-6-part-a git-a  v0.5 step 6, part a: Git sync for real, against a Git server on this Mac
 //   node scripts/shoot.ts v0.5-step-6-part-b git-b  v0.5 step 6, part b: clashes settled block by block, for real, on the same server
+//   node scripts/shoot.ts v0.5-step-6-part-c git-c  v0.5 step 6, part c: GitHub's sign-in, the list and Put on GitHub, against a server on this Mac standing in for GitHub
 //   node scripts/shoot.ts v0.5-step-4 tables  v0.5 step 4: table blocks beside each class's PDF, their toolbar, and cells kept as LaTeX drawn as printed (round 1, with look B: v0.5-step-4-round-1)
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
@@ -3464,7 +3465,7 @@ const git: CompileShot[] = [
 // with Git on the command line. Nothing goes online.
 type GitA = { page: Page; context: BrowserContext; tmp: string; served: string; home: string; url: (name: string, slow?: boolean) => string; servers: ChildProcess[] };
 let gitASetUp: Promise<GitA> | null = null;
-const gitAt = () => (gitASetUp ??= gitASetup());
+const gitAt = () => (gitASetUp ??= only === 'git-c' ? gitCSetup() : gitASetup());
 const gitSh = (args: string[], cwd?: string) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const CO_AUTHOR = ['-c', 'user.name=Co Author', '-c', 'user.email=co@example.org'];
 function gitServe(served: string, slow: boolean): Promise<{ child: ChildProcess; port: string }> {
@@ -3511,7 +3512,7 @@ async function gitASetup(): Promise<GitA> {
 async function gitAEnd() {
   const g = await gitASetUp!;
   for (const s of g.servers) s.kill();
-  await devPost('git-test', {});
+  await devPost('git-test', { github: null });
   rmSync(g.tmp, { recursive: true, force: true });
 }
 // A co-author's change to one file, pushed.
@@ -3948,7 +3949,161 @@ const gitB: CompileShot[] = [
   }),
 ];
 
-const compileShots = only === 'git' ? git : only === 'git-a' ? gitA : only === 'git-b' ? gitB : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
+// Part c: scripts/git-server.ts --github stands in for GitHub (its sign-in
+// page, its API and its Git) as the user a-student, with three of their
+// repositories; the app's Rust talks to it in GitHub's place
+// (QUTEX_GITHUB). Its address is 127.0.0.1, so "Synced with 127.0.0.1".
+async function gitCSetup(): Promise<GitA> {
+  const tmp = mkdtempSync(join(tmpdir(), 'qutex-shoot-gh-'));
+  const served = join(tmp, 'github');
+  const home = join(tmp, 'app', 'home');
+  mkdirSync(join(served, 'a-student'), { recursive: true });
+  mkdirSync(join(home, 'Documents', 'grover'), { recursive: true });
+  const repo = (name: string, isPrivate: boolean, files: Record<string, string>) => {
+    const bare = join(served, 'a-student', `${name}.git`);
+    gitSh(['init', '-q', '--bare', '-b', 'main', bare]);
+    if (isPrivate) writeFileSync(join(bare, 'qutex-private'), '');
+    const w = join(tmp, `seed-${name}`);
+    gitSh(['clone', '-q', bare, w]);
+    for (const [f, t] of Object.entries(files)) writeFileSync(join(w, f), t);
+    gitSh(['add', '-A'], w);
+    gitSh([...CO_AUTHOR, 'commit', '-q', '-m', 'Started'], w);
+    gitSh(['push', '-q', 'origin', 'main'], w);
+    rmSync(w, { recursive: true, force: true });
+  };
+  repo('homework-3', false, { 'homework.tex': '\\documentclass{article}\n\\begin{document}\nSample homework.\n\\end{document}\n' });
+  repo('grover-search', true, { 'grover.tex': SMALL });
+  repo('notes', false, { 'notes.tex': '\\documentclass{article}\n\\begin{document}\nSample notes.\n\\end{document}\n' });
+  writeFileSync(join(home, 'Documents', 'grover', 'grover.tex'), SMALL);
+  const gh = await new Promise<{ child: ChildProcess; port: string }>((resolve, reject) => {
+    const child = spawn('node', [join(root, 'scripts', 'git-server.ts'), served, '0', 'a-student:unused', '--github'], { stdio: ['ignore', 'pipe', 'inherit'] });
+    child.stdout!.once('data', (b: Buffer) => {
+      const m = /ready (\d+)/.exec(b.toString());
+      if (m) resolve({ child, port: m[1] });
+      else reject(new Error(b.toString()));
+    });
+    child.on('error', reject);
+  });
+  const base = `http://127.0.0.1:${gh.port}`;
+  await devPost('git-test', { place: join(tmp, 'app'), fresh: true, github: base });
+  const context = await browser.newContext({ viewport: { width: 1470, height: 956 }, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => console.error('page error:', e.message));
+  await page.goto('http://localhost:1421/');
+  await page.waitForFunction(() => 'qutex' in window);
+  return { page, context, tmp, served, home, url: () => base, servers: [gh.child] };
+}
+// The code the page shows, answered on the stand-in's GitHub page.
+async function answerCode(g: GitA, where: Page, yes: boolean) {
+  await where.waitForSelector('.git-code-text', { timeout: 15000 });
+  const code = await where.locator('.git-code-text').innerText();
+  await fetch(`${g.url('')}/login/device?code=${encodeURIComponent(code)}&answer=${yes ? 'yes' : 'no'}`);
+}
+const ghCard = (page: Page, title: string) => page.locator(`[role="dialog"][aria-label="${title}"]`);
+const gitC: CompileShot[] = [
+  gitAShot('open.png', 'Open from Git… on the home screen: under the link, Sign in with GitHub… to pick from your repositories. (Its GitHub buttons show only once QuTeX has his OAuth app’s Client ID; here a server on this Mac stands in for GitHub.)', async ({ page }) => {
+    await fillRecent(page);
+    await page.locator('.home-git > button').click();
+    await page.locator('.home-git button:has-text("Sign in with GitHub…")').waitFor({ timeout: 10000 });
+    await page.mouse.move(1400, 900);
+  }),
+  gitAShot('code.png', 'Sign in with GitHub… pressed: QuTeX asked GitHub for a code and opened GitHub’s page in the browser (not pictured); the card shows the code to type there, with Copy, and waits.', async ({ page }) => {
+    await page.locator('.home-git button:has-text("Sign in with GitHub…")').click();
+    await page.waitForSelector('.git-code-text', { timeout: 15000 });
+    await page.mouse.move(1400, 900);
+  }),
+  gitAShot('denied.png', 'On GitHub’s page, the sign-in was refused (the stand-in was told “no”): the card says so, and Close goes back.', async (g) => {
+    await answerCode(g, g.page, false);
+    await ghCard(g.page, 'Sign in with GitHub').locator('.git-note.warn').waitFor({ timeout: 15000 });
+  }),
+  gitAShot('list.png', 'Signed in (Close, Sign in with GitHub… again, and “yes” on the stand-in’s page): the card lists a-student’s repositories (GitHub sends the one pushed to last first; the stand-in sends them by name), the private one tagged. ↓ picked grover-search, and the folder name follows it.', async (g) => {
+    const { page } = g;
+    await ghCard(page, 'Sign in with GitHub').locator('button:has-text("Close")').click();
+    await page.locator('.home-git button:has-text("Sign in with GitHub…")').click();
+    await answerCode(g, page, true);
+    await page.waitForFunction(() => document.querySelectorAll('.git-repos [role="option"]').length === 3, null, { timeout: 15000 });
+    await page.locator('.git-repos').focus();
+    await page.keyboard.press('ArrowDown');
+    await page.mouse.move(1400, 900);
+  }),
+  gitAShot('opened.png', 'Return: grover-search came into ~/Documents/grover-search and opened, synced. GitHub’s sign-in is its login; nothing was typed.', async ({ page }) => {
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.titlebar .docname-text')?.textContent === 'grover.tex', null, { timeout: 60000 });
+    await page.waitForSelector('.b-title-view');
+    await compiledNow(page).catch(() => undefined);
+    await syncLineIs(page, 'Synced with 127.0.0.1 just now');
+    await page.mouse.move(1400, 600);
+  }),
+  gitAShot('panel.png', 'Another copy of the sample page, in ~/Documents/grover and in no Git project: the Document panel’s Sync part offers Put on GitHub… and Sync with a Git address….', async (g) => {
+    await openFromDisk(g.page, join(g.home, 'Documents', 'grover', 'grover.tex'));
+    await g.page.locator('.titlebar .docname').click();
+    await g.page.locator('.dp-sync button:has-text("Put on GitHub…")').waitFor({ timeout: 10000 });
+    await g.page.locator('.dp-sync').scrollIntoViewIfNeeded();
+    await g.page.mouse.move(1400, 600);
+  }),
+  gitAShot('put.png', 'Put on GitHub… pressed: the name comes from the file, Private is on, and the card says what it sends.', async ({ page }) => {
+    await page.locator('.dp-sync button:has-text("Put on GitHub…")').click();
+    await ghCard(page, 'Put on GitHub').waitFor();
+    await page.mouse.move(1400, 600);
+  }),
+  gitAShot('put-name.png', 'A name GitHub wouldn’t take, typed: the card says why, and Put on GitHub waits.', async ({ page }) => {
+    await ghCard(page, 'Put on GitHub').locator('input[type="text"]').fill('grover search');
+  }),
+  gitAShot('put-taken.png', 'A name a-student already has, with files in it: nothing is made, and the card says so.', async ({ page }) => {
+    const put = ghCard(page, 'Put on GitHub');
+    await put.locator('input[type="text"]').fill('notes');
+    await put.locator('button:has-text("Put on GitHub")').click();
+    await put.locator('.git-note.warn').waitFor({ timeout: 20000 });
+  }),
+  gitAShot('put-done.png', 'Named grover-draft: the private repository was made and the document synced with it; the panel says where it syncs. (The notice says GitHub, from the button; the status bar and the panel name the stand-in’s address, 127.0.0.1. On github.com both say GitHub.)', async (g, shot) => {
+    const put = ghCard(g.page, 'Put on GitHub');
+    await put.locator('input[type="text"]').fill('grover-draft');
+    await put.locator('button:has-text("Put on GitHub")').click();
+    await syncLineIs(g.page, 'Synced with 127.0.0.1 just now');
+    await g.page.mouse.move(1400, 600);
+    shot.about += ` On the stand-in: “${lastSent(g, join('a-student', 'grover-draft.git'))}.`;
+  }),
+  gitAShot(
+    'settings.png',
+    'Settings’ Sync pane, signed in: who, with Sign out; the history’s email is GitHub’s private noreply address, shown and not typed.',
+    async ({ context }) => {
+      const s = await context.newPage();
+      await s.goto('http://localhost:1421/?window=settings&pane=sync');
+      await s.waitForSelector('fieldset:has(legend:has-text("GitHub")) button:has-text("Sign out")');
+      await s.setViewportSize({ width: 460, height: 400 });
+      await fitSettings(s);
+      return s;
+    },
+    460,
+  ),
+  gitAShot(
+    'settings-out.png',
+    'Sign out pressed: the sign-in is forgotten on this Mac, and Sign in with GitHub… is back. The email is the one typed, or Git’s own (grey).',
+    async ({ context }) => {
+      const s = context.pages().at(-1)!;
+      await s.locator('button:has-text("Sign out")').click();
+      await s.waitForSelector('button:has-text("Sign in with GitHub…")');
+      await s.setViewportSize({ width: 460, height: 400 });
+      await fitSettings(s);
+      return s;
+    },
+    460,
+  ),
+];
+// Sizes the Settings window to its Sync pane, grown until the pane doesn't scroll.
+async function fitSettings(s: Page) {
+  await s.waitForSelector('text=None yet. QuTeX asks'); // the logins, the pane's last part
+  for (let i = 0; i < 5; i++) {
+    const short = await s.evaluate(() => {
+      const box = document.querySelector<HTMLElement>('.settings-pane')!;
+      return box.scrollHeight - box.clientHeight;
+    });
+    if (short <= 0) return;
+    await s.setViewportSize({ width: 460, height: s.viewportSize()!.height + short + 16 });
+  }
+}
+
+const compileShots = only === 'git' ? git : only === 'git-a' ? gitA : only === 'git-b' ? gitB : only === 'git-c' ? gitC : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const devPost = (route: string, body: object) =>
@@ -4121,6 +4276,9 @@ const real = [
   { png: 'real-8-next.png', about: 'Round 2, a signed build (npm run build:app) on the same trial project, opened with both clashes waiting: the status bar’s “Pick a version…” pressed twice. The first press brought the paragraph to the top of the page area, the second (here) the equation.' },
   { png: 'real-9-notice.png', about: 'Round 2: after those picks were sent, a second clash, a paragraph changed on both sides, with its note covering the Keep buttons.' },
   { png: 'real-10-shown.png', about: 'Show it pressed in that note: the paragraph comes to the top of the page area and the note goes, so its buttons are clear.' },
+  { png: 'real-c-code.png', about: 'v0.5 step 6, part c, in the real app (a signed build, npm run build:app, copied to a scratch folder; scratch home, its logins in a keychain file of its own; 2026-12-17), with the server on this Mac standing in for GitHub (QUTEX_GITHUB): Open from Git…, then Sign in with GitHub…. The code came through Tauri’s channel. No browser opened: QuTeX opens only https pages, and the stand-in is http.' },
+  { png: 'real-c-list.png', about: '“yes” on the stand-in’s page (curl): signed in, the card lists a-student’s two repositories, the private one tagged.' },
+  { png: 'real-c-opened.png', about: 'A double click on grover-search: the private repository came into ~/Documents/grover-search with the sign-in as its login, and opened, synced. No Keychain dialog.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

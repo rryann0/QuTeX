@@ -11,7 +11,10 @@
 //
 // The checks move all of it into their own scratch folder with POST
 // /__qutex/git-test {"place":…} (its home folder is place/home), and start
-// afresh there with {"fresh":true}.
+// afresh there with {"fresh":true}. {"github":"http://127.0.0.1:<port>"}
+// points GitHub's sign-in at a stand-in (scripts/git-server.ts --github);
+// without it the sign-in talks to github.com itself, so the checks never
+// press Sign in with GitHub… before setting one.
 
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -23,6 +26,7 @@ const TAURI = join(ROOT, 'src-tauri');
 const CLI = join(TAURI, 'target', 'debug', 'examples', 'git_cli');
 const KEPT = join(ROOT, 'node_modules', '.cache', 'qutex-dev-git');
 let place = KEPT;
+let github: string | null = null;
 const home = () => join(place, 'home');
 
 const newest = (dir: string): number =>
@@ -50,6 +54,7 @@ const inHome = (path: unknown) => typeof path === 'string' && path.startsWith(ho
 export function call(req: Record<string, unknown>): Promise<unknown> {
   if (req.call === 'stop') {
     running?.stdin?.write('stop\n');
+    got = null; // the next sign-in mustn't show this one's code while its helper starts
     return Promise.resolve({ ok: null });
   }
   if (req.call === 'clone' && !inHome(req.into)) return Promise.resolve({ problem: { kind: 'not-here', why: 'The dev server puts projects only in its own home folder.' } });
@@ -68,10 +73,11 @@ export function call(req: Record<string, unknown>): Promise<unknown> {
         QUTEX_GIT_HOME: home(),
         QUTEX_GIT_SCRATCH: join(place, 'scratch'),
         QUTEX_KEYCHAIN: join(place, 'logins.keychain-db'),
+        ...(github ? { QUTEX_GITHUB: github } : {}),
       },
       stdio: ['pipe', 'pipe', 'inherit'],
     });
-    if (req.call === 'clone') {
+    if (req.call === 'clone' || req.call === 'github-sign-in') {
       running = child;
       got = null;
     }
@@ -91,7 +97,10 @@ export function call(req: Record<string, unknown>): Promise<unknown> {
     });
     child.on('error', reject);
     child.on('close', () => {
-      if (running === child) running = null;
+      if (running === child) {
+        running = null;
+        got = null; // a later call's progress mustn't start from this one's
+      }
       if (last) resolve(last);
       else reject(new Error('The Git helper gave no answer.'));
     });
@@ -115,8 +124,9 @@ export function file(r: { path: string; text?: string }): { text: string | null 
 
 // For the checks: everything kept in another folder (back to the usual one
 // with none), made afresh there if asked.
-export function test(r: { place?: string; fresh?: boolean }): null {
+export function test(r: { place?: string; fresh?: boolean; github?: string | null }): null {
   place = r.place ?? KEPT;
+  if (r.github !== undefined) github = r.github;
   if (r.fresh) {
     rmSync(join(place, 'settings'), { recursive: true, force: true });
     rmSync(join(place, 'logins.keychain-db'), { force: true });

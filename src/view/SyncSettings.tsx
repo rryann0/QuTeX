@@ -8,6 +8,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { LogIn } from 'lucide-react';
 import { git } from '../git/api.ts';
 import type { WhoAndLogins } from '../git/api.ts';
+import { CodeCard } from './GitCard.tsx';
+import { useGithubSignIn } from './useGithubSignIn.ts';
 
 export interface SyncSettingsState {
   github: { login: string; noreply: string } | null; // signed in
@@ -87,8 +89,8 @@ export function SyncSettings({ state }: { state: SyncSettingsState }) {
   );
 }
 
-// The pane itself (part a): the name for the history and the logins kept.
-// The GitHub sign-in joins it in part c.
+// The pane itself: the GitHub sign-in (part c; only where this copy can
+// sign in), the name for the history and the logins kept.
 export function SyncPane() {
   const [s, setS] = useState<WhoAndLogins | null>(null);
   const [name, setName] = useState('');
@@ -107,6 +109,16 @@ export function SyncPane() {
     [],
   );
   useEffect(load, [load]);
+  const [signing, setSigning] = useState(false);
+  const signIn = useGithubSignIn(() => {
+    setSigning(false);
+    load();
+  });
+  const startSignIn = () => {
+    setSigning(true);
+    void signIn.start();
+  };
+  const gh = s?.github ?? null;
   const save = () => {
     if (s && (name.trim() !== s.name || email.trim() !== s.email)) void git.setWho(name, email).then(load, (e) => setProblem(String(e)));
   };
@@ -114,6 +126,45 @@ export function SyncPane() {
   const own = !!(s?.gitName || s?.gitEmail);
   return (
     <>
+      {s?.githubReady && (
+        <fieldset className="settings-group">
+          <legend>GitHub</legend>
+          {gh ? (
+            <>
+              <p className="settings-about git-set-line">
+                Signed in as <b>{gh.login}</b>. QuTeX can open your repositories and put documents on GitHub.
+              </p>
+              <div className="insp-actions">
+                <button type="button" tabIndex={0} className="text-btn bordered" onClick={() => void git.signOut().then(load, (e) => setProblem(String(e)))}>
+                  Sign out
+                </button>
+              </div>
+            </>
+          ) : signing ? (
+            <CodeCard
+              code={signIn.code?.code ?? null}
+              problem={signIn.problem}
+              onCopy={() => signIn.code && void git.copy(signIn.code.code)}
+              onOpenPage={() => signIn.code && git.openPage(signIn.code.page)}
+              onCancel={() => {
+                if (signIn.problem) signIn.clear();
+                else signIn.cancel();
+                setSigning(false);
+              }}
+              className="dp-card"
+            />
+          ) : (
+            <>
+              <p className="settings-about git-set-line">Sign in to open your repositories and put documents on GitHub. Without it, a GitHub repository syncs with a token, as any Git address does.</p>
+              <div className="insp-actions">
+                <button type="button" tabIndex={0} className="text-btn bordered" onClick={startSignIn}>
+                  <LogIn size={14} aria-hidden /> Sign in with GitHub…
+                </button>
+              </div>
+            </>
+          )}
+        </fieldset>
+      )}
       <fieldset className="settings-group">
         <legend>Your name in the history</legend>
         <div className="git-set-fields">
@@ -123,12 +174,22 @@ export function SyncPane() {
           </label>
           <label className="field">
             <span>Email</span>
-            <input type="text" tabIndex={0} value={email} placeholder={s?.gitEmail ?? ''} onChange={(e) => setEmail(e.target.value)} onBlur={save} onKeyDown={enter} />
+            {gh ? (
+              <input type="text" tabIndex={0} value={gh.noreply} readOnly />
+            ) : (
+              <input type="text" tabIndex={0} value={email} placeholder={s?.gitEmail ?? ''} onChange={(e) => setEmail(e.target.value)} onBlur={save} onKeyDown={enter} />
+            )}
           </label>
         </div>
         <p className="settings-about">
-          Each sync is saved under this name and email, which your co-authors see in the project’s history.
-          {own ? ' Left empty, the name and email in Git’s own settings are used, shown in grey.' : ''}
+          {gh ? (
+            'Each sync is saved under this name. Signed in to GitHub, QuTeX uses GitHub’s private address, so your own email stays out of the history.'
+          ) : (
+            <>
+              Each sync is saved under this name and email, which your co-authors see in the project’s history.
+              {own ? ' Left empty, the name and email in Git’s own settings are used, shown in grey.' : ''}
+            </>
+          )}
         </p>
       </fieldset>
       <fieldset className="settings-group">

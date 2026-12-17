@@ -31,7 +31,7 @@ import { fakeWindows, listenHere, sampleKey, tauriWindows } from './file/windows
 import type { Windows } from './file/windows.ts';
 import { Compiler } from './compile/compiler.ts';
 import { DocSync } from './git/docSync.ts';
-import { devPages, git, setFakeDisk } from './git/api.ts';
+import { devCopied, devPages, git, setFakeDisk } from './git/api.ts';
 import { openSettings } from './settings.ts';
 import { devBuilder, tauriBuilder } from './compile/backend.ts';
 import type { Builder } from './compile/backend.ts';
@@ -491,6 +491,7 @@ export function App() {
       compiler: () => latest!.compiler,
       gitSync: () => latest!.sync,
       gitPages: () => [...devPages],
+      gitCopied: () => [...devCopied],
       setLayout: onLayout,
       open: openPath,
       home: homeHere,
@@ -623,6 +624,7 @@ export interface DevHooks {
     compiler: () => Compiler;
     gitSync: () => DocSync; // the shown document's Git sync (v0.5 step 6)
     gitPages: () => string[]; // pages Git sync would have opened in the browser
+    gitCopied: () => string[]; // what Git sync's cards put on the pasteboard (GitHub's code)
     setLayout: (layout: LayoutName) => void;
     opened: () => string[]; // pages the app would have opened in the browser
     refreshPython: (again: boolean) => Promise<void>; // asks which Python again, as the window coming forward does

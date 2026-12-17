@@ -993,13 +993,11 @@ fn files_there(url: &str, scratch: &Path, access: &Access) -> Result<Vec<String>
     result
 }
 
-/// Sync with a Git address…: makes the document's folder a repository if it
-/// isn't one (never a folder that holds other projects), sets `url` as where
-/// it syncs, and syncs. An address whose repository already has files fails
-/// as `HasFiles` with their names, changing nothing here, unless `beside`:
-/// then the document's files are put beside them.
-#[allow(clippy::too_many_arguments)]
-pub fn connect(doc: &Path, url: &str, files: &[PathBuf], message: &str, who: &Who, label: &str, beside: bool, scratch: &Path, access: &Access) -> Result<Synced, Problem> {
+/// Whether a document can start to sync from where it is: its Git folder
+/// has no address yet, and a new one wouldn't take in a whole home,
+/// Documents or Desktop folder. Put on GitHub asks before it makes the
+/// repository there (github.rs).
+pub fn can_connect(doc: &Path, home: &Path) -> Result<(), Problem> {
     let folder = doc.parent().ok_or_else(|| Problem::other("The document has no folder."))?;
     let existing = open(doc);
     if let Some(repo) = &existing
@@ -1008,10 +1006,23 @@ pub fn connect(doc: &Path, url: &str, files: &[PathBuf], message: &str, who: &Wh
     {
         return Err(Problem::NotHere { why: "This Git folder already syncs with an address.".into() });
     }
-    if existing.is_none() && too_wide(folder, &access.home) {
+    if existing.is_none() && too_wide(folder, home) {
         let shown = folder.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| folder.display().to_string());
         return Err(Problem::NotHere { why: format!("{shown} holds other files too. Move the document into a folder of its own first: Git syncs a whole folder.") });
     }
+    Ok(())
+}
+
+/// Sync with a Git address…: makes the document's folder a repository if it
+/// isn't one (never a folder that holds other projects), sets `url` as where
+/// it syncs, and syncs. An address whose repository already has files fails
+/// as `HasFiles` with their names, changing nothing here, unless `beside`:
+/// then the document's files are put beside them.
+#[allow(clippy::too_many_arguments)]
+pub fn connect(doc: &Path, url: &str, files: &[PathBuf], message: &str, who: &Who, label: &str, beside: bool, scratch: &Path, access: &Access) -> Result<Synced, Problem> {
+    can_connect(doc, &access.home)?;
+    let folder = doc.parent().ok_or_else(|| Problem::other("The document has no folder."))?;
+    let existing = open(doc);
     if !beside {
         let there = files_there(url, scratch, access)?;
         if !there.is_empty() {

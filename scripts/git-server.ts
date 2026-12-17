@@ -3,27 +3,150 @@
 // login. It serves the bare repositories in <root>, on 127.0.0.1 only, over
 // plain http: never for real use.
 //
-//   node scripts/git-server.ts <root> [port, 0 for any] [user:password] [--slow]
+//   node scripts/git-server.ts <root> [port, 0 for any] [user:password] [--slow] [--github [--expire=<seconds>]]
 //
 // Prints "ready <port>" once it listens. --slow sends answers in small
 // pieces, about 40 KB a second, so a clone can be seen coming in (and
 // stopped).
+//
+// --github stands in for GitHub as well (part c; QUTEX_GITHUB=http://127.0.0.1:<port>
+// points QuTeX at it): the device flow's /login/device/code and
+// /login/oauth/access_token, and an API under /api (/user, /user/repos,
+// /repos/<owner>/<name>, making a repository). The user in user:password
+// is the GitHub login; repositories are <root>/<login>/<name>.git. A code is
+// answered by GET /login/device?code=<code>&answer=yes (or no), as typing it
+// on GitHub's page would. Git takes a token the sign-in handed out as the
+// password. --expire=<seconds> makes tokens run out, with a refresh token.
 
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-const args = process.argv.slice(2).filter((a) => a !== '--slow');
+const flags = (a: string) => a === '--slow' || a === '--github' || a.startsWith('--expire=');
+const args = process.argv.slice(2).filter((a) => !flags(a));
 const slow = process.argv.includes('--slow');
+const github = process.argv.includes('--github');
+const expire = Number(process.argv.find((a) => a.startsWith('--expire='))?.split('=')[1] ?? 0);
 const [root, portArg = '0', login = 'student:right'] = args;
 if (!root) {
-  console.error('usage: node scripts/git-server.ts <root> [port] [user:password] [--slow]');
+  console.error('usage: node scripts/git-server.ts <root> [port] [user:password] [--slow] [--github [--expire=<seconds>]]');
   process.exit(2);
 }
 const expected = 'Basic ' + Buffer.from(login).toString('base64');
 const header = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : (v ?? ''));
 
-const server = createServer((req, res) => {
-  if (req.headers.authorization !== expected) {
+// ---- GitHub's stand-in --------------------------------------------------------------
+const owner = login.split(':')[0];
+let base = '';
+let n = 0;
+const devices = new Map<string, { code: string; answer: 'pending' | 'yes' | 'no' }>();
+const tokens = new Map<string, number>(); // token: when it runs out (Infinity: never)
+const refreshes = new Set<string>();
+const json = (res: ServerResponse, status: number, body: unknown) => {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
+};
+const bodyOf = (req: IncomingMessage) =>
+  new Promise<string>((done) => {
+    const parts: Buffer[] = [];
+    req.on('data', (b: Buffer) => parts.push(b));
+    req.on('end', () => done(Buffer.concat(parts).toString()));
+  });
+const tokenOk = (t: string) => (tokens.get(t) ?? 0) > Date.now();
+const issue = () => {
+  const access = `gho_check${++n}`;
+  tokens.set(access, expire ? Date.now() + expire * 1000 : Infinity);
+  if (!expire) return { access_token: access, token_type: 'bearer', scope: 'repo' };
+  const refresh = `ghr_check${n}`;
+  refreshes.add(refresh);
+  return { access_token: access, token_type: 'bearer', scope: 'repo', expires_in: expire, refresh_token: refresh, refresh_token_expires_in: 15897600 };
+};
+const repoDir = (name: string) => join(root, owner, `${name}.git`);
+function repoJson(name: string) {
+  const dir = repoDir(name);
+  const heads = join(dir, 'refs', 'heads');
+  const empty = !existsSync(heads) || readdirSync(heads).length === 0;
+  return {
+    full_name: `${owner}/${name}`,
+    private: existsSync(join(dir, 'qutex-private')),
+    size: empty ? 0 : 1,
+    pushed_at: new Date(statSync(empty ? dir : heads).mtimeMs).toISOString().replace(/\.\d+Z$/, 'Z'),
+    clone_url: `${base}/${owner}/${name}.git`,
+    html_url: `${base}/${owner}/${name}`,
+  };
+}
+async function gitHub(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  const path = url.pathname;
+  if (path === '/login/device/code' && req.method === 'POST') {
+    const f = new URLSearchParams(await bodyOf(req));
+    if (!f.get('client_id')) return (json(res, 200, { error: 'incorrect_client_credentials' }), true);
+    const code = `QTX${++n}-CHEK`;
+    devices.set(`device${n}`, { code, answer: 'pending' });
+    json(res, 200, { device_code: `device${n}`, user_code: code, verification_uri: `${base}/login/device`, expires_in: 900, interval: 1 });
+    return true;
+  }
+  if (path === '/login/device' && req.method === 'GET') {
+    const d = [...devices.values()].find((v) => v.code === url.searchParams.get('code'));
+    if (d) d.answer = url.searchParams.get('answer') === 'no' ? 'no' : 'yes';
+    res.writeHead(d ? 200 : 404, { 'Content-Type': 'text/plain' });
+    res.end(d ? `Answered ${d.answer}.\n` : 'No such code.\n');
+    return true;
+  }
+  if (path === '/login/oauth/access_token' && req.method === 'POST') {
+    const f = new URLSearchParams(await bodyOf(req));
+    if (f.get('grant_type') === 'refresh_token') {
+      const r = f.get('refresh_token') ?? '';
+      if (!refreshes.delete(r)) return (json(res, 200, { error: 'bad_refresh_token' }), true);
+      return (json(res, 200, issue()), true);
+    }
+    const d = devices.get(f.get('device_code') ?? '');
+    if (!d) return (json(res, 200, { error: 'incorrect_device_code' }), true);
+    if (d.answer === 'pending') return (json(res, 200, { error: 'authorization_pending' }), true);
+    devices.delete(f.get('device_code')!);
+    if (d.answer === 'no') return (json(res, 200, { error: 'access_denied' }), true);
+    return (json(res, 200, issue()), true);
+  }
+  if (!path.startsWith('/api/')) return false;
+  const token = header(req.headers.authorization).replace(/^Bearer /, '');
+  if (!tokenOk(token)) return (json(res, 401, { message: 'Bad credentials' }), true);
+  if (path === '/api/user') return (json(res, 200, { login: owner, id: 12345678 }), true);
+  if (path === '/api/user/repos' && req.method === 'GET') {
+    const dir = join(root, owner);
+    const names = existsSync(dir) ? readdirSync(dir).filter((d) => d.endsWith('.git')).map((d) => d.slice(0, -4)) : [];
+    const all = names.map(repoJson).sort((a, b) => b.pushed_at.localeCompare(a.pushed_at));
+    return (json(res, 200, all), true);
+  }
+  if (path === '/api/user/repos' && req.method === 'POST') {
+    const b = JSON.parse((await bodyOf(req)) || '{}') as { name?: string; private?: boolean };
+    const name = b.name ?? '';
+    if (!/^[\w.-]+$/.test(name)) return (json(res, 422, { message: 'Repository creation failed.', errors: [{ message: 'name is invalid' }] }), true);
+    if (existsSync(repoDir(name))) return (json(res, 422, { message: 'Repository creation failed.', errors: [{ message: 'name already exists on this account' }] }), true);
+    spawnSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', repoDir(name)]);
+    if (b.private !== false) writeFileSync(join(repoDir(name), 'qutex-private'), '');
+    return (json(res, 201, repoJson(name)), true);
+  }
+  const m = /^\/api\/repos\/([^/]+)\/([^/]+)$/.exec(path);
+  if (m && req.method === 'GET') {
+    if (m[1] !== owner || !existsSync(repoDir(m[2]))) return (json(res, 404, { message: 'Not Found' }), true);
+    return (json(res, 200, repoJson(m[2])), true);
+  }
+  json(res, 404, { message: 'Not Found' });
+  return true;
+}
+
+// Git takes the one login, or (standing in for GitHub) a token handed out.
+const gitLoginOk = (auth: string) => {
+  if (auth === expected) return true;
+  if (!github || !auth.startsWith('Basic ')) return false;
+  const pass = Buffer.from(auth.slice(6), 'base64').toString().split(':').slice(1).join(':');
+  return tokenOk(pass);
+};
+
+const server = createServer(async (req, res) => {
+  if (github && (await gitHub(req, res, new URL(req.url ?? '/', 'http://127.0.0.1')))) return;
+  if (!gitLoginOk(header(req.headers.authorization))) {
     req.resume();
     res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="QuTeX check"', 'Content-Type': 'text/plain' });
     res.end('Who are you?\n');
@@ -90,5 +213,7 @@ const server = createServer((req, res) => {
 
 server.listen(Number(portArg), '127.0.0.1', () => {
   const addr = server.address();
-  console.log(`ready ${typeof addr === 'object' && addr ? addr.port : portArg}`);
+  const port = typeof addr === 'object' && addr ? addr.port : portArg;
+  base = `http://127.0.0.1:${port}`;
+  console.log(`ready ${port}`);
 });

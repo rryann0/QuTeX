@@ -1028,6 +1028,24 @@ ol.b-list[data-style='lettered'] > li::before {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* In a narrow window the TeX and compile words give way first, cut with an
+   ellipsis (whole under the pointer); the rest, the page count included,
+   keep their size (at 735 wide with Sync, "2 pages" was cut off). */
+.statusbar > * {
+  flex-shrink: 0;
+}
+.statusbar > .sb-cut {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.statusbar > .spacer {
+  flex-shrink: 1;
+}
+.statusbar > .sb-tex {
+  flex-shrink: 6; /* before the compile's time */
+}
 
 /* ---- Step 4: compiling, the PDF, Three panes (mockups/src/styles.css) ----- */
 
@@ -4653,7 +4671,12 @@ table.tbl {
   padding: 0;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
-  overflow: hidden;
+  /* Part c: about six rows, then it scrolls; one Tab stop, ↑ and ↓ pick. */
+  max-height: 212px;
+  overflow: auto;
+}
+.git-repos:focus-visible {
+  outline-offset: 0;
 }
 .git-repos li {
   display: flex;

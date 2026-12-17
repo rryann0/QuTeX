@@ -193,6 +193,9 @@ const WIDEST_STATES = ['PDF out of date'];
 let measurer: CanvasRenderingContext2D | null = null;
 function useTight(header: RefObject<HTMLElement | null>): number {
   const [level, setLevel] = useState(0);
+  // Both kept less the toolbar's width, so a step taken at one width is
+  // judged right at another (a window made 735 wide, then 1470 at once,
+  // kept the second step).
   const short = useRef<number[]>([]); // the room at each level when it ran short (negative)
   const gave = useRef<number[]>([]); // the room each level made, measured once in it
   const rare = useRef<boolean[]>([]); // each level ran short only by the rare words
@@ -247,7 +250,7 @@ function useTight(header: RefObject<HTMLElement | null>): number {
       // The room there would be with the file name uncut.
       const free = room() - (name ? name.scrollWidth - name.clientWidth : 0);
       if (room() < -1 && level < ROWS) {
-        short.current[level] = free;
+        short.current[level] = free - el.clientWidth;
         rare.current[level] = room() + statusOver() >= -1;
         setLevel(level + 1);
         return;
@@ -260,7 +263,7 @@ function useTight(header: RefObject<HTMLElement | null>): number {
         setLevel(level - 1);
         return;
       }
-      if (!gave.current[level]) gave.current[level] = Math.max(1, free - short.current[level - 1]);
+      if (!gave.current[level]) gave.current[level] = Math.max(1, free - el.clientWidth - short.current[level - 1]);
       // A step comes back with 4px to spare: the compile state's words are
       // counted at their widest, so they no longer move the room.
       if (free > gave.current[level] + 4) {

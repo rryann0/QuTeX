@@ -142,6 +142,29 @@ try {
   await width(page, 1130);
   b = await bar(page);
   check('at 1130 after that: one row again', b.step === 2 && b.fits, JSON.stringify(b));
+  {
+    // Opened at 735 and made 1470 at once: the steps were all taken at 735,
+    // and the toolbar kept the second one (seen in WebKit, 2026-12-15).
+    const p2 = await browser.newPage({ viewport: { width: 735, height: 956 } });
+    await p2.goto('http://localhost:1430/');
+    await p2.waitForFunction(() => 'qutex' in window);
+    await openSample(p2);
+    await width(p2, 1470);
+    const b2 = await bar(p2);
+    check('opened at 735, then made 1470 at once: one row, the step a 1470 window starts at', b2.step === 1 && b2.fits && !b2.cut, JSON.stringify(b2));
+    // The status bar at 735 with Sync and its line in it: the page count whole.
+    await p2.goto('http://localhost:1430/?git=synced');
+    await p2.waitForFunction(() => 'qutex' in window);
+    await p2.setViewportSize({ width: 735, height: 956 });
+    await openSample(p2);
+    await p2.waitForFunction(() => /pages?$/.test(document.querySelector('.statusbar')?.lastElementChild?.textContent ?? ''), null, { timeout: 15000 });
+    const count = await p2.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('.statusbar')!.lastElementChild as HTMLElement;
+      return { whole: el.scrollWidth <= el.clientWidth, right: Math.round(el.getBoundingClientRect().right), sync: !!document.querySelector('.statusbar .sb-sync') };
+    });
+    check('at 735 with Sync in the status bar, the page count is whole and inside the window', count.sync && count.whole && count.right <= 735, JSON.stringify(count));
+    await p2.close();
+  }
 
   // A saved file has no Sample tag and no Save…, so one row holds lower.
   await open(page, 'grover-sample.tex', fixture('grover-sample.tex'));
@@ -288,6 +311,27 @@ try {
   await panes();
   check('Three panes at 1470: the sidebar shows', await sidebar());
   await pageLayout();
+
+  // ---- The Document panel in Page at 735 (v0.5 step 6) ------------------------------------
+  // The sidebar gives the panel its room while it's open, as in Three panes.
+  await width(page, 735);
+  await page.locator('.titlebar .docname').click();
+  await page.waitForSelector('.doc-panel');
+  await settle(page);
+  const pageArea = () => page.evaluate(() => Math.round(document.querySelector<HTMLElement>('.page-bg')!.getBoundingClientRect().width));
+  check('at 735 the Document panel hides the sidebar', !(await sidebar()));
+  check('and the page beside it is wide enough to read (300px or more)', (await pageArea()) >= 300, `${await pageArea()}px`);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.doc-panel', { state: 'detached' });
+  await settle(page);
+  check('closed, the sidebar comes back', await sidebar());
+  await width(page, 1470);
+  await page.locator('.titlebar .docname').click();
+  await page.waitForSelector('.doc-panel');
+  await settle(page);
+  check('at 1470 the Document panel leaves the sidebar', await sidebar());
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.doc-panel', { state: 'detached' });
 
   // ---- Closing punctuation after inline math ------------------------------------------------
   // The editor is narrowed a pixel at a time, so each piece of math ends some

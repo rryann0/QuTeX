@@ -479,3 +479,20 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-15: Builds are signed with a certificate made on his Mac, so a login QuTeX keeps stays allowed from one build to the next (his pick (b)).
 - 2026-12-15: The 735-wide step waits until he says go (his words: "wait until i say go").
 - 2026-12-17: Show it, the status bar's button and signed builds committed on `v0.5-step-6`, leaving out `.impeccable/` and `.vscode/` (his word: "commit").
+- 2026-12-17: The 735-wide step started on his word, with no pictures first ("do the 735-wide step (no pictures needed), then part (c). dont stop between steps"). The three lines below are mine.
+- 2026-12-17: In Page, while the Document or References panel is open in a window under 1000 wide, the sidebar is hidden to give the page room, and comes back when the panel closes, as in Three panes (unless it was hidden or shown by hand meanwhile). At 735 the page beside the panel was a letter wide.
+- 2026-12-17: In a narrow window the status bar cuts the TeX's name first, then the last compile's time, each with "…" and whole under the pointer; the save line, Sync and its line, and the page count keep their size.
+- 2026-12-17: The toolbar's steps are measured apart from the window's width, so a window opened narrow and then made wide at once gets its one-row toolbar back (it stayed at the second step).
+- 2026-12-17: Part (c) started on his word, the same message ("then part (c). dont stop between steps"). The lines below are mine.
+- 2026-12-17: Until the Client ID is in `src-tauri/src/github.rs` (`CLIENT_ID`), the GitHub buttons don't show: Open from Git…'s list, Put on GitHub… and Settings' GitHub part. Linking by address works without them.
+- 2026-12-17: The GitHub sign-in is kept as the `github.com` login in macOS's Keychain (the token as its password, so Sync with a GitHub address uses it), with the refresh token beside it ("github.com refresh"). A token that runs out within 5 minutes is refreshed first, so the 8-hour tokens GitHub gives new OAuth apps from 2027-01-05 work too.
+- 2026-12-17: QuTeX asks GitHub through macOS's own `curl`, its settings and the token given on its input, so no token shows in the list of running programs. No new package.
+- 2026-12-17: Signed in, the history records the GitHub name (Settings' name if typed, else Git's, else the GitHub login) and GitHub's private noreply email, which Settings shows and doesn't let you change until you sign out.
+- 2026-12-17: Put on GitHub… checks the document's folder and the name for the history before it makes the repository, so nothing is left on GitHub when it can't sync. A name taken by an empty repository of yours is used; one with files says "a-student/thesis is already on GitHub. Pick another name."
+- 2026-12-17: Put on GitHub… starts private, named after the file ("grover.tex" → "grover").
+- 2026-12-17: The list shows the 100 repositories pushed to last; Link to the project takes any other.
+- 2026-12-17: Sign out forgets the sign-in on this Mac. It doesn't revoke it at GitHub (that's on GitHub's Applications page).
+- 2026-12-17: The repository list is one Tab stop: ↑, ↓, Home and End pick, Return opens, as macOS lists do; Find above it narrows it.
+- 2026-12-17: Sign in again before a cancelled sign-in has stopped: the older one stops and changes nothing on screen.
+- 2026-12-17: His OAuth app is registered under his account; its Client ID (Ov23li2w3QegVULVFHlS, public) is in `src-tauri/src/github.rs`. GitHub's form now calls the callback a Redirect URI and wouldn't register without one, so it is https://github.com/rryann0/QuTeX (the device flow never uses it). Enable Device Flow and Expire user access tokens are ticked; no client secret was made.
+- 2026-12-17: His word: "You can try the sign-in yourself, then commit merge and push." The 735-wide step and part (c) go into `main` in one commit, as they share files.
