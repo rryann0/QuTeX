@@ -4986,3 +4986,47 @@ canvas.clash-picture {
   border-radius: 4px;
   max-height: 160px;
 }
+
+/* ---- Raw LaTeX shown as printed (round 1, 2026-12-17: ?raw=a, ?raw=b) ------
+   The block's piece of the PDF, cut as wide as the page's text. A keeps the
+   raw block's warm box around it; B shows it bare, the box's edge coming
+   back under the pointer. */
+/* Raw LaTeX and restyled headings shown as printed (src/editor/printed.ts):
+   the piece bare on the page, its edge drawn under the pointer. */
+.raw-print {
+  cursor: text;
+}
+/* At circuit pictures' scale (TexPicture's SCALE), narrower when the column is. */
+.raw-print img,
+.printed-pieces img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.raw-print:hover,
+.printed-heading:hover {
+  outline: 1px solid #f0dcc0;
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+/* A raw block that prints nothing (a comment, a \label): its text, quiet. */
+.raw-quiet {
+  font: 12px/1.5 var(--mono);
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.printed-heading {
+  cursor: text;
+}
+.printed-pieces {
+  display: block;
+}
+.printed-hidden {
+  display: none;
+}
+/* The piece has the number as printed. */
+.printed-heading::before,
+.printed-heading::after {
+  content: none !important;
+}

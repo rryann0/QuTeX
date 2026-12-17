@@ -293,7 +293,8 @@ export function App() {
     const { session, compiler } = shown;
     const send = () => {
       const c = compiler.getStatus();
-      pdfLink.send({ name: session.getStatus().name, pdf: c.pdf, note: { kind: compileState(c).kind, failure: c.failure } });
+      // The editor's document stays here: the PDF window has no use for it, and it can't be copied across.
+      pdfLink.send({ name: session.getStatus().name, pdf: c.pdf && { ...c.pdf, doc: undefined }, note: { kind: compileState(c).kind, failure: c.failure } });
     };
     send();
     const stops = [compiler.subscribe(send), session.subscribe(send), pdfLink.onReady(send)];

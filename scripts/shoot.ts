@@ -27,6 +27,7 @@
 //   node scripts/shoot.ts v0.5-step-6-part-a git-a  v0.5 step 6, part a: Git sync for real, against a Git server on this Mac
 //   node scripts/shoot.ts v0.5-step-6-part-b git-b  v0.5 step 6, part b: clashes settled block by block, for real, on the same server
 //   node scripts/shoot.ts v0.5-step-6-part-c git-c  v0.5 step 6, part c: GitHub's sign-in, the list and Put on GitHub, against a server on this Mac standing in for GitHub
+//   node scripts/shoot.ts v0.5-raw-print-round-2 raw  raw LaTeX and restyled headings shown as printed, on the resume layout and test files
 //   node scripts/shoot.ts v0.5-step-4 tables  v0.5 step 4: table blocks beside each class's PDF, their toolbar, and cells kept as LaTeX drawn as printed (round 1, with look B: v0.5-step-4-round-1)
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
@@ -4103,7 +4104,113 @@ async function fitSettings(s: Page) {
   }
 }
 
-const compileShots = only === 'git' ? git : only === 'git-a' ? gitA : only === 'git-b' ? gitB : only === 'git-c' ? gitC : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
+// ---- Raw LaTeX and restyled headings shown as printed, round 2 (2026-12-17) ----
+// The resume layout from his template (Sourabh Bajaj's, MIT), every entry a
+// [slot]: no one's details.
+const RESUME = readFileSync(new URL('./looks/raw/resume-layout.tex', import.meta.url), 'utf8');
+const piecesShown = (page: Page, sel: string, n: number) =>
+  page.waitForFunction(([s, k]) => [...document.querySelectorAll<HTMLImageElement>(s)].filter((i) => i.complete && i.naturalWidth > 0).length >= k, [sel, n] as const, { timeout: 20000 });
+const printsShown = (page: Page, n: number) => piecesShown(page, '.raw-print img', n);
+const openResume = async (page: Page) => {
+  await openIn(page, '~/Documents/resume/resume.tex', RESUME);
+  await printsShown(page, 7);
+  await piecesShown(page, '.printed-pieces img', 6);
+};
+// Into the Education entry's LaTeX, a line added after Coursework.
+const addToEducation = async (page: Page) => {
+  await page.locator('.raw-print:not(.raw-quiet)').nth(1).click();
+  await page.waitForSelector('.cm-focused');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('\\resumeItem{Activities}{[Activities]}');
+};
+const raw: CompileShot[] = [
+  {
+    png: 'resume.png',
+    about: 'On for every document now, with look B: each raw LaTeX block shows its piece of the PDF bare on the page. The section titles are printed too, because this layout restyles them (titlesec’s \\titleformat: small capitals with a rule under). The comment lines (%-----------EDUCATION) print nothing, so they show as a thin grey line of their text.',
+    run: openResume,
+  },
+  {
+    png: 'hover-heading.png',
+    about: 'The pointer over the Education title: its edge shows, as over a raw block.',
+    run: async (page) => {
+      await openResume(page);
+      await page.locator('.printed-heading').nth(0).hover();
+    },
+  },
+  {
+    png: 'heading-editing.png',
+    about: 'A click on the Education title: the cursor goes into it and it shows its text to edit, as a heading did before. The other titles stay printed.',
+    run: async (page) => {
+      await openResume(page);
+      await page.locator('.printed-heading').nth(0).click();
+      await page.waitForFunction(() => document.querySelectorAll('.printed-heading').length === 5);
+    },
+  },
+  {
+    png: 'editing.png',
+    about: 'A click on the Education entry shows its LaTeX, as before, with the cursor in it.',
+    run: async (page) => {
+      await openResume(page);
+      await page.locator('.raw-print:not(.raw-quiet)').nth(1).click();
+      await page.waitForSelector('.cm-focused');
+    },
+  },
+  {
+    png: 'after.png',
+    about: 'A line typed into the Education entry (\\resumeItem{Activities}{[Activities]}), then Esc: once the compile is done, the entry shows its new piece with the Activities line. Esc leaves the block selected (its blue outline).',
+    run: async (page) => {
+      await openResume(page);
+      await addToEducation(page);
+      await page.keyboard.press('Escape');
+      await compiledNow(page);
+      await page.waitForFunction(() => document.querySelectorAll('.raw-print:not(.raw-quiet)').length === 7 && [...document.querySelectorAll<HTMLImageElement>('.raw-print img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 20000 });
+    },
+  },
+  {
+    png: 'error.png',
+    about: 'A mistake typed into the Skills entry (\\oops): TeX stops there, so the block shows its LaTeX with the error. The other entries keep the pieces of the last PDF made without errors.',
+    run: async (page) => {
+      await openResume(page);
+      await page.locator('.raw-print:not(.raw-quiet)').nth(6).click();
+      await page.waitForSelector('.cm-focused');
+      await page.keyboard.type('\\oops ');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => (window as unknown as Required<DevHooks>).qutex.compiler().getStatus().errors.length > 0, null, { timeout: 20000 });
+      await page.evaluate(() => [...document.querySelectorAll('.cm-content')].find((c) => c.textContent?.includes('\\oops'))?.scrollIntoView({ block: 'center' }));
+    },
+  },
+  {
+    png: 'panes.png',
+    about: 'Panes: the printed pieces and titles beside the PDF they came from.',
+    run: async (page) => {
+      await openResume(page);
+      await toPanes(page);
+      await pdfDrawn(page);
+      await printsShown(page, 7);
+    },
+  },
+  {
+    png: 'theorem.png',
+    about: 'A raw block inside a theorem (sample content: a table in a theorem about Grover’s search) is shown as printed too. This document doesn’t restyle its headings, so its section title is QuTeX’s own, as before.',
+    run: async (page) => {
+      await openIn(page, '~/Documents/Papers/theorem.tex', readFileSync(new URL('./looks/raw/theorem.tex', import.meta.url), 'utf8'));
+      await printsShown(page, 1);
+    },
+  },
+  {
+    png: 'mixed.png',
+    about: 'A test file written by hand: paragraphs kept as LaTeX (\\noindent, \\verb) show as printed; the \\label line and the comments print nothing, so they show as thin grey lines.',
+    run: async (page) => {
+      await openIn(page, '~/Documents/Papers/hand-written.tex', fixture('hand-written.tex'));
+      await printsShown(page, 3);
+      await page.evaluate(() => document.querySelector('.raw-quiet')?.scrollIntoView({ block: 'start' }));
+    },
+  },
+];
+
+const compileShots = only === 'raw' ? raw : only === 'git' ? git : only === 'git-a' ? gitA : only === 'git-b' ? gitB : only === 'git-c' ? gitC : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const devPost = (route: string, body: object) =>

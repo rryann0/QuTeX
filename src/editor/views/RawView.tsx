@@ -7,7 +7,7 @@
 // as raw LaTeX or rewrite it from the circuit or the counts. Until he picks,
 // the file keeps its text.
 
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NodeViewWrapper } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import { Compartment, EditorState } from '@codemirror/state';
@@ -18,6 +18,8 @@ import { leaveNode, setFocusBlock, storageOf } from '../plugins.ts';
 import { selectBlock } from './blockView.ts';
 import { keepMyLatex, rewriteFromCircuit, rewriteFromHistogram } from '../circuits.ts';
 import { HandEditOffer } from '../../view/CircuitFields.tsx';
+import { usePrinted } from '../printed.ts';
+import { SCALE } from './TexPicture.tsx';
 
 const readOnly = (on: boolean) => [EditorState.readOnly.of(on), EditorView.editable.of(!on)];
 
@@ -25,6 +27,13 @@ const readOnly = (on: boolean) => [EditorState.readOnly.of(on), EditorView.edita
 function atEdge(v: EditorView, forward: boolean): boolean {
   const range = v.state.selection.main;
   return range.empty && v.moveVertically(range, forward).head === range.head;
+}
+
+function focusAt(v: EditorView | null, from: 'start' | 'end') {
+  if (!v) return;
+  v.focus();
+  v.requestMeasure();
+  v.dispatch({ selection: { anchor: from === 'start' ? 0 : v.state.doc.length }, scrollIntoView: true });
 }
 
 export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
@@ -36,6 +45,23 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
   const pending = node.attrs.circuit != null || node.attrs.histogram != null;
   const kind = node.attrs.histogram != null ? 'histogram' : 'circuit';
   const lock = useRef(new Compartment());
+  // Shown as printed (2026-12-17): the block's piece of the PDF while its
+  // text is the text compiled and its LaTeX isn't being edited; a block that
+  // prints nothing, as a thin grey line of its text.
+  const printed = usePrinted(editor, id);
+  const [open, setOpen] = useState(false);
+  const print = printed && !open && !pending && printed.key === latex ? printed : null;
+  const shown = useRef(print);
+  useLayoutEffect(() => {
+    shown.current = print;
+  });
+  const want = useRef<'start' | 'end' | null>(null); // where the cursor goes once the LaTeX shows
+  useLayoutEffect(() => {
+    const from = want.current;
+    if (!open || !from) return;
+    want.current = null;
+    focusAt(cm.current, from);
+  }, [open]);
 
   useEffect(() => {
     const pm = editor.view;
@@ -61,7 +87,13 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
           ...latexLanguage,
           lock.current.of(readOnly(pending)),
           EditorView.contentAttributes.of({ 'aria-label': 'Raw LaTeX' }),
-          EditorView.domEventHandlers({ focus: () => setFocusBlock(pm, id) }),
+          EditorView.domEventHandlers({
+            focus: () => {
+              setOpen(true);
+              setFocusBlock(pm, id);
+            },
+            blur: () => setOpen(false),
+          }),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
             const pos = getPos();
@@ -95,10 +127,9 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
     if (!dom) return;
     const storage = storageOf(editor.storage);
     const enter = (from: 'start' | 'end') => {
-      const v = cm.current;
-      if (!v) return;
-      v.focus();
-      v.dispatch({ selection: { anchor: from === 'start' ? 0 : v.state.doc.length }, scrollIntoView: true });
+      if (!shown.current) return focusAt(cm.current, from);
+      want.current = from;
+      setOpen(true);
     };
     storage.handles.set(dom, { enter });
     if (storage.openOnMount.delete(id)) requestAnimationFrame(() => enter('start'));
@@ -116,7 +147,26 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
           />
         </div>
       )}
-      <div className="codebox" ref={host} />
+      {print && (
+        <div
+          className={print.parts.length ? 'raw-print' : 'raw-print raw-quiet'}
+          contentEditable={false}
+          role="img"
+          aria-label={latex}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            want.current = 'start';
+            setOpen(true);
+          }}
+        >
+          {print.parts.length
+            ? print.parts.map((p) => (
+                <img key={p.url} src={p.url} alt="" draggable={false} style={{ width: p.w * SCALE, aspectRatio: `${p.w} / ${p.h}` }} />
+              ))
+            : latex}
+        </div>
+      )}
+      <div className="codebox" ref={host} hidden={!!print} />
     </NodeViewWrapper>
   );
 }

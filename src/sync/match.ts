@@ -81,10 +81,12 @@ export function findSpot(hay: Letters, before: string, after: string, near = 0.5
 // (`prev`): TeX finishes a paragraph's last line once it reads what comes
 // next, so the record gives a paragraph's last words alone on a line the
 // next block's first line. It is, when the text from the spot on (`after`,
-// three letters or more of it) runs to the end of `prev` and the block
+// three letters or more of it, or all of it when `prev` runs on before it:
+// "it." alone after a line break) runs to the end of `prev` and the block
 // given doesn't start with it. The index in prev.text of the spot, or null.
 export function endOfBefore(prev: Letters, block: Letters, after: string): number | null {
   const a = foldText(after);
+  if (a && a.length < 3 && prev.text.length > a.length && prev.text.endsWith(a)) return block.text.startsWith(a) ? null : prev.text.length - a.length;
   for (let k = Math.min(a.length, prev.text.length); k >= 3; k--) {
     const piece = a.slice(0, k);
     if (prev.text.endsWith(piece)) return block.text.startsWith(piece) ? null : prev.text.length - k;

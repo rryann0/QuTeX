@@ -1,0 +1,168 @@
+%-------------------------
+% Resume in Latex
+% Author : Sourabh Bajaj
+% License : MIT
+%------------------------
+
+\documentclass[letterpaper,11pt]{article}
+
+\usepackage{latexsym}
+\usepackage[empty]{fullpage}
+\usepackage{titlesec}
+\usepackage{marvosym}
+\usepackage[usenames,dvipsnames]{color}
+\usepackage{verbatim}
+\usepackage{enumitem}
+\usepackage[pdftex]{hyperref}
+\usepackage{fancyhdr}
+\usepackage{multirow}
+
+\pagestyle{fancy}
+\fancyhf{} % clear all header and footer fields
+\fancyfoot{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% Adjust margins
+\addtolength{\oddsidemargin}{-0.375in}
+\addtolength{\evensidemargin}{-0.375in}
+\addtolength{\textwidth}{1in}
+\addtolength{\topmargin}{-.5in}
+\addtolength{\textheight}{1.0in}
+
+\urlstyle{same}
+
+\raggedbottom
+\raggedright
+\setlength{\tabcolsep}{0in}
+
+% Sections formatting
+\titleformat{\section}{
+  \vspace{-4pt}\scshape\raggedright\large
+}{}{0em}{}[\color{black}\titlerule \vspace{-5pt}]
+
+%-------------------------
+% Custom commands
+\newcommand{\resumeItem}[2]{
+  \item\small{
+    \textbf{#1}{: #2 \vspace{-2pt}}
+  }
+}
+
+\newcommand{\resumeItemNH}[1]{
+  \item\small{
+    {#1 \vspace{-2pt}}
+  }
+}
+
+\newcommand{\resumeSubheading}[4]{
+  \vspace{-1pt}\item
+    \begin{tabular*}{0.97\textwidth}{l@{\extracolsep{\fill}}r}
+      \textbf{#1} & #2 \\
+      \textit{\small#3} & \textit{\small #4} \\
+    \end{tabular*}\vspace{-5pt}
+}
+
+\newcommand{\resumeSubItem}[2]{\resumeItem{#1}{#2}\vspace{-4pt}}
+
+\renewcommand{\labelitemii}{$\circ$}
+
+\newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=*,label={}]}
+\newcommand{\resumeSubHeadingListStartBullets}{\begin{itemize}[leftmargin=*]}
+\newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
+\newcommand{\resumeItemListStart}{\begin{itemize}}
+\newcommand{\resumeItemListEnd}{\end{itemize}}
+
+\usepackage{array}
+\makeatletter
+\newcommand\HUGE{\@setfontsize\Huge{38}{47}} 
+\newcolumntype{L}{>{\hb@xt@\z@\bgroup}l<{\hss\egroup}}
+\newcolumntype{C}{>{\centering\arraybackslash}c}
+\newcolumntype{R}{>{\hb@xt@\z@\bgroup\hss}r<{\egroup}}
+\makeatother
+
+%-------------------------------------------
+%%%%%%  CV STARTS HERE  %%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+\begin{document}
+
+%----------HEADING-----------------
+\begin{tabular*}{\textwidth}{L@{\extracolsep{\fill}}C@{\extracolsep{\fill}}R}
+  \href{mailto:[Email]}{[Email]} &
+  \multirow{2}{*}{\Huge \textbf{[Your name]}} &
+  \href{[Website]}{[Website]} \\
+  {[Phone]} & & {[Citizenship]}
+\end{tabular*}
+
+%-----------EDUCATION-----------------
+\section{Education}
+  \resumeSubHeadingListStart
+    \resumeSubheading
+      {[School]}{[City, State]}
+      {[Degree], GPA: [GPA]}{[Start] -- [End]}
+      \resumeItemListStart
+        \resumeItem{Concentrations}{[Concentrations]}
+        \resumeItem{Coursework}{[Courses]}
+      \resumeItemListEnd
+  \resumeSubHeadingListEnd
+
+
+%-----------EXPERIENCE-----------------
+\section{Work Experience}
+  \resumeSubHeadingListStart
+    \resumeSubheading
+      {[Organization]}{[City, State]}
+      {[Role]}{[Start] -- [End]}
+      \resumeItemListStart
+        \resumeItemNH{[What you did]}
+        \resumeItemNH{[What you did]}
+      \resumeItemListEnd
+    \resumeSubheading
+      {[Organization]}{[City, State]}
+      {[Role]}{[Start] -- [End]}
+      \resumeItemListStart
+        \resumeItemNH{[What you did]}
+        \resumeItemNH{[What you did]}
+      \resumeItemListEnd
+  \resumeSubHeadingListEnd
+
+%-----------PROJECTS-----------------
+\section{Projects}
+  \resumeSubHeadingListStartBullets
+    \resumeSubItem{[Project name]}
+      {[What it is and what you built]}
+    \resumeSubItem{[Project name]}
+      {[What it is and what you built]}
+  \resumeSubHeadingListEnd
+
+%-----------EXTRACURRICULARS-----------------
+\section{Involvement}
+  \resumeSubHeadingListStartBullets
+    \resumeSubItem{[Group]}
+      {[Your role and what you did]}
+    \resumeSubItem{[Group]}
+      {[Your role and what you did]}
+  \resumeSubHeadingListEnd
+
+%-----------AWARDS-----------------
+\section{Honors \& Awards}
+  \resumeSubHeadingListStartBullets
+    \resumeSubItem{[Award]}
+      {[What it was for]}
+    \resumeSubItem{[Award]}
+      {[What it was for]}
+  \resumeSubHeadingListEnd
+
+%--------PROGRAMMING SKILLS------------
+\section{Skills}
+  \resumeSubHeadingListStart
+    \resumeSubItem{Languages}
+      {[Languages]}
+    \resumeSubItem{Technologies}
+      {[Tools]}
+  \resumeSubHeadingListEnd
+
+
+%-------------------------------------------
+\end{document}

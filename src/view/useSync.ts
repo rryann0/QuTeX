@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
+import { Node as PMNode } from '@tiptap/pm/model';
 import type { ShownPdf } from '../compile/compiler.ts';
 import { blockAtCursor, blockIds, blockLetters, findBlock, revealBlock, textBefore } from '../editor/sync.ts';
 import { pdfLink } from '../pdfLink.ts';
@@ -22,6 +23,9 @@ import { textIn } from '../sync/pdfText.ts';
 import { gunzip, lineAt, readSynctex, tagOf } from '../sync/synctex.ts';
 import type { PageRect, Synctex } from '../sync/synctex.ts';
 import { loadPdf } from './PdfView.tsx';
+import { headingKey, setPrinted } from '../editor/printed.ts';
+import { restyledHeadings } from '../latex/headingStyle.ts';
+import { cutOut, lineSpan, textArea } from '../sync/cut.ts';
 import type { ReadPdf } from './PdfView.tsx';
 
 interface Loaded {
@@ -120,6 +124,41 @@ export function useSync(opts: {
     }),
     [editor, readPdf],
   );
+
+  // Raw LaTeX, and headings the document restyles, shown as printed: each
+  // one's piece of a new PDF, keyed by the block as it was compiled, so a
+  // block changed since shows its text (src/editor/printed.ts).
+  useEffect(() => {
+    if (!editor || !pdf?.layout || !(pdf.doc instanceof PMNode)) return;
+    const { layout, doc: compiled } = pdf;
+    const restyled = restyledHeadings((pdf.text ?? '').split('\\begin{document}')[0]);
+    const keys = new Map<string, string>();
+    for (const { id } of [...layout.blocks, ...(layout.inner ?? [])]) {
+      const node = findBlock(compiled, id)?.node;
+      if (node?.type.name === 'raw') keys.set(id, String(node.attrs.latex));
+      else if (node?.type.name === 'heading' && restyled.has(node.attrs.level)) keys.set(id, headingKey(node));
+    }
+    let live = true;
+    void (async () => {
+      const got = await load(pdf);
+      if (!got || !live) return;
+      const p = placing(got);
+      const rects = new Map<string, PageRect[]>();
+      for (const id of keys.keys()) rects.set(id, await boxesOf(p, id));
+      const file = await loadPdf(pdf, readPdf);
+      if (!live) return;
+      const parts = await cutOut(
+        file,
+        rects,
+        (n) => lineSpan(got.sync, got.tag, n),
+        (n) => textArea(got.sync, n),
+      );
+      if (live) setPrinted(editor, new Map([...keys].map(([id, key]) => [id, { key, parts: parts.get(id) ?? [] }])));
+    })().catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [editor, pdf, load, placing, readPdf]);
 
   // Where block `id` is in the PDF. A block put in since the PDF was made
   // isn't in it: the block before it that is stands in.

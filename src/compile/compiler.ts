@@ -28,6 +28,7 @@ export const COMPILE_DELAY = 1000;
 export interface Snapshot {
   text: string;
   layout: Layout;
+  doc?: unknown; // the editor's document it was written from
 }
 
 // What the compiler needs to know about the file (src/file/session.ts).
@@ -45,6 +46,10 @@ export interface ShownPdf {
   // sat in it.
   source?: string;
   layout?: Layout;
+  // What it was made from, for raw LaTeX and headings shown as printed:
+  // the text, and the editor's document the text was written from.
+  text?: string;
+  doc?: unknown;
 }
 
 export interface CompileStatus {
@@ -257,7 +262,7 @@ export class Compiler {
             ? lastWords(done.output)
             : null;
       if (done.exit === 0 && done.pdf) {
-        this.pdf = { path: done.pdf, serial: ++serial, source: done.source, layout: snap.layout };
+        this.pdf = { path: done.pdf, serial: ++serial, source: done.source, layout: snap.layout, text: snap.text, doc: snap.doc };
         this.good = { text: snap.text, placed: false };
       }
     } catch (e) {

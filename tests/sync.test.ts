@@ -30,6 +30,7 @@ import { blockAtLine, keepFor, linesOf } from '../src/sync/lines.ts';
 import { endOfBefore, findSpot, fold, foldText, mathLetters } from '../src/sync/match.ts';
 import { textAround, textIn } from '../src/sync/pdfText.ts';
 import { gunzip, lineAt, readSynctex, rectsFor, tagOf } from '../src/sync/synctex.ts';
+import { SIDES, lineSpan, textArea } from '../src/sync/cut.ts';
 import type { PageRect, Synctex } from '../src/sync/synctex.ts';
 
 const fixture = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
@@ -420,6 +421,9 @@ describe('the letters around a click', () => {
     expect(endOfBefore(prev, eq, 'sin θ = 1/√N. (1)')).toBeNull();
     expect(endOfBefore(prev, lettersOf('where the state is'), 'where the state')).toBeNull();
     expect(endOfBefore(lettersOf('in'), eq, 'in')).toBeNull();
+    // A short last word alone on its line: the whole line is the paragraph's end.
+    expect(endOfBefore(lettersOf('one Grover iteration finds it.'), lettersOf(''), 'it.')).toBe(23);
+    expect(endOfBefore(lettersOf('one Grover iteration finds it.'), lettersOf(''), 'it is')).toBeNull();
   });
 
   it('reads the PDF\u2019s text either side of a click: a word\u2019s start on it, the line\u2019s end past it', async () => {
@@ -520,5 +524,24 @@ describe('the editor', () => {
     expect(textBefore(state.doc, eq, 'where sin θ = 1/√N. (1)')).toBe(para);
     expect(textBefore(state.doc, eq, 'sin θ = 1/√N. (1)')).toBeNull();
     expect(textBefore(state.doc, para, 'where')).toBeNull();
+  });
+});
+
+// Raw LaTeX shown as printed (2026-12-17): a block's piece is cut from the
+// page's text area, as wide as its lines and a little more. The area holds every word of the
+// PDF but the page number, which the record files under the block that was
+// being read when the page was finished.
+describe.each(FILES.flatMap((f) => ENGINES.map((e) => [f, e] as const)))('the text area: %s with %s', (name, engine) => {
+  it('holds every word but the page number, within its lines', async () => {
+    const { sync, tag, words } = await compiled(name, engine);
+    for (const n of sync.pages.keys()) {
+      const area = textArea(sync, n)!;
+      const span = lineSpan(sync, tag, n)!;
+      const on = words.filter((w) => w.page === n);
+      const outside = on.filter((w) => w.y < area.top - 1 || w.y > area.bottom + 1).map((w) => w.w);
+      expect(outside.length).toBeLessThanOrEqual(1);
+      expect(outside.every((w) => w === String(n))).toBe(true);
+      expect(on.filter((w) => w.x < span.x - SIDES.left || w.x > span.x + span.w + SIDES.right - 8)).toEqual([]); // a sign's start, so a character's width short of the edge
+    }
   });
 });

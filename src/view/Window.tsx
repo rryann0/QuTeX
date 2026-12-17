@@ -718,8 +718,9 @@ export function Window(props: {
     const detachSession = session.attach(() => writeDocument(fromEditor(editor.state.doc, doc, preambleNow.current)));
     const detachCompiler = compiler.attach(() => {
       const layout = emptyLayout();
-      const text = writeDocument(fromEditor(editor.state.doc, doc, preambleNow.current), layout);
-      return { text, layout };
+      const now = editor.state.doc;
+      const text = writeDocument(fromEditor(now, doc, preambleNow.current), layout);
+      return { text, layout, doc: now };
     });
     const changed = () => {
       session.edited();
