@@ -2,12 +2,20 @@
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { alignRows, numbering } from '../src/latex/numbering.ts';
+import { alignRows, counting, numbering } from '../src/latex/numbering.ts';
 import { readDocument } from '../src/latex/read.ts';
 
 const doc = (f: string) => readDocument(readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8'));
 
 describe('numbering', () => {
+  it('shows no section number where titlesec prints none, but \\ref keeps it', () => {
+    const text = '\\documentclass{article}\n\\usepackage{titlesec}\n\\titleformat{\\section}{\\scshape}{}{0em}{}[\\titlerule]\n\\begin{document}\n\\section{A}\n\\subsection{B}\\label{sec:b}\n\\end{document}\n';
+    const d = readDocument(text);
+    const n = numbering(d.blocks, counting(d.preamble));
+    expect([...n.heading.values()]).toEqual(['1.1']);
+    expect(n.labels.get('sec:b')).toBe('1.1');
+  });
+
   it('numbers sections, equations and figures as LaTeX does', () => {
     const d = doc('grover-sample.tex');
     const n = numbering(d.blocks);

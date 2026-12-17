@@ -4141,7 +4141,7 @@ const raw: CompileShot[] = [
   },
   {
     png: 'heading-editing.png',
-    about: 'A click on the Education title: the cursor goes into it and it shows its text to edit, as a heading did before. The other titles stay printed.',
+    about: 'A click on the Education title: the cursor goes into it and it shows its text to edit, as a heading does in QuTeX, with no number, as this document prints none. The other titles stay printed.',
     run: async (page) => {
       await openResume(page);
       await page.locator('.printed-heading').nth(0).click();
@@ -4183,12 +4183,23 @@ const raw: CompileShot[] = [
   },
   {
     png: 'panes.png',
-    about: 'Panes: the printed pieces and titles beside the PDF they came from.',
+    about: 'Panes: the printed pieces and titles beside the PDF they came from, at QuTeX’s text size. Where the column is narrower than a piece, its right side is past the column’s edge until scrolled to.',
     run: async (page) => {
       await openResume(page);
       await toPanes(page);
       await pdfDrawn(page);
       await printsShown(page, 7);
+    },
+  },
+  {
+    png: 'panes-scrolled.png',
+    about: 'Panes, with the Education entry scrolled sideways to its right edge. The pieces stay at QuTeX’s text size; an entry wider than the column scrolls on its own, with the trackpad or the scroll bar macOS shows while scrolling.',
+    run: async (page) => {
+      await openResume(page);
+      await toPanes(page);
+      await pdfDrawn(page);
+      await printsShown(page, 7);
+      await page.locator('.raw-print:not(.raw-quiet)').nth(1).evaluate((d) => d.scrollTo({ left: d.scrollWidth }));
     },
   },
   {

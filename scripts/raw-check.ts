@@ -116,6 +116,7 @@ const printed = '.raw-print:not(.raw-quiet)';
   await page.locator('.printed-heading').first().click();
   await page.waitForFunction(() => document.querySelectorAll('.printed-heading').length === 5, null, { timeout: 3000 }).catch(() => {});
   check('a click on a printed title shows its text', (await count(page, '.printed-heading')) === 5 && (await page.locator('h2.b-h1').first().isVisible()));
+  check('with no number, as the document prints none (titlesec, an empty label)', (await page.locator('h2.b-h1').first().getAttribute('data-num')) === null);
   await page.keyboard.press('Meta+ArrowRight');
   await page.keyboard.type(' [Extra]');
   await page.locator(printed).nth(3).click();
@@ -136,6 +137,23 @@ const printed = '.raw-print:not(.raw-quiet)';
   await page.waitForSelector('.cm-focused', { timeout: 3000 }).catch(() => {});
   check('ArrowDown from a title goes into the printed entry under it', ((await page.locator('.cm-focused .cm-content').textContent()) ?? '').includes('Coursework'));
   await page.keyboard.press('Escape');
+
+  // Panes: the pieces keep their size (QuTeX's text size), each scrolling
+  // sideways where the column is narrower.
+  await page.getByRole('radio', { name: 'Panes' }).click();
+  await page.waitForTimeout(500);
+  const sizes = await page.locator(`${printed}`).evaluateAll((ds) =>
+    ds.map((d) => {
+      const img = d.querySelector('img')!;
+      return { w: img.getBoundingClientRect().width, set: parseFloat(img.style.width), scrolls: d.scrollWidth > d.clientWidth + 1 };
+    }),
+  );
+  check('in Panes the pieces keep their size', sizes.every((x) => Math.abs(x.w - x.set) < 1), JSON.stringify(sizes));
+  check('and those wider than the column scroll sideways', sizes.some((x) => x.scrolls), JSON.stringify(sizes));
+  await page.getByRole('radio', { name: 'Page' }).click();
+  await page.waitForTimeout(300);
+  const fits = await page.locator(`${printed}`).evaluateAll((ds) => ds.every((d) => d.querySelector('img')!.getBoundingClientRect().right <= d.getBoundingClientRect().right + 1 && d.scrollWidth <= d.clientWidth + 1));
+  check('back in Page, every piece fits the column', fits);
 
   // A thin line: a click shows the comment to edit.
   await page.locator('.raw-quiet').first().click();

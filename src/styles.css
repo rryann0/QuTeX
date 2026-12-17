@@ -4996,12 +4996,21 @@ canvas.clash-picture {
 .raw-print {
   cursor: text;
 }
-/* At circuit pictures' scale (TexPicture's SCALE), narrower when the column is. */
+/* At circuit pictures' scale (TexPicture's SCALE), narrower when the page's
+   column is. In Panes they keep that scale, so their text is QuTeX's size,
+   and a piece wider than the column scrolls sideways (his pick, 2026-12-17). */
 .raw-print img,
 .printed-pieces img {
   display: block;
   max-width: 100%;
   height: auto;
+}
+.layout-panes :is(.raw-print, .printed-pieces) img {
+  max-width: none;
+}
+.layout-panes :is(.raw-print, .printed-pieces) {
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 .raw-print:hover,
 .printed-heading:hover {

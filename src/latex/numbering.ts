@@ -15,6 +15,7 @@ import type { Block } from './model.ts';
 import { findEnvEnd, lineContentEnd } from './scan.ts';
 import { lookOf } from './front.ts';
 import { isProof, theoremsOf } from './theorem.ts';
+import { unnumberedHeadings } from './headingStyle.ts';
 import type { Theorems } from './theorem.ts';
 import type { Look } from './front.ts';
 
@@ -42,6 +43,8 @@ export interface Counting {
   sections?: Look['sections'];
   // IEEEtran and REVTeX number tables I, II, III (their \thetable is \Roman).
   romanTables?: boolean;
+  // Heading levels whose number isn't printed (titlesec, an empty label).
+  unnumbered?: Set<number>;
   // How theorems print: each kind's name and style, and the look (theorem.ts).
   thms: Theorems;
 }
@@ -104,7 +107,7 @@ export function counting(preamble: string | null): Counting {
     if (level) within.set(m[1], level);
   }
   const look = lookOf(preamble);
-  return { theorems, within, sections: look.sections, romanTables: look.cls === 'ieee' || look.cls === 'revtex', thms: theoremsOf(preamble) };
+  return { theorems, within, sections: look.sections, romanTables: look.cls === 'ieee' || look.cls === 'revtex', thms: theoremsOf(preamble), unnumbered: unnumberedHeadings(preamble ?? '') };
 }
 
 const LABEL = /\\label\{([^{}]*)\}/g;
@@ -206,7 +209,7 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
         current = before;
       } else if (b.kind === 'heading') {
         const shown = b.numbered ? stepSection(b.level) : null;
-        if (shown !== null) heading.set(b.id, shown);
+        if (shown !== null && !count.unnumbered?.has(b.level)) heading.set(b.id, shown);
         if (b.label) labels.set(b.label, current);
       } else if (b.kind === 'equation') {
         const before = current;
