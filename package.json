@@ -35,7 +35,9 @@
     "test:corpus": "node scripts/corpus.ts",
     "templates": "node scripts/templates.ts",
     "tectonic": "node scripts/tectonic.ts",
-    "apps": "node scripts/apps.ts"
+    "apps": "node scripts/apps.ts",
+    "signing": "node scripts/signing.ts make",
+    "build:app": "node scripts/signing.ts build"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

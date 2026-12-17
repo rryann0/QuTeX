@@ -4532,6 +4532,27 @@ table.tbl {
 .sb-sync-line.ask {
   color: var(--k-raw);
 }
+/* "Pick a version…" shows the next change to pick; its line lets its focus
+   ring show. */
+.sb-sync-line:has(> .sb-line-btn) {
+  overflow: visible;
+}
+.sb-line-btn {
+  padding: 1px 3px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 3px;
+  cursor: default;
+}
+.sb-line-btn:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sb-line-btn:focus-visible {
+  outline-offset: 0;
+}
 
 .home-git {
   position: relative;

@@ -123,6 +123,7 @@ export interface DocSyncStatus {
   picking: Picking | null; // a merge waiting for versions to be picked
   showPick: number; // bumped by "Show it": a pick comes into view
   showPickId: string | null; // that pick; null for the first one waiting
+  showNext: boolean; // with no id: the one after the pick shown last
   touched: number; // bumped when files beside the document changed (a pick)
 }
 
@@ -156,6 +157,7 @@ export class DocSync {
   private picking: Picking | null = null;
   private showPick = 0;
   private showPickId: string | null = null;
+  private showNext = false;
   private touched = 0;
   private texts = new Map<string, string>(); // other files' text as picks leave it
   // The window's own (setPickers): a pick on the page, or in the preamble.
@@ -303,6 +305,16 @@ export class DocSync {
   // "Show it": a pick comes into view (`id`), or the first one waiting.
   showFirst(id: string | null = null) {
     this.showPickId = id;
+    this.showNext = false;
+    this.showPick++;
+    this.update();
+  }
+
+  // The status bar's "Pick a version…": the next one waiting after the one
+  // shown last, in reading order.
+  showNextOne() {
+    this.showPickId = null;
+    this.showNext = true;
     this.showPick++;
     this.update();
   }
@@ -567,6 +579,7 @@ export class DocSync {
       picking: this.picking && { ...this.picking, items: this.picking.items.map((p) => ({ ...p })) },
       showPick: this.showPick,
       showPickId: this.showPickId,
+      showNext: this.showNext,
       touched: this.touched,
     };
   }

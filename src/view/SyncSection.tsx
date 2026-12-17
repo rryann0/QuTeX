@@ -258,7 +258,7 @@ function PickList({ picking, now, busy, onPick, onShow }: { picking: Picking; no
           : `Every version is picked. Sync now sends the result to ${where}.`}
       </p>
       {picking.items.map((p) => (
-        <div key={p.id} className={`dp-pick${p.picked ? ' done' : ''}`} data-kind={p.part.kind}>
+        <div key={p.id} className={`dp-pick${p.picked ? ' done' : ''}`} data-kind={p.part.kind} data-pick={p.id}>
           <span className="dp-pick-head">{HEADS[p.part.kind](where)}</span>
           <span className="dp-pick-name">{pickName(p)}</span>
           {p.by && (

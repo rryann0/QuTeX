@@ -106,9 +106,10 @@ import { labelRenameNote } from '../editor/labels.ts';
 import { setNumbering } from '../editor/plugins.ts';
 import type { Notice } from './Notices.tsx';
 import { gitLookNotices } from '../looks/git.ts';
-import type { DocSync, Pick } from '../git/docSync.ts';
+import type { DocSync } from '../git/docSync.ts';
 import { gitMarksOf, setGitMarks } from '../editor/gitMarks.ts';
-import { pickMarks, pickOnPage } from '../editor/picks.ts';
+import { comesAfter, pickMarks, pickOnPage, readingOrder } from '../editor/picks.ts';
+import type { Placed } from '../editor/picks.ts';
 import { applyPick } from '../git/merge.ts';
 import { agoLine } from '../git/status.ts';
 import { findBlock } from '../editor/sync.ts';
@@ -561,40 +562,56 @@ export function Window(props: {
     setRefsPanel(false);
     setDocPanel({ field: null, fromPage: false, toSync: true });
   }
-  // Every version picked: the notice saying what waits goes.
+  // The notice saying what waits goes once every version is picked, or once
+  // Show it has brought one into view.
+  const dropShowIt = () => setNotes((list) => list.filter((n) => !(n.key === 'git-sync' && n.actions?.some((a) => a.label === 'Show it'))));
   const allPicked = !!gitStatus.picking && gitStatus.picking.items.every((p) => p.picked);
   const [seenAllPicked, setSeenAllPicked] = useState(allPicked);
   if (seenAllPicked !== allPicked) {
     setSeenAllPicked(allPicked);
-    if (allPicked) setNotes((list) => list.filter((n) => !(n.key === 'git-sync' && n.actions?.some((a) => a.label === 'Show it'))));
+    if (allPicked) dropShowIt();
   }
-  // "Show it": the pick asked for, else the first one waiting on the page
-  // in reading order, else the first in the Document panel's Sync part,
-  // comes into view.
+  // Show it, Show on the page and the status bar's "Pick a version…": the
+  // pick asked for, else the first one waiting in reading order (the next
+  // one after the pick shown last, for the status bar), comes into view: on
+  // the page, or in the Document panel's list.
   const [seenPick, setSeenPick] = useState(gitStatus.showPick);
-  const [scrollPick, setScrollPick] = useState<{ ids: string[]; n: number } | null>(null);
+  const [lastShown, setLastShown] = useState<Placed['key'] | null>(null);
+  const [scrollPick, setScrollPick] = useState<{ block: string; n: number } | null>(null);
+  const [panelPick, setPanelPick] = useState<{ pick: string; n: number } | null>(null);
   if (seenPick !== gitStatus.showPick) {
     setSeenPick(gitStatus.showPick);
-    const items = gitStatus.picking?.items ?? [];
-    const onPage = (p: Pick) => p.place === 'page' || p.place === 'figure';
-    const asked = items.find((p) => p.id === gitStatus.showPickId);
-    const waiting = items.filter((p) => !p.picked);
-    const page = asked ? (onPage(asked) ? [asked] : []) : waiting.filter(onPage);
-    if (page.length) setScrollPick({ ids: page.map((p) => p.id), n: gitStatus.showPick });
-    else if (asked || waiting.length) {
-      setRefsPanel(false);
-      setDocPanel({ field: null, fromPage: false, toSync: true });
+    const live = editor && !editor.isDestroyed ? editor : null;
+    const order = readingOrder(live?.state.doc ?? null, live ? gitMarksOf(live) : [], gitStatus.picking?.items ?? []);
+    const waiting = order.filter((o) => !o.pick.picked);
+    const target = gitStatus.showPickId
+      ? order.find((o) => o.pick.id === gitStatus.showPickId)
+      : gitStatus.showNext && lastShown
+        ? (waiting.find((o) => comesAfter(o.key, lastShown)) ?? waiting[0])
+        : waiting[0];
+    if (target) {
+      setLastShown(target.key);
+      if (target.at) setScrollPick({ block: target.at, n: gitStatus.showPick });
+      else {
+        setRefsPanel(false);
+        setDocPanel({ field: null, fromPage: false, toSync: true });
+        setPanelPick({ pick: target.pick.id, n: gitStatus.showPick });
+      }
+      dropShowIt();
     }
   }
   useEffect(() => {
     if (!editor || editor.isDestroyed || !scrollPick) return;
     // At the top of the page area (the block's scroll margin leaves room for
     // its tag), so the other version and the buttons sit under it.
-    const ats = gitMarksOf(editor).flatMap((m) => ('clash' in m && scrollPick.ids.includes(m.clash.pick ?? '') ? [findBlock(editor.state.doc, m.id)] : []));
-    const at = ats.reduce<(typeof ats)[number]>((a, b) => (b && (!a || b.pos < a.pos) ? b : a), null);
+    const at = findBlock(editor.state.doc, scrollPick.block);
     const dom = at && editor.view.nodeDOM(at.pos);
     if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'start' });
   }, [editor, scrollPick]);
+  useEffect(() => {
+    if (!panelPick) return;
+    document.querySelector(`.dp-pick[data-pick="${CSS.escape(panelPick.pick)}"]`)?.scrollIntoView({ block: 'start' });
+  }, [panelPick]);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const onCloseNotice = useRef<Map<string, () => void>>(new Map());
   const closeNotice = useCallback((key: string) => {

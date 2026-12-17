@@ -478,3 +478,4 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-15: Show it closes its notice once the clash is in view, and the status bar's "Pick a version…" line is a button that shows the next clash waiting (his pick (a); pictures before it's committed).
 - 2026-12-15: Builds are signed with a certificate made on his Mac, so a login QuTeX keeps stays allowed from one build to the next (his pick (b)).
 - 2026-12-15: The 735-wide step waits until he says go (his words: "wait until i say go").
+- 2026-12-17: Show it, the status bar's button and signed builds committed on `v0.5-step-6`, leaving out `.impeccable/` and `.vscode/` (his word: "commit").

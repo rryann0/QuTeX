@@ -3546,8 +3546,8 @@ async function typeAtEnd(page: Page, start: string, text: string) {
 const syncLineIs = (page: Page, text: string) => page.waitForFunction((t) => document.querySelector('.sb-sync-line')?.textContent === t, text, { timeout: 30000 });
 const noticeSays = (page: Page, text: string) => page.waitForFunction((t) => [...document.querySelectorAll('.notice-text')].some((n) => n.textContent?.includes(t)), text, { timeout: 30000 });
 async function pressSyncNow(page: Page) {
-  await page.locator('.sb-sync button').click();
-  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('.sb-sync button')?.disabled, null, { timeout: 30000 });
+  await page.locator('.sb-sync .sb-btn').click();
+  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('.sb-sync .sb-btn')?.disabled, null, { timeout: 30000 });
 }
 async function openFromDisk(page: Page, path: string) {
   await inPage(page, (q, [p, t]: string[]) => {
@@ -3568,7 +3568,20 @@ const gitAShot = (png: string, about: string, run: (g: GitA, shot: CompileShot) 
     width,
     run: async () => {
       const g = await gitAt();
-      return (await run(g, shot)) ?? g.page;
+      const page = (await run(g, shot)) ?? g.page;
+      // WebKit (here) can keep drawing an older frame of a scrolled page:
+      // 2026-12-15, every picture after the first clash one showed the page
+      // 114 px further down than it was. Something new drawn on top, then
+      // taken away, makes it draw the page where it is.
+      await page.evaluate(async () => {
+        const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const dot = document.body.appendChild(document.createElement('div'));
+        dot.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;background:rgba(0,0,0,0.01);pointer-events:none;z-index:99999';
+        await frame();
+        dot.remove();
+        await frame();
+      });
+      return page;
     },
   };
   return shot;
@@ -3778,6 +3791,7 @@ function resized(g: GitA, width: number): Buffer {
 const scrollTo = (page: Page, selector: string, block: 'start' | 'center' | 'end' = 'center') =>
   page.evaluate(([sel, b]) => document.querySelector(sel)?.scrollIntoView({ block: b as ScrollLogicalPosition }), [selector, block] as const);
 const gitBDoc = (g: GitA) => join(g.home, 'Documents', 'grover-b', 'grover.tex');
+let narrowB: BrowserContext | null = null;
 const gitB: CompileShot[] = [
   gitAShot(
     'clash.png',
@@ -3814,7 +3828,7 @@ const gitB: CompileShot[] = [
       writeFileSync(join(dir, 'figures', 'grover-success.png'), resized(g, 600));
       await openFromDisk(g.page, gitBDoc(g));
       await syncLineIs(g.page, '127.0.0.1 has new changes');
-      await g.page.locator('.sb-sync button').click();
+      await g.page.locator('.sb-sync .sb-btn').click();
       await g.page.waitForFunction(() => document.querySelector('.sb-sync-line')?.textContent?.startsWith('Pick a version'), null, { timeout: 30000 });
       await noticeSays(g.page, 'Their other changes are in.');
       await g.page.waitForSelector('.clash-theirs');
@@ -3846,21 +3860,50 @@ const gitB: CompileShot[] = [
   gitAShot(
     'clash-narrow.png',
     'Half his screen, 735 wide: the margin is too narrow for the Yours tag, so it sits above the block at the right, as the selected block’s name does at this width.',
-    async ({ page }) => {
-      await page.setViewportSize({ width: 735, height: 956 });
+    async (g) => {
+      // A window of its own, opened on the same file: once a page is made
+      // narrower and wide again, WebKit's pictures of it keep an old scroll
+      // place and the narrow toolbar.
+      narrowB = await browser.newContext({ viewport: { width: 735, height: 956 }, deviceScaleFactor: 2 });
+      const page = await narrowB.newPage();
+      await page.goto('http://localhost:1421/');
+      await page.waitForFunction(() => 'qutex' in window);
+      await openFromDisk(page, gitBDoc(g));
+      await page.waitForSelector('.block.clash', { timeout: 30000 });
       await page.waitForTimeout(400);
       await scrollTo(page, '.block.clash', 'start');
       await page.evaluate(() => (document.querySelector('.editor-scroll')!.scrollTop -= 80));
       await page.mouse.move(700, 600);
+      return page;
     },
     735,
   ),
   gitAShot(
-    'panel.png',
-    'The note closed, and the Document panel opened (the file name in the toolbar): Sync now waits, and every version to pick is listed. The preamble and files other than the document show both versions as LaTeX here, with who changed it there and the buttons; the ones on the page have Show on the page as well as their buttons.',
+    'shown.png',
+    'Show it pressed in the note: the first change to pick, in reading order, comes to the top of the page area, with the co-author’s version and the buttons under it, and the note goes. The status bar still counts what waits; its line is a button now.',
     async ({ page }) => {
-      await page.setViewportSize({ width: 1470, height: 956 });
-      await page.locator('.notice:has-text("Show it") .notice-close').click();
+      await narrowB?.close();
+      narrowB = null;
+      await page.locator('.notice button:has-text("Show it")').click();
+      await page.waitForFunction(() => !document.querySelector('.notice'));
+      await page.waitForTimeout(400);
+      await page.mouse.move(1400, 600);
+    },
+  ),
+  gitAShot(
+    'shown-next.png',
+    'The status bar’s “Pick a version…” pressed (here from the keyboard, so its focus ring shows): the next change waiting, the equation, comes to the top. Pressed again it goes on through the paragraphs and the figure, then to the preamble and the reference in the Document panel, then round to the first.',
+    async ({ page }) => {
+      await page.locator('.sb-line-btn').focus();
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(500);
+      await page.mouse.move(1400, 600);
+    },
+  ),
+  gitAShot(
+    'panel.png',
+    'The Document panel opened (the file name in the toolbar): Sync now waits, and every version to pick is listed. The preamble and files other than the document show both versions as LaTeX here, with who changed it there and the buttons; the ones on the page have Show on the page as well as their buttons.',
+    async ({ page }) => {
       await openPanel(page);
       await page.waitForSelector('.dp-pick');
       await scrollTo(page, '.dp-picks', 'start');
@@ -4075,6 +4118,9 @@ const real = [
   { png: 'real-5-panel.png', about: 'The file name opens the Document panel: its Sync part lists every pick, 6 of 7 left. The picture, the preamble, equation (2), the paragraph deleted there, the paragraphs added at the same spot and the reference were then picked from here.' },
   { png: 'real-6-all-picked.png', about: 'Every version picked: the status bar says Picked: Sync sends the result, and the preamble has their \\usepackage{physics} before this side’s \\usepackage{amssymb} (Keep both).' },
   { png: 'real-7-sent.png', about: 'Sync pressed (and the login typed again, as this build started with a new keychain file): the merge is sent. On the server, main is the merge with both sides as parents, every pick in its files, and it compiles with latexmk.' },
+  { png: 'real-8-next.png', about: 'Round 2, a signed build (npm run build:app) on the same trial project, opened with both clashes waiting: the status bar’s “Pick a version…” pressed twice. The first press brought the paragraph to the top of the page area, the second (here) the equation.' },
+  { png: 'real-9-notice.png', about: 'Round 2: after those picks were sent, a second clash, a paragraph changed on both sides, with its note covering the Keep buttons.' },
+  { png: 'real-10-shown.png', about: 'Show it pressed in that note: the paragraph comes to the top of the page area and the note goes, so its buttons are clear.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

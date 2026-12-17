@@ -13,7 +13,7 @@ import { readDocument } from '../src/latex/read.ts';
 import { writeDocument } from '../src/latex/write.ts';
 import { applyPick, mergeTex } from '../src/git/merge.ts';
 import type { Choice, Part } from '../src/git/merge.ts';
-import { blocksOf, pickMarks, pickOnPage } from '../src/editor/picks.ts';
+import { blocksOf, comesAfter, pickMarks, pickOnPage, readingOrder } from '../src/editor/picks.ts';
 import type { GitMark } from '../src/editor/gitMarks.ts';
 import type { Pick, Picking } from '../src/git/docSync.ts';
 
@@ -101,5 +101,25 @@ describe('picks on the page', () => {
     const moved: Part = { ...m.parts[0], yours: '\n\nNot in this document.' };
     expect(pickOnPage(editor, doc, doc.preamble, pickOf(moved), 'theirs', [])).toBe(false);
     expect(pickOnPage(editor, doc, doc.preamble, pickOf(moved), 'yours', [])).toBe(true);
+  });
+
+  it('puts the picks in reading order: on the page by place, then the rest as listed', () => {
+    const { doc, editor } = open(tex(ONE, A, B, EQ));
+    const [, a, b, eq] = doc.blocks.map((x) => x.id);
+    const p = (id: string, place: Pick['place']): Pick => ({ ...pickOf(m.parts[0]), id, place });
+    const items = [p('pre', 'preamble'), p('eq', 'page'), p('gone', 'page'), p('ab', 'page'), p('bib', 'card')];
+    const mark = (id: string, pick: string): GitMark => ({ id, clash: { pick, theirs: '', where: '127.0.0.1', by: '' } });
+    const order = readingOrder(editor.state.doc, [mark(eq, 'eq'), mark(b, 'ab'), mark(a, 'ab')], items);
+    expect(order.map((o) => [o.pick.id, o.at])).toEqual([
+      ['ab', a],
+      ['eq', eq],
+      ['pre', null],
+      ['gone', null],
+      ['bib', null],
+    ]);
+    expect(comesAfter(order[1].key, order[0].key)).toBe(true);
+    expect(comesAfter(order[2].key, order[1].key)).toBe(true);
+    expect(comesAfter(order[0].key, order[4].key)).toBe(false);
+    expect(readingOrder(null, [], items).map((o) => o.pick.id)).toEqual(['pre', 'eq', 'gone', 'ab', 'bib']);
   });
 });

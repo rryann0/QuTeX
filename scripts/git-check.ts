@@ -181,13 +181,13 @@ async function typeInto(page: Page, start: string, text: string) {
 }
 
 async function pressSync(page: Page) {
-  await page.locator('.sb-sync button').click();
-  await waitFor(async () => !(await page.locator('.sb-sync button').isDisabled()), 30000);
+  await page.locator('.sb-sync .sb-btn').click();
+  await waitFor(async () => !(await page.locator('.sb-sync .sb-btn').isDisabled()), 30000);
 }
 
 // Sync, for one that ends in a clash (Sync then waits for the picks).
 async function syncToClash(page: Page) {
-  await page.locator('.sb-sync button').click();
+  await page.locator('.sb-sync .sb-btn').click();
   await waitFor(async () => (await syncLine(page)).startsWith('Pick a version'), 30000);
 }
 
@@ -299,7 +299,7 @@ try {
     await page.keyboard.press('Tab');
     reached = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null;
-      if (!el?.matches('.sb-sync button')) return null;
+      if (!el?.matches('.sb-sync .sb-btn')) return null;
       const s = getComputedStyle(el);
       const r = el.getBoundingClientRect();
       const out = parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth);
@@ -314,7 +314,7 @@ try {
   await inPage(page, (q) => q.gitSync().look(), null);
   check('a look says there are changes there', await waitFor(async () => (await syncLine(page)) === '127.0.0.1 has new changes'));
   check('…and merges nothing', !(await tex(page)).includes('theirs'));
-  check('Sync is marked as news', (await page.locator('.sb-sync button.news').count()) === 1);
+  check('Sync is marked as news', (await page.locator('.sb-sync .sb-btn.news').count()) === 1);
   await pressSync(page);
   check('Sync brings their change in, and says where', await noticeHas(page, 'Synced with 127.0.0.1. Changed there: a paragraph in “Second”, marked in the margin.'));
   check('the document shows it', await waitFor(async () => (await tex(page)).includes('Beta paragraph here, theirs.')));
@@ -344,7 +344,7 @@ try {
   await syncToClash(page);
   check('a clash is said, with Show it', await noticeHas(page, 'A paragraph was changed both here and on 127.0.0.1. Their other changes are in. Pick the version to keep, and Sync sends the result.'), [...seen].join(' / '));
   check('…the status bar counts what to pick', (await syncLine(page)) === 'Pick a version: 1 paragraph', await syncLine(page));
-  check('…Sync waits for the pick', await page.locator('.sb-sync button').isDisabled());
+  check('…Sync waits for the pick', await page.locator('.sb-sync .sb-btn').isDisabled());
   check('…nothing was sent', lastCommit('paper.git') === sentBefore);
   check('the tag from the sync before went when Sync was pressed', (await page.locator('.came-in').count()) === 0);
   check('this side’s paragraph is outlined as Yours', await waitFor(async () => (await page.locator('.block.clash[data-clash="Yours"]').innerText().catch(() => '')).includes('Mine three.'), 10000));
@@ -366,6 +366,20 @@ try {
   }
   check('Tab reaches Keep yours on the page', ringed !== null);
   check('…with its focus ring', !!ringed);
+  // The status bar's "Pick a version…" is a button, reached with Tab too.
+  await page.locator('.titlebar .docname').focus();
+  let lineRing: boolean | null = null;
+  for (let i = 0; i < 160 && lineRing === null; i++) {
+    await page.keyboard.press('Tab');
+    lineRing = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el?.classList.contains('sb-line-btn')) return null;
+      const st = getComputedStyle(el);
+      return st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) > 0;
+    });
+  }
+  check('Tab reaches the status bar’s Pick a version…', lineRing !== null);
+  check('…with its focus ring', !!lineRing);
   await box.locator('button:has-text("Keep 127.0.0.1’s")').click();
   check('Keep theirs puts their paragraph in', await waitFor(async () => (await tex(page)).includes('Alpha paragraph here. Mine one. Theirs two.') && !(await tex(page)).includes('Mine three.')), await tex(page));
   check('…the outline goes', (await page.locator('.block.clash, .clash-theirs').count()) === 0);
@@ -419,11 +433,34 @@ try {
   check('the paragraphs added at the same spot: Keep yours, theirs or both', (await added.locator('button').allInnerTexts()).join('|') === 'Keep yours|Keep 127.0.0.1’s|Keep both');
   const figBox = page.locator('.block.clash + .clash-theirs, .clash-theirs:has(.clash-picture-box)');
   check('their picture is under the figure', await waitFor(async () => (await page.locator('.clash-theirs img.clash-picture').count()) === 1, 10000), await figBox.innerText().catch(() => 'no box'));
-  // Show it: the first waiting, the picture, comes into view.
+  // Show it, then the status bar's "Pick a version…": each one waiting in
+  // reading order, on the page and then in the Document panel, and round
+  // again. What is brought into view is noted as it scrolls.
+  await page.evaluate(() => {
+    const w = window as unknown as { shown: string[] };
+    w.shown = [];
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element, how?: boolean | ScrollIntoViewOptions) {
+      w.shown.push(this.textContent ?? '');
+      return scroll.call(this, how);
+    };
+  });
+  const lastShown = () => page.evaluate(() => (window as unknown as { shown: string[] }).shown.at(-1) ?? '');
   await page.locator('.notice button:has-text("Show it")').first().click();
-  check('Show it brings the first one into view', await waitFor(() => page.locator('.clash-theirs:has(img.clash-picture)').isVisible(), 5000));
+  check('Show it brings the first one in reading order into view', await waitFor(async () => (await lastShown()).startsWith('Beta paragraph here, mine.'), 5000), await lastShown());
+  check('…and its notice goes', await waitFor(async () => (await page.locator('.notice:has-text("Show it")').count()) === 0, 3000));
+  for (const [what, text] of [
+    ['the figure', 'A figure.'],
+    ['the paragraphs added at the same spot', 'Delta, mine.'],
+    ['the preamble, in the Document panel', 'The preamble'],
+    ['the reference, in the Document panel', 'in refs.bib'],
+    ['round again to the first', 'Beta paragraph here, mine.'],
+  ]) {
+    await page.locator('.sb-line-btn').click();
+    check(`Pick a version… in the status bar shows the next: ${what}`, await waitFor(async () => (await lastShown()).includes(text), 5000), (await lastShown()).slice(0, 80));
+  }
   // The Document panel lists them all.
-  await page.locator('.titlebar .docname').click();
+  if (!(await page.locator('.dp-picks').count())) await page.locator('.titlebar .docname').click();
   const picks = page.locator('.dp-pick');
   check('the Document panel lists each pick', await waitFor(async () => (await picks.count()) === 5, 5000), String(await picks.count()));
   check('…Sync now waits for them', await page.locator('.dp-sync-acts button:has-text("Sync now")').isDisabled());
@@ -470,11 +507,11 @@ try {
   sh(['remote', 'set-url', 'origin', url('paper.git')], cloned);
   const clonedTex = join(cloned, 'main.tex');
   await openDoc(page, clonedTex, readFileSync(clonedTex, 'utf8'));
-  check('a Git folder with an address shows Sync', await waitFor(async () => (await page.locator('.sb-sync button').count()) === 1, 10000));
+  check('a Git folder with an address shows Sync', await waitFor(async () => (await page.locator('.sb-sync .sb-btn').count()) === 1, 10000));
   const question = `Sync main.tex with 127.0.0.1:${plain.port}/paper?`;
   const before = lastCommit('paper.git');
   await inPage(page, (q) => void (q.fake.asked.splice(0), q.fake.answers.push('cancel')), null);
-  await page.locator('.sb-sync button').click();
+  await page.locator('.sb-sync .sb-btn').click();
   await page.waitForTimeout(800);
   const firstAsked = await inPage(page, (q) => q.fake.asked.splice(0), null);
   check('its first Sync asks, naming the address', firstAsked.includes(question), firstAsked.join(' / '));

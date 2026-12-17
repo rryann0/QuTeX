@@ -9,6 +9,9 @@ assets-inbox/
 .env.*
 !.env.example
 
+# The certificate builds are signed with, in a keychain file of its own (scripts/signing.ts)
+.signing/
+
 .DS_Store
 
 # The app's build output and packages

@@ -49,6 +49,34 @@ function outlined(pm: PMNode, marks: GitMark[], pick: string): string[] {
   return out;
 }
 
+// The picks in reading order, for Show it and the status bar's "Pick a
+// version…": those outlined on the page by where their first block is
+// (`at`), then the rest in the Document panel's order: the preamble, other
+// files, and a pick whose blocks are gone.
+export interface Placed {
+  pick: Pick;
+  key: readonly [number, number];
+  at: string | null;
+}
+export function readingOrder(pm: PMNode | null, marks: GitMark[], items: Pick[]): Placed[] {
+  const pickOf = new Map(marks.flatMap((m) => ('clash' in m && m.clash.pick ? [[m.id, m.clash.pick] as const] : [])));
+  const first = new Map<string, { pos: number; id: string }>();
+  pm?.forEach((node, pos) => {
+    const id = node.attrs.id as string;
+    const pick = pickOf.get(id);
+    if (pick && !first.has(pick)) first.set(pick, { pos, id });
+  });
+  return items
+    .map((pick, i): Placed => {
+      const f = first.get(pick.id);
+      return f ? { pick, key: [0, f.pos], at: f.id } : { pick, key: [1, i], at: null };
+    })
+    .sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1]);
+}
+
+// Whether `a` comes after `b` in reading order.
+export const comesAfter = (a: Placed['key'], b: Placed['key']) => a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
+
 // A pick on the page: its outlined blocks, or found by their text; false
 // when neither is there any more. Keep yours and Keep it leave the page as
 // it is.

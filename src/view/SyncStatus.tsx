@@ -19,7 +19,7 @@ export function useNow(): number {
   return now;
 }
 
-export function SyncStatus({ status, now, onSync }: { status: SyncState; now: number; onSync: () => void }) {
+export function SyncStatus({ status, now, onSync, onShow }: { status: SyncState; now: number; onSync: () => void; onShow?: () => void }) {
   const line = syncLine(status, now);
   if (!line) return null;
   const busy = status.state === 'syncing';
@@ -43,7 +43,14 @@ export function SyncStatus({ status, now, onSync }: { status: SyncState; now: nu
         Sync
       </button>
       <span role="status" className={`sb-sync-line ${line.tone}`} title={line.short ? line.text : undefined}>
-        {line.short ?? line.text}
+        {/* Versions to pick: the line brings the next one into view. */}
+        {status.state === 'clash' && onShow ? (
+          <button type="button" tabIndex={0} className="sb-line-btn" title="Show the next change to pick" onClick={onShow}>
+            {line.short ?? line.text}
+          </button>
+        ) : (
+          (line.short ?? line.text)
+        )}
       </span>
     </span>
   );
@@ -53,5 +60,5 @@ export function SyncStatus({ status, now, onSync }: { status: SyncState; now: nu
 export function DocSyncStatus({ sync }: { sync: DocSync }) {
   useSyncExternalStore(sync.subscribe, sync.getStatus);
   const now = useNow();
-  return <SyncStatus status={sync.syncState()} now={now} onSync={() => void sync.sync()} />;
+  return <SyncStatus status={sync.syncState()} now={now} onSync={() => void sync.sync()} onShow={() => sync.showNextOne()} />;
 }
