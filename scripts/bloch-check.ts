@@ -281,7 +281,7 @@ try {
   check('and the sphere follows', await waitFor(() => sameV(pdfVector(pdf1), [0.707107, 0.707107, 0])));
   await page.keyboard.type('A state on the equator.');
   await page.waitForTimeout(150);
-  check('with a caption it is Figure 1', (await sphere(page, 0).locator('.fl').innerText().catch(() => '')).trim() === 'Figure 1:');
+  check('with a caption it is Figure 1', (await sphere(page, 0).locator('.fig-caption').getAttribute('data-num').catch(() => null)) === '1');
 
   // ---- From OpenQASM…, then a sphere taken from the circuit ------------------------------
   const chevron = bar(page).getByRole('button', { name: 'More ways to put in a circuit' });

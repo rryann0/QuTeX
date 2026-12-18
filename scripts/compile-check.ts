@@ -163,10 +163,41 @@ try {
     });
     check('picking one selects its block', selected === 'list', String(selected));
     check('and closes the list', (await page.locator('.error-list').count()) === 0);
+    // Each pick goes to its own block at once (it went to the one before).
+    await page.setViewportSize({ width: 1470, height: 420 });
+    for (const i of [3, 0]) {
+      await page.locator('.titlebar .compile-state').click();
+      await items.nth(i).click();
+      await page.waitForTimeout(250);
+      const there = await page.locator('.ProseMirror .has-error').nth(i).evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        return r.bottom > 40 && r.top < innerHeight - 30;
+      });
+      check(`picking error ${i + 1} scrolls to its block`, there);
+    }
+    await page.setViewportSize({ width: 1470, height: 956 });
+    await page.locator('.titlebar .compile-state').click();
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
+    check('Tab out of the list closes it', (await page.locator('.error-list').count()) === 0);
     await page.getByRole('radio', { name: 'Panes' }).click();
     const empty = await page.locator('.pdfpane .pdf-note').innerText();
     check('the PDF pane says why there is no PDF', empty === 'The PDF appears once TeX’s errors are fixed.', empty);
     await page.getByRole('radio', { name: 'Page' }).click();
+  }
+
+  // ---- An error in the preamble ----------------------------------------------
+  {
+    await open(page, 'preamble.tex', '\\documentclass{article}\n\\usepackage{amsmath}\n\\nosuchthing\n\\begin{document}\n\nText.\n\n\\end{document}\n');
+    const s = await compiled(page);
+    check('a wrong command in the preamble is an error', s.errors === 1, JSON.stringify(s));
+    await page.locator('.titlebar .compile-state').click();
+    await page.locator('.error-list .error-item').first().click();
+    await page.waitForSelector('.doc-panel .cm-focused', { timeout: 3000 }).catch(() => {});
+    const line = await page.evaluate(() => getSelection()?.toString() ?? '');
+    check('picking it opens the Document panel at its line', line.trim() === '\\nosuchthing', JSON.stringify(line));
+    const note = await page.locator('.doc-panel .block-error').innerText().catch(() => '');
+    check('with TeX’s message under the preamble', /Undefined control sequence/.test(note) && /line 3/.test(note), note);
+    await page.keyboard.press('Escape');
   }
 
   // ---- The last good PDF, timing, ⌘↩, placing ---------------------------------

@@ -11,17 +11,22 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NodeViewWrapper } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import { Compartment, EditorState } from '@codemirror/state';
-import { EditorView, keymap } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { EditorView, drawSelection, keymap } from '@codemirror/view';
+import { defaultKeymap } from '@codemirror/commands';
 import { latexLanguage } from '../codemirror.ts';
 import { leaveNode, setFocusBlock, storageOf } from '../plugins.ts';
 import { selectBlock } from './blockView.ts';
 import { keepMyLatex, rewriteFromCircuit, rewriteFromHistogram } from '../circuits.ts';
 import { HandEditOffer } from '../../view/CircuitFields.tsx';
-import { usePrinted } from '../printed.ts';
-import { SCALE } from './TexPicture.tsx';
+import { pieceStyle, usePrinted } from '../printed.ts';
 
 const readOnly = (on: boolean) => [EditorState.readOnly.of(on), EditorView.editable.of(!on)];
+
+// In a theorem, TeX sets the heading on its first line and a proof's box on
+// its last, so a raw block there has them in its piece, unless it starts or
+// ends with display math.
+const DISPLAY_FIRST = /^\s*(\\\[|\$\$|\\begin\{(gather|multline|eqnarray|flalign|alignat|displaymath)\*?\})/;
+const DISPLAY_LAST = /(\\\]|\$\$|\\end\{(gather|multline|eqnarray|flalign|alignat|displaymath)\*?\})\s*$/;
 
 // Is the cursor on the first (or last) line it can reach?
 function atEdge(v: EditorView, forward: boolean): boolean {
@@ -76,13 +81,17 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
       state: EditorState.create({
         doc: latex,
         extensions: [
-          history(),
+          // WebKit doesn't always draw its own cursor in a field focused by code.
+          drawSelection(),
           keymap.of([
             { key: 'Escape', run: () => (selectBlock(pm, getPos()), true) },
+            // One undo for the document: the block's text is part of it.
+            { key: 'Mod-z', run: () => (editor.commands.undo(), true) },
+            { key: 'Mod-Shift-z', run: () => (editor.commands.redo(), true) },
+            { key: 'Mod-y', run: () => (editor.commands.redo(), true) },
             { key: 'ArrowUp', run: (v) => atEdge(v, false) && leave(-1) },
             { key: 'ArrowDown', run: (v) => atEdge(v, true) && leave(1) },
             ...defaultKeymap,
-            ...historyKeymap,
           ]),
           ...latexLanguage,
           lock.current.of(readOnly(pending)),
@@ -119,7 +128,14 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
   // The document changed the text (undo, for one): show it.
   useEffect(() => {
     const v = cm.current;
-    if (v && v.state.doc.toString() !== latex) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: latex } });
+    const old = v?.state.doc.toString();
+    if (!v || old === undefined || old === latex) return;
+    // Only the part that changed, so the cursor stays where it was.
+    let a = 0;
+    while (a < old.length && a < latex.length && old[a] === latex[a]) a++;
+    let b = 0;
+    while (b < old.length - a && b < latex.length - a && old[old.length - 1 - b] === latex[latex.length - 1 - b]) b++;
+    v.dispatch({ changes: { from: a, to: old.length - b, insert: latex.slice(a, latex.length - b) } });
   }, [latex]);
 
   useLayoutEffect(() => {
@@ -150,18 +166,20 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
       {print && (
         <div
           className={print.parts.length ? 'raw-print' : 'raw-print raw-quiet'}
+          data-head={(print.parts.length > 0 && !DISPLAY_FIRST.test(latex)) || undefined}
+          data-tail={(print.parts.length > 0 && !DISPLAY_LAST.test(latex)) || undefined}
           contentEditable={false}
           role="img"
           aria-label={latex}
           onMouseDown={(e) => {
             e.preventDefault();
-            want.current = 'start';
+            want.current = 'start'; // not where the piece was clicked (his pick, 2026-12-18)
             setOpen(true);
           }}
         >
           {print.parts.length
             ? print.parts.map((p) => (
-                <img key={p.url} src={p.url} alt="" draggable={false} style={{ width: p.w * SCALE, aspectRatio: `${p.w} / ${p.h}` }} />
+                <img key={p.url} src={p.url} alt="" draggable={false} style={pieceStyle(p)} />
               ))
             : latex}
         </div>

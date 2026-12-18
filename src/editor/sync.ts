@@ -153,6 +153,9 @@ export function revealBlock(view: EditorView, id: string, spot?: TextSpot): bool
   const got = selectionFor(view.state, id, spot);
   if (!got) return false;
   clearTimeout(flashTimer);
+  // The keyboard first, as in goTo (commands.ts): WebKit scrolls to the old
+  // cursor when the editor takes it.
+  view.focus();
   view.dispatch(view.state.tr.setMeta(flashKey, null));
   view.dispatch(view.state.tr.setSelection(got.selection).setMeta(flashKey, got.pos));
   flashTimer = setTimeout(() => {
@@ -168,6 +171,5 @@ export function revealBlock(view: EditorView, id: string, spot?: TextSpot): bool
       else view.dispatch(view.state.tr.scrollIntoView());
     }
   }
-  view.focus();
   return true;
 }

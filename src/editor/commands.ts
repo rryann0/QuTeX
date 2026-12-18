@@ -2,7 +2,8 @@
 
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode, NodeType } from '@tiptap/pm/model';
-import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
+import { joinTextblockForward } from '@tiptap/pm/commands';
+import { AllSelection, NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorState } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { liftListItem, sinkListItem, splitListItem } from '@tiptap/pm/schema-list';
@@ -13,6 +14,7 @@ import { insertCircuit } from './circuits.ts';
 import { envFor } from '../latex/theorem.ts';
 import { insertTheorem, proofEnv, theoremsIn } from './theorems.ts';
 import { insertTable } from './tables.ts';
+import { FIGURES } from './schema.ts';
 
 export type Style = 'paragraph' | 1 | 2 | 3;
 
@@ -200,6 +202,73 @@ export function leaveBlock(view: EditorView): boolean {
   tr.setSelection(TextSelection.create(tr.doc, after + 1));
   view.dispatch(tr.scrollIntoView());
   return true;
+}
+
+// Backspace or Delete with everything selected (⌘A) leaves one empty line.
+export function deleteAll(view: EditorView): boolean {
+  const { doc, selection, schema } = view.state;
+  if (!(selection instanceof AllSelection)) return false;
+  const tr = view.state.tr.replaceWith(0, doc.content.size, schema.nodes.paragraph.create({ id: newId() }));
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, 1)).scrollIntoView());
+  return true;
+}
+
+// Goes to the block at `pos` from a list beside the page (the outline, the
+// errors): a figure, a table or a block with nothing to type in is selected
+// whole, as a caption could be empty.
+export function goTo(editor: Editor, pos: number) {
+  const { view } = editor;
+  const node = view.state.doc.nodeAt(pos);
+  if (!node) return;
+  // The keyboard first: WebKit brings the old cursor back, and scrolls to it,
+  // when the editor takes it.
+  view.focus();
+  const { doc, tr } = view.state;
+  const whole = node.isAtom || FIGURES.has(node.type.name) || node.type.name === 'table';
+  view.dispatch(tr.setSelection(whole ? NodeSelection.create(doc, pos) : TextSelection.near(doc.resolve(pos + 1))));
+  (view.nodeDOM(pos) as HTMLElement | null)?.scrollIntoView({ block: 'center' });
+}
+
+// Backspace at the start of a line, or Delete at its end, beside a block with
+// nothing to type in (an equation, raw LaTeX, the title from \maketitle):
+// selects that block first, as for figures, so one key never takes it unseen.
+export function selectAtomBeside(view: EditorView, dir: -1 | 1): boolean {
+  const { $from, empty } = view.state.selection;
+  if (!empty || !$from.parent.isTextblock || $from.parentOffset !== (dir < 0 ? 0 : $from.parent.content.size)) return false;
+  for (let d = $from.depth; d > 0; d--) {
+    const parent = $from.node(d - 1);
+    const i = $from.index(d - 1) + dir;
+    if (i < 0 || i >= parent.childCount) continue; // at its parent's edge: look one level up
+    const beside = parent.child(i);
+    if (!beside.isAtom || beside.isInline) return false;
+    const pos = dir < 0 ? $from.before(d) - beside.nodeSize : $from.after(d);
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)).scrollIntoView());
+    return true;
+  }
+  return false;
+}
+
+// ⌘⌫ in a figure's caption: deletes back to the start of the line, through
+// the document. WebKit's own ⌘⌫ there changed the page where ProseMirror
+// didn't see it: the caption went from view and stayed in the file.
+export function deleteLineInCaption(view: EditorView): boolean {
+  const { $from, empty } = view.state.selection;
+  if (!empty || !FIGURES.has($from.parent.type.name) || $from.parentOffset === 0) return false;
+  const dom = getSelection();
+  if (!dom) return false;
+  dom.modify('extend', 'backward', 'lineboundary');
+  const from = dom.focusNode ? view.posAtDOM(dom.focusNode, dom.focusOffset) : -1;
+  const start = $from.start();
+  view.dispatch(view.state.tr.delete(from >= start && from < $from.pos ? from : start, $from.pos).scrollIntoView());
+  return true;
+}
+
+// Delete at the end of an item's text joins the next item's text to it, as
+// in Word, where ProseMirror would nest the next item.
+export function deleteInItem(view: EditorView): boolean {
+  const { $from, empty } = view.state.selection;
+  if (!empty || $from.depth < 2 || $from.node(-1).type.name !== 'listItem' || $from.parentOffset !== $from.parent.content.size) return false;
+  return joinTextblockForward(view.state, view.dispatch);
 }
 
 // Backspace at the start of an item's text outdents it.

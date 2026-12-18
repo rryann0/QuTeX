@@ -12,16 +12,14 @@ const PAD = 2; // points above and below the block's boxes
 export const SIDES = { left: 3, right: 12 };
 
 // Where the file's lines run on a page: from the leftmost line's start to
-// the rightmost line's end.
+// the rightmost line's end. Only the long lines say where they start: a
+// theorem's heading is a short box that begins a little before them.
 export function lineSpan(sync: Synctex, tag: number, page: number): { x: number; w: number } | null {
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const b of sync.pages.get(page)?.boxes ?? []) {
-    if (b.ownerTag !== tag || b.type !== '(' || b.w <= 0) continue;
-    lo = Math.min(lo, b.x);
-    hi = Math.max(hi, b.x + b.w);
-  }
-  return hi > lo ? { x: lo, w: hi - lo } : null;
+  const lines = (sync.pages.get(page)?.boxes ?? []).filter((b) => b.ownerTag === tag && b.type === '(' && b.w > 0);
+  if (!lines.length) return null;
+  const widest = Math.max(...lines.map((b) => b.w));
+  const x = Math.min(...lines.filter((b) => b.w > widest / 3).map((b) => b.x));
+  return { x, w: Math.max(...lines.map((b) => b.x + b.w)) - x };
 }
 
 // The page's text area, top to bottom: the tallest of the boxes the page is
@@ -44,6 +42,7 @@ export function textArea(sync: Synctex, page: number): { top: number; bottom: nu
 
 export interface Part {
   url: string; // a PNG, as an object URL
+  x: number; // where it starts, from the lines' start: PDF points, as w and h
   w: number; // PDF points
   h: number;
 }
@@ -57,7 +56,7 @@ export async function cutOut(
   span: (page: number) => { x: number; w: number } | null,
   area: (page: number) => { top: number; bottom: number } | null,
 ): Promise<Map<string, Part[]>> {
-  const wanted = new Map<number, { id: string; left: number; top: number; right: number; bottom: number }[]>();
+  const wanted = new Map<number, { id: string; from: number; left: number; top: number; right: number; bottom: number }[]>();
   for (const [id, rects] of blocks) {
     for (const n of new Set(rects.map((r) => r.page))) {
       const text = area(n);
@@ -68,7 +67,7 @@ export async function cutOut(
       const right = Math.max(lines ? lines.x + lines.w : -Infinity, ...on.map((r) => r.x + r.w)) + SIDES.right;
       const top = Math.min(...on.map((r) => r.y)) - PAD;
       const bottom = Math.max(...on.map((r) => r.y + r.h)) + PAD;
-      wanted.set(n, [...(wanted.get(n) ?? []), { id, left, top, right, bottom }]);
+      wanted.set(n, [...(wanted.get(n) ?? []), { id, from: lines?.x ?? left, left, top, right, bottom }]);
     }
   }
   const out = new Map<string, Part[]>([...blocks.keys()].map((id) => [id, []]));
@@ -91,7 +90,7 @@ export async function cutOut(
       piece.height = h;
       piece.getContext('2d')!.drawImage(whole, x, y, w, h, 0, 0, w, h);
       const blob = await new Promise<Blob | null>((done) => piece.toBlob(done, 'image/png'));
-      if (blob) out.get(p.id)!.push({ url: URL.createObjectURL(blob), w: w / SCALE, h: h / SCALE });
+      if (blob) out.get(p.id)!.push({ url: URL.createObjectURL(blob), x: x / SCALE - p.from, w: w / SCALE, h: h / SCALE });
     }
   }
   return out;

@@ -85,6 +85,13 @@ export function typeNotation(mf: MathfieldElement, e: Event): void {
   mf.insert(hit.latex, { insertionMode: 'replaceSelection', selectionMode: 'after', format: 'latex' });
 }
 
+// The caret at the start of the math. An align is one array in the field:
+// typed before it, a character would leave the align, so its first cell.
+export function toMathStart(mf: MathfieldElement): void {
+  mf.position = 0;
+  if (mf.getValue('latex').startsWith('\\begin{')) mf.executeCommand('moveToNextChar');
+}
+
 // Puts LaTeX in at the caret, as the |ψ⟩ menu does. `slot`: an empty ket
 // or bra with the caret in it.
 export function insertInField(mf: MathfieldElement, latex: string, slot = false): void {

@@ -325,6 +325,7 @@ export function App() {
       opened = await read();
     } catch (e) {
       await dialogs.problem('Couldn’t open the file', String(e));
+      setLooked((n) => n + 1); // gone from the disk: gone from Recent
       return;
     }
     const samePath = latest?.session.getStatus().path === path;
@@ -576,6 +577,7 @@ const actions: WindowActions = {
   pickPython: () => dialogs.pickPython(),
   bib: fake ? devBib : tauriBib,
   pickBib: () => dialogs.pickBib(),
+  showMenu,
   async copyText(text) {
     if (tauri) await invoke('copy_text', { text });
     else fake!.copied.push(text);

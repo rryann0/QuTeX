@@ -5,19 +5,22 @@
 
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
-import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import type { EditorState } from '@tiptap/pm/state';
 import { parseInline, plainText } from '../latex/inline.ts';
 import { isProof } from '../latex/theorem.ts';
 import { theoremsIn, titleOf } from '../editor/theorems.ts';
-import { currentKey, currentTopPos, numbersKey } from '../editor/plugins.ts';
+import { currentKey, currentTopPos, numbersKey, refText } from '../editor/plugins.ts';
 import { nodeData } from '../editor/convert.ts';
-import { FIGURES } from '../editor/schema.ts';
+import { goTo } from '../editor/commands.ts';
+import { InlineText } from '../editor/views/TheoremView.tsx';
+import { isCite } from '../latex/cites.ts';
+import type { Inline } from '../latex/model.ts';
 import { frontBefore } from '../editor/front.ts';
 
 interface Item {
   kind: string; // the block's type, for styling
   label: string;
+  text?: Inline[]; // a heading's or a theorem's name as it prints, its math drawn
   num: string;
   depth: number;
   pos: number;
@@ -54,8 +57,8 @@ function outlineItems(state: EditorState): Item[] {
       items.push({ kind: name, label: node.attrs.env === 'IEEEkeywords' ? 'Keywords' : 'Abstract', num: '', depth: 0, pos, active: false });
     else if (name === 'heading') {
       const data = nodeData(node);
-      const label = data?.kind === 'heading' ? plainText(data.content) : '';
-      items.push({ kind: name, label: label || 'Heading', num: numbers.heading.get(id) ?? '', depth: node.attrs.level - 1, pos, active: false });
+      const text = data?.kind === 'heading' ? data.content : [];
+      items.push({ kind: name, label: plainText(text) || 'Heading', text, num: numbers.heading.get(id) ?? '', depth: node.attrs.level - 1, pos, active: false });
     } else if (name === 'equation' && node.attrs.numbered) {
       equationRow(node, pos);
     } else if (name === 'theorem') {
@@ -63,8 +66,10 @@ function outlineItems(state: EditorState): Item[] {
       const first = items.length;
       if (!isProof(env)) {
         const n = numbers.theorem.get(id);
-        const note = node.attrs.note == null ? '' : plainText(parseInline(node.attrs.note) ?? []) || node.attrs.note;
-        items.push({ kind: name, label: `${titleOf(theoremsIn(state), env)}${n ? ` ${n}` : ''}${note ? ` (${note})` : ''}`, num: '', depth: 1, pos, active: false });
+        const note: Inline[] = node.attrs.note == null ? [] : (parseInline(node.attrs.note) ?? [plain(node.attrs.note)]);
+        const title = `${titleOf(theoremsIn(state), env)}${n ? ` ${n}` : ''}`;
+        const text = note.length ? [plain(`${title} (`), ...note, plain(')')] : [plain(title)];
+        items.push({ kind: name, label: plainText(text), text, num: '', depth: 1, pos, active: false });
       }
       node.forEach((child, at) => void (child.type.name === 'equation' && child.attrs.numbered && equationRow(child, pos + 1 + at)));
       // With the cursor in it: the last of its rows at or before the cursor
@@ -94,20 +99,19 @@ function outlineItems(state: EditorState): Item[] {
   return items;
 }
 
+const plain = (text: string): Inline => ({ type: 'text', text, marks: [] });
+
+// What the refs in a row print, as InlineText takes them.
+function refsIn(state: EditorState, text: Inline[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const n of text) if (n.type === 'ref') out[`${n.command}:${n.key}`] = isCite(n.command) ? `[${n.key}]` : refText(numbersKey.getState(state)!, n.command, n.key);
+  return out;
+}
+
 const sameItems = (a: Item[], b: Item[] | null) => JSON.stringify(a) === JSON.stringify(b);
 
 export function Outline({ editor }: { editor: Editor }) {
   const items = useEditorState({ editor, selector: ({ editor: e }) => outlineItems(e.state), equalityFn: sameItems });
-  const go = (pos: number) => {
-    const { state, view } = editor;
-    const node = state.doc.nodeAt(pos);
-    if (!node) return;
-    // A figure or a table is selected whole; its caption could be empty.
-    const sel = node.isAtom || FIGURES.has(node.type.name) || node.type.name === 'table' ? NodeSelection.create(state.doc, pos) : TextSelection.near(state.doc.resolve(pos + 1));
-    view.dispatch(state.tr.setSelection(sel));
-    (view.nodeDOM(pos) as HTMLElement | null)?.scrollIntoView({ block: 'center' });
-    view.focus();
-  };
   return (
     <nav className="outline" aria-label="Outline">
       <div className="side-h">Outline</div>
@@ -121,10 +125,10 @@ export function Outline({ editor }: { editor: Editor }) {
               data-kind={it.kind}
               style={{ paddingLeft: 12 + it.depth * 14 }}
               aria-current={it.active ? 'location' : undefined}
-              onClick={() => go(it.pos)}
+              onClick={() => goTo(editor, it.pos)}
             >
               {it.num && <span className="muted num">{it.num}</span>}
-              <span className="label">{it.label}</span>
+              <span className="label">{it.text?.length ? <InlineText nodes={it.text} refs={refsIn(editor.state, it.text)} /> : it.label}</span>
             </button>
           </li>
         ))}

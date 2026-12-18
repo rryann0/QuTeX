@@ -12,12 +12,12 @@ import { EditorState } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import type { CircuitData } from '../latex/model.ts';
-import { PLACEMENTS, figureFile, figureFileName, labelProblem, quantikzCopy, quantikzFor } from '../latex/circuit.ts';
+import { PLACEMENTS, figureFile, figureFileName, quantikzCopy, quantikzFor } from '../latex/circuit.ts';
 import { parseInline } from '../latex/inline.ts';
 import { fieldProblem } from '../latex/preamble.ts';
 import { readQasm } from '../circuit/qasm.ts';
 import { nodeData } from '../editor/convert.ts';
-import { changeCircuit, circuitAt, setCaption } from '../editor/circuits.ts';
+import { changeCircuit, circuitAt, labelProblemIn, setCaption } from '../editor/circuits.ts';
 import { changeHistogram } from '../editor/histograms.ts';
 import { changeImage } from '../editor/images.ts';
 import { changeBloch } from '../editor/bloch.ts';
@@ -131,6 +131,7 @@ export function TextField(props: {
   onValue: (v: string) => void | Promise<boolean>;
   name: string;
   onLeave?: boolean;
+  typed?: (input: HTMLInputElement, was: string) => string; // what a key makes of the text (withKets)
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [sent, setSent] = useState<{ from: string } | null>(null);
@@ -163,7 +164,7 @@ export function TextField(props: {
         aria-invalid={problem ? true : undefined}
         aria-describedby={problem ? hint : undefined}
         onChange={(e) => {
-          const v = e.target.value;
+          const v = props.typed?.(e.target, shown) ?? e.target.value;
           setDraft(v);
           setSent(null);
           if (!props.onLeave && !props.problem(v)) props.onValue(v);
@@ -195,7 +196,7 @@ export function LabelField({ editor, attrs }: { editor: Editor; attrs: FigureAtt
       label="Label"
       name="label"
       value={attrs.label ?? ''}
-      problem={labelProblem}
+      problem={labelProblemIn(editor.state, attrs.label ?? null)}
       onValue={(v) => changeFigure(editor, attrs.id, { label: v || null }, opts)}
     />
   );

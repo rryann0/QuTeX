@@ -12,6 +12,10 @@
 
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '@tiptap/core';
+import { selectBlockAt, topBlockAt } from '../editor/blockMenu.ts';
+import { BlockTag, blockActions } from './BlockMenu.tsx';
+import type { ShowMenu } from './RecentMenu.tsx';
+import { AddAtEnd } from './AddAtEnd.tsx';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { Save, Settings } from 'lucide-react';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
@@ -30,7 +34,7 @@ import { FIRST_FETCH, compileState, placeLine } from '../compile/status.ts';
 import { appExtensions } from '../editor/extensions.ts';
 import { fromEditor, toEditorContent } from '../editor/convert.ts';
 import { showErrors } from '../editor/errors.ts';
-import { currentTopPos, numbersKey } from '../editor/plugins.ts';
+import { currentKey, currentTopPos, numbersKey } from '../editor/plugins.ts';
 import { kindLabel } from '../editor/schema.ts';
 import { PreambleContext } from '../editor/views/TitleView.tsx';
 import { CompileBar, TitleBar } from './TitleBar.tsx';
@@ -158,6 +162,7 @@ export interface WindowActions {
   focusWindow(): void; // this window to the front, when Page's PDF window sends a click to the text
   pictures: Pictures; // circuits' pictures, compiled on their own
   copyText(text: string): Promise<void>; // onto the pasteboard
+  showMenu: ShowMenu; // macOS's own menu (a block's, RecentMenu.tsx)
   // Asks where with a Save dialog (starting at `suggested`, a path or a
   // name), then writes the file; its path, or null when cancelled or failed.
   saveFile(suggested: string, text: string, notOver: string | null): Promise<string | null>;
@@ -367,7 +372,7 @@ export function Window(props: {
   const [refsPanel, setRefsPanel] = useState(false);
   // The Document panel, and the field it opened at; `fromPage`: opened from
   // the title block, so closing it goes back to the page.
-  const [docPanel, setDocPanel] = useState<{ field: FieldName | null; fromPage: boolean; toSync?: boolean } | null>(() =>
+  const [docPanel, setDocPanel] = useState<{ field: FieldName | null; fromPage: boolean; toSync?: boolean; goLine?: { line: number } } | null>(() =>
     props.panel ? { field: props.panel, fromPage: false } : null,
   );
   // Three panes in a window under 1000 wide starts with the sidebar hidden
@@ -1443,6 +1448,18 @@ export function Window(props: {
   }, [editor, docButton]);
   if (!editor) return null;
   const panes = layout === 'panes';
+  // A top-level block's LaTeX as the file has it (Copy LaTeX in its menu).
+  const latexOf = (id: string): string | null => {
+    if (!editor) return null;
+    const layout = emptyLayout();
+    const text = writeDocument(fromEditor(editor.state.doc, doc, preambleNow.current), layout);
+    const b = layout.blocks.find((x) => x.id === id);
+    return b && b.from !== undefined && b.to !== undefined ? text.slice(b.from, b.to) : null;
+  };
+  const showBlockMenu = (pos: number, x: number, y: number) => {
+    if (editor) actions.showMenu(blockActions(editor, pos, latexOf, (t) => void actions.copyText(t)), x, y);
+  };
+
   return (
     <div className={`app layout-${layout}${circuitEditor ? ' with-circuit-editor' : ''}`}>
       <TitleBar
@@ -1477,12 +1494,24 @@ export function Window(props: {
           </button>
         )}
         <CompileBar
-          state={<CompileState editor={editor} status={compile} onNoTex={actions.noTex} onFailure={() => actions.failure(compile.failure ?? '')} />}
+          state={<CompileState
+              editor={editor}
+              status={compile} onNoTex={actions.noTex} onFailure={() => actions.failure(compile.failure ?? '')}
+              onPreamble={(line) => {
+                setRefsPanel(false);
+                setDocPanel({ field: null, fromPage: false, goLine: { line } });
+              }}
+            />}
           layout={layout}
-          rightPane={rightPane}
+          rightPane={rightPane || panelOpen}
           onCompile={compileNow}
           onOpenPdf={actions.openPdf}
-          onRightPane={() => setRightPane(!rightPane)}
+          onRightPane={() => {
+            // It hides or shows what is there: a panel takes the pane's place.
+            setDocPanel(null);
+            setRefsPanel(false);
+            setRightPane(!(rightPane || panelOpen));
+          }}
           onLayout={props.onLayout}
         />
       </TitleBar>
@@ -1501,7 +1530,38 @@ export function Window(props: {
             </button>
           </aside>
         )}
-        <main className={panes ? 'editor-scroll fill plain-bg' : 'editor-scroll fill page-bg'} ref={scroller}>
+        <main
+          className={panes ? 'editor-scroll fill plain-bg' : 'editor-scroll fill page-bg'}
+          ref={scroller}
+          onContextMenu={(e) => {
+            // A block's menu, from a right-click on it (his ask, 2026-12-17).
+            if (!editor || !(e.target as Element).closest('.ProseMirror')) return;
+            const view = editor.view;
+            const pos = topBlockAt(view, e.clientX, e.clientY);
+            if (pos === null) return;
+            e.preventDefault();
+            selectBlockAt(view, pos, view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos);
+            view.focus();
+            showBlockMenu(pos, e.clientX, e.clientY);
+          }}
+          onMouseDownCapture={(e) => {
+            // A printed piece opens as its text, at the left: a column scrolled
+            // sideways (Panes) goes back there once the button is up. Capture,
+            // as the editor takes a title's piece away during the press.
+            if ((e.target as Element).closest('.raw-print, .printed-pieces'))
+              window.addEventListener('mouseup', () => requestAnimationFrame(() => scroller.current?.scrollTo({ left: 0 })), { once: true });
+          }}
+          onMouseDown={(e) => {
+            // A click beside the text (the grey around the page, the page's
+            // margins) deselects: no outline, no cursor until a click in text
+            // (his pick, 2026-12-17).
+            const t = e.target as Element;
+            if (!editor || !(t === e.currentTarget || t === sheet || t.classList.contains('blocks'))) return;
+            e.preventDefault();
+            (document.activeElement as HTMLElement | null)?.blur();
+            editor.view.dispatch(editor.state.tr.setMeta(currentKey, { active: false, focusId: null }).setMeta('addToHistory', false));
+          }}
+        >
           <article
             className={panes ? 'column' : 'sheet'}
             ref={setSheet}
@@ -1511,9 +1571,12 @@ export function Window(props: {
             data-layout={lookNow.layout}
             data-journal={lookNow.journal}
           >
+            {/* Before the text, so ⇧Tab from it gets there. */}
+            {editor && <BlockTag editor={editor} sheet={sheet} show={showBlockMenu} />}
             <PreambleContext.Provider value={preamble}>
               <EditorContent editor={editor} className="blocks" />
             </PreambleContext.Provider>
+            {editor && <AddAtEnd editor={editor} />}
             <ListToolbar editor={editor} sheet={sheet} />
             <SlashMenu editor={editor} sheet={sheet} />
             <CitePicker editor={editor} sheet={sheet} entries={citable} numbers={printingNow?.labels ?? null} onOpenReferences={openReferences} />
@@ -1533,6 +1596,8 @@ export function Window(props: {
             name={status.name}
             saved={status.path !== null}
             toSync={docPanel.toSync}
+            errors={compile.errors.filter((e) => e.where.kind === 'preamble')}
+            goLine={docPanel.goLine}
           />
         )}
         {refsPanel && !docPanel && (

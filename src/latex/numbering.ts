@@ -67,17 +67,26 @@ const alph = (n: number) => (n >= 1 && n <= 26 ? String.fromCharCode(64 + n) : S
 // A section's number as \ref prints it (\thesection, \thesubsection, …) and
 // as its heading shows it: "2.1" and "2.1" in article; "I-A" and "A." in
 // IEEE, "1)" at the third level; "I A" (thin spaces) and "A." in REVTeX.
-export function sectionNumber(sec: number[], level: number, style: Look['sections'] = 'arabic'): { label: string; shown: string } {
+//
+// After \appendix sections are lettered: A, A.1 in article; "Appendix A"
+// over the title in IEEE (\appendices; its \appendix is one appendix, whose
+// \section titles it doesn't print); "Appendix A:" and 1., a. under it in
+// REVTeX, "Appendix:" with \appendix* (their PDFs and .aux, 2026-12-18).
+export type Appendix = 'appendix' | 'appendix*' | 'appendices';
+export function sectionNumber(sec: number[], level: number, style: Look['sections'] = 'arabic', app: Appendix | null = null): { label: string; shown: string } {
   if (style === 'ieee') {
-    const parts = [roman(sec[0]), alph(sec[1]), String(sec[2])].slice(0, level);
-    const label = parts.length < 3 ? parts.join('-') : `${parts[0]}-${parts[1]}${parts[2]}`;
-    return { label, shown: level === 3 ? `${parts[2]})` : `${parts[level - 1]}.` };
+    const parts = [(app ? alph : roman)(sec[0]), alph(sec[1]), String(sec[2])].slice(0, level);
+    const last = parts[level - 1];
+    if (app === 'appendix' && level > 1) parts.shift();
+    const label = level < 3 ? parts.join('-') : parts.slice(0, -1).join('-') + last;
+    return { label, shown: level === 3 ? `${last})` : app && level === 1 ? `Appendix ${last}` : `${last}.` };
   }
   if (style === 'revtex') {
-    const parts = [roman(sec[0]), alph(sec[1]), String(sec[2])].slice(0, level);
-    return { label: parts.join('\u2009'), shown: `${parts[level - 1]}.` };
+    const top = app === 'appendix*' ? '' : alph(sec[0]);
+    const parts = (app ? [top, String(sec[1]), alph(sec[2]).toLowerCase()] : [roman(sec[0]), alph(sec[1]), String(sec[2])]).slice(0, level);
+    return { label: parts.join('\u2009'), shown: app && level === 1 ? `Appendix${top && ` ${top}`}:` : `${parts[level - 1]}.` };
   }
-  const label = sec.slice(0, level).join('.');
+  const label = [app ? alph(sec[0]) : sec[0], ...sec.slice(1, level)].join('.');
   return { label, shown: label };
 }
 
@@ -149,7 +158,7 @@ const ROWS = new Set(['align', 'gather', 'eqnarray', 'flalign', 'alignat']);
 // What raw LaTeX holds that numbering reads, in order. Sections count only
 // at the start of a line, as the reader makes them blocks there.
 const RAW_TOKENS =
-  /(?:^|\n)[ \t]*\\(?<sec>section|subsection|subsubsection)(?<secStar>\*?)(?![A-Za-z])|\\begin\{(?<begin>[^{}]+)\}|\\end\{(?<end>[^{}]+)\}|(?<caption>\\caption)(?![A-Za-z@*])|\\label\{(?<label>[^{}]*)\}|(?<!\\)%[^\n]*/g;
+  /\\(?<app>appendix\*?|appendices)(?![A-Za-z])|(?:^|\n)[ \t]*\\(?<sec>section|subsection|subsubsection)(?<secStar>\*?)(?![A-Za-z])|\\begin\{(?<begin>[^{}]+)\}|\\end\{(?<end>[^{}]+)\}|(?<caption>\\caption)(?![A-Za-z@*])|\\label\{(?<label>[^{}]*)\}|(?<!\\)%[^\n]*/g;
 
 export function numbering(blocks: Block[], count: Counting = counting(null)): Numbers {
   const heading = new Map<string, string>();
@@ -162,6 +171,7 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
   const counters = new Map<string, number>();
   // As in LaTeX, a \label takes the number of the last thing numbered.
   let current = '';
+  let app: Appendix | null = null; // once \appendix has come
 
   // The counter stepped and printed as LaTeX's \the<counter> would.
   const step = (counter: string): string => {
@@ -169,17 +179,30 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
     counters.set(counter, n);
     const level = count.within.get(counter);
     const shown = counter === 'table' && count.romanTables ? roman(n) : String(n);
-    return level ? `${sectionNumber(sec, level, count.sections).label}.${shown}` : shown;
+    if (level) return `${sectionNumber(sec, level, count.sections, app).label}.${shown}`;
+    // REVTeX's appendices number their equations (A1), and \appendix*'s (A.1).
+    if (app && counter === 'equation' && count.sections === 'revtex') return `${app === 'appendix*' ? 'A.' : alph(sec[0])}${shown}`;
+    return shown;
+  };
+  const startAppendix = (kind: Appendix) => {
+    if (count.sections === 'none') return;
+    app = kind;
+    sec.fill(0);
+    if (kind === 'appendix' && count.sections === 'ieee') {
+      sec[0] = 1;
+      current = 'A';
+    }
   };
   // A numbered section's heading text ("2.1", "A."); null when the class
   // numbers none (PRL), where, as for \section*, nothing is stepped.
   const stepSection = (level: number): string | null => {
-    if (count.sections === 'none') return null;
+    if (count.sections === 'none' || (level === 1 && app === 'appendix' && count.sections === 'ieee')) return null;
+    if (level === 1 && app && count.sections === 'revtex') counters.set('equation', 0);
     sec[level - 1]++;
     for (let k = level; k < 3; k++) sec[k] = 0;
     // Counters numbered within this level or a deeper one start again.
     for (const [counter, within] of count.within) if (within >= level) counters.set(counter, 0);
-    const n = sectionNumber(sec, level, count.sections);
+    const n = sectionNumber(sec, level, count.sections, app);
     current = n.label;
     return n.shown;
   };
@@ -250,7 +273,8 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
         let m: RegExpExecArray | null;
         while ((m = tokens.exec(latex))) {
           const g = m.groups!;
-          if (g.sec) {
+          if (g.app) startAppendix(g.app as Appendix);
+          else if (g.sec) {
             if (!g.secStar) stepSection(LEVELS[g.sec]);
           } else if (g.begin !== undefined) {
             const name = g.begin.trim();

@@ -14,6 +14,9 @@ import { TexErrors } from './errors.ts';
 import { QuietSelection } from './quietSelection.ts';
 import {
   backspaceInItem,
+  deleteAll, deleteInItem,
+  deleteLineInCaption,
+  selectAtomBeside,
   inList,
   indentItem,
   insertBlock,
@@ -112,7 +115,9 @@ const Keys = Extension.create({
       Escape: () => selectTable(this.editor.view) || selectFigure(this.editor.view),
       Tab: () => tabInTable(this.editor.view, 1) || (inList(this.editor.state) && (indentItem(this.editor.view), true)),
       'Shift-Tab': () => tabInTable(this.editor.view, -1) || (inList(this.editor.state) && (outdentItem(this.editor.view), true)),
-      Backspace: () => backspaceInItem(this.editor.view),
+      Backspace: () => deleteAll(this.editor.view) || backspaceInItem(this.editor.view) || selectAtomBeside(this.editor.view, -1),
+      'Mod-Backspace': () => deleteLineInCaption(this.editor.view),
+      Delete: () => deleteAll(this.editor.view) || deleteInItem(this.editor.view) || selectAtomBeside(this.editor.view, 1),
     };
   },
 });
@@ -128,6 +133,7 @@ const Tables = Extension.create({
 
 export const appExtensions: AnyExtension[] = [
   ...withViews,
+  Gapcursor, // before ours, which then get the arrow keys first
   QutexPlugins,
   Tables,
   LabelRenames,
@@ -138,7 +144,6 @@ export const appExtensions: AnyExtension[] = [
   QuietSelection,
   Keys,
   UndoRedo,
-  Gapcursor,
   TrailingNode.configure({ node: 'paragraph', notAfter: ['paragraph'] }),
   Placeholder.configure({
     placeholder: ({ node }) => (node.type.name === 'paragraph' ? 'Type / to insert a block' : ''),

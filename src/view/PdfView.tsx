@@ -11,7 +11,7 @@
 // pointed at, with the words around the spot, and draws the marks the
 // document's window sends back (src/sync/marks.ts, src/view/useSync.ts).
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
@@ -215,6 +215,18 @@ export function PdfPane({ name, doc, empty, sync }: { name: string; doc: PDFDocu
   const fit = width > 0 ? Math.max(0.2, (width - 2 * SIDE) / widest) : 1;
   const scale = zoom === 'fit' ? fit : zoom;
 
+  // The spot across that line (below) stays there when the zoom changes; a
+  // PDF at its top stays at the top.
+  const spot = useRef<{ page: number; down: number; across: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const s = spot.current;
+    const sheet = s && el?.querySelectorAll<HTMLElement>('.pdf-sheet')[s.page];
+    if (!el || !sheet) return;
+    el.scrollTop = sheet.offsetTop + s.down * sheet.offsetHeight - el.clientHeight / 3;
+    el.scrollLeft = s.across * el.scrollWidth - el.clientWidth / 2;
+  }, [scale]);
+
   // Which pages are near the visible part, and which page is shown: the one
   // across a line a third of the way down.
   useEffect(() => {
@@ -234,6 +246,8 @@ export function PdfPane({ name, doc, empty, sync }: { name: string; doc: PDFDocu
       });
       setNear((was) => (was.size === next.size && [...next].every((i) => was.has(i)) ? was : next));
       setCurrent(shown);
+      const sheet = el.querySelectorAll<HTMLElement>('.pdf-sheet')[shown - 1];
+      if (sheet) spot.current = top > 0 ? { page: shown - 1, down: (line - sheet.offsetTop) / sheet.offsetHeight, across: (el.scrollLeft + el.clientWidth / 2) / el.scrollWidth } : null;
     };
     look();
     el.addEventListener('scroll', look, { passive: true });

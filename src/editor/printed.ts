@@ -5,13 +5,19 @@
 
 import { useSyncExternalStore } from 'react';
 import type { Node as PMNode } from '@tiptap/pm/model';
+import type { Part } from '../sync/cut.ts';
+import { SCALE } from './views/TexPicture.tsx';
 
 export interface Printed {
   // The block as compiled: a raw block's LaTeX, a heading's headingKey.
   key: string;
   // A piece per page it is on, in PDF points; none when it prints nothing.
-  parts: { url: string; w: number; h: number }[];
+  parts: Part[];
 }
+
+// A piece's measures at circuit pictures' scale, for its picture's style
+// (.raw-print img in styles.css).
+export const pieceStyle = (p: Part): Record<string, string> => ({ '--x': `${p.x * SCALE}px`, '--w': `${p.w * SCALE}px`, '--ratio': `${p.w / p.h}` });
 
 export const headingKey = (node: PMNode) => JSON.stringify(node.toJSON());
 

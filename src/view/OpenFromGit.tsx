@@ -167,7 +167,7 @@ export function OpenFromGit({ onOpenPath, asked = 0 }: { onOpenPath: (path: stri
   };
 
   return (
-    <span className="home-git" onKeyDown={(e) => e.key === 'Escape' && view !== 'getting' && (e.preventDefault(), view === 'code' ? (signIn.cancel(), signIn.clear(), setView('open')) : close())}>
+    <span className="home-git" onBlur={(e) => view === 'open' && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && setView(null)} onKeyDown={(e) => e.key === 'Escape' && view !== 'getting' && (e.preventDefault(), view === 'code' ? (signIn.cancel(), signIn.clear(), setView('open')) : close())}>
       <button ref={button} type="button" tabIndex={0} className="text-btn bordered" aria-expanded={view !== null} onClick={() => (view ? close() : open())}>
         <FolderGit2 size={15} aria-hidden /> Open from Git…
       </button>

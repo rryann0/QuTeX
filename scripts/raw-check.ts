@@ -82,6 +82,7 @@ const printed = '.raw-print:not(.raw-quiet)';
   await page.waitForSelector('.cm-focused', { timeout: 3000 }).catch(() => {});
   check('a click on a piece shows its LaTeX with the cursor in it', (await count(page, '.cm-focused')) === 1 && (await count(page, printed)) === 6);
   check('the LaTeX is the entry’s', ((await page.locator('.cm-focused .cm-content').textContent()) ?? '').includes('Coursework'));
+  await page.keyboard.press('Meta+ArrowUp'); // from the LaTeX's start
   for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
@@ -97,6 +98,7 @@ const printed = '.raw-print:not(.raw-quiet)';
   // A mistake in the Skills entry: its LaTeX stays, the others keep theirs.
   await page.locator(printed).nth(6).click();
   await page.waitForSelector('.cm-focused', { timeout: 3000 }).catch(() => {});
+  await page.keyboard.press('Meta+ArrowUp');
   await page.keyboard.type('\\oops ');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => (window as unknown as Required<DevHooks>).qutex.compiler().getStatus().errors.length > 0, null, { timeout: LIMIT }).catch(() => {});
@@ -138,26 +140,117 @@ const printed = '.raw-print:not(.raw-quiet)';
   check('ArrowDown from a title goes into the printed entry under it', ((await page.locator('.cm-focused .cm-content').textContent()) ?? '').includes('Coursework'));
   await page.keyboard.press('Escape');
 
-  // Panes: the pieces keep their size (QuTeX's text size), each scrolling
-  // sideways where the column is narrower.
+  // Panes: the pieces keep their size (QuTeX's text size), and the column
+  // scrolls sideways as a whole, with one bar (his pick, 2026-12-18).
   await page.getByRole('radio', { name: 'Panes' }).click();
   await page.waitForTimeout(500);
-  const sizes = await page.locator(`${printed}`).evaluateAll((ds) =>
-    ds.map((d) => {
-      const img = d.querySelector('img')!;
-      return { w: img.getBoundingClientRect().width, set: parseFloat(img.style.width), scrolls: d.scrollWidth > d.clientWidth + 1 };
-    }),
-  );
+  const sizes = await page.locator(`${printed} img`).evaluateAll((is) => is.map((i) => ({ w: i.getBoundingClientRect().width, set: parseFloat((i as HTMLElement).style.getPropertyValue('--w')) })));
   check('in Panes the pieces keep their size', sizes.every((x) => Math.abs(x.w - x.set) < 1), JSON.stringify(sizes));
-  check('and those wider than the column scroll sideways', sizes.some((x) => x.scrolls), JSON.stringify(sizes));
+  const wide = () =>
+    page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>('.editor-scroll')!;
+      const own = [...scroller.querySelectorAll('.ProseMirror, .ProseMirror *')].filter((e) => e.scrollWidth > e.clientWidth + 1 && ['auto', 'scroll'].includes(getComputedStyle(e).overflowX) && e.getClientRects().length > 0).length;
+      return { goesOn: scroller.scrollWidth - scroller.clientWidth, bar: scroller.offsetHeight - scroller.clientHeight, own, left: scroller.scrollLeft };
+    });
+  let w = await wide();
+  check('a piece wider than the pane: the column scrolls, with one bar, and no block has its own', w.goesOn > 20 && w.bar === 8 && w.own === 0, JSON.stringify(w));
+  // Picking a wide block leaves the page where it is, its outline round all of it.
+  await page.locator('.outline button', { hasText: 'Work Experience' }).click();
+  await page.waitForTimeout(200);
+  // By the mouse: Playwright's own click scrolls a wide block into view.
+  const press = async () => {
+    const b = (await page.locator(`${printed} img`).nth(2).boundingBox())!;
+    const v = (await page.locator('.editor-scroll').boundingBox())!;
+    await page.mouse.click(Math.max(b.x, v.x) + 60, b.y + b.height / 2);
+  };
+  await press();
+  await page.waitForSelector('.cm-focused');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  w = await wide();
+  const ring = await page.evaluate(() => {
+    const d = document.querySelector<HTMLElement>('.b-raw.selected .raw-print');
+    const img = d?.querySelector('img');
+    return d && img ? { drawn: getComputedStyle(d).outlineStyle, holds: d.getBoundingClientRect().right >= img.getBoundingClientRect().right - 1 } : null;
+  });
+  check('a wide block picked: no sideways jump, and its outline holds the whole piece', w.left === 0 && ring?.drawn === 'solid' && ring.holds, JSON.stringify({ w, ring }));
+  // The bar dragged, then a click on a piece: its LaTeX opens back at the left.
+  const pane = (await page.locator('.editor-scroll').boundingBox())!;
+  await page.mouse.move(pane.x + 60, pane.y + pane.height - 4);
+  await page.mouse.down();
+  await page.mouse.move(pane.x + 400, pane.y + pane.height - 4, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  w = await wide();
+  check('dragging the bar scrolls the whole column', w.left > 20, JSON.stringify(w));
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace('.png', '-scrolled.png') });
+  await press();
+  await page.waitForSelector('.cm-focused');
+  await page.waitForTimeout(200);
+  const at = async (sel: string) =>
+    page.evaluate((q) => {
+      const c = document.querySelector(q)!.getBoundingClientRect();
+      const v = document.querySelector('.editor-scroll')!.getBoundingClientRect();
+      return { left: document.querySelector('.editor-scroll')!.scrollLeft, seen: c.left >= v.left && c.left <= v.right };
+    }, sel);
+  const entry = await at('.cm-focused .cm-cursor');
+  check('an entry opened from there: the column goes back to the left, its cursor in view', entry.left === 0 && entry.seen, JSON.stringify(entry));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  await page.locator('.editor-scroll').evaluate((e) => void (e.scrollLeft = 300));
+  const title = (await page.locator('.printed-pieces').nth(2).boundingBox())!;
+  await page.mouse.click(title.x + 380, title.y + title.height / 2);
+  await page.waitForTimeout(200);
+  const heading = await at('h2.b-h1:not(.printed-heading)');
+  check('and so for a title', heading.left === 0 && heading.seen && (await count(page, '.printed-heading')) === 5, JSON.stringify(heading));
+  await page.locator(printed).nth(2).locator('img').hover({ position: { x: 5, y: 5 } });
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+
   await page.getByRole('radio', { name: 'Page' }).click();
   await page.waitForTimeout(300);
   const fits = await page.locator(`${printed}`).evaluateAll((ds) => ds.every((d) => d.querySelector('img')!.getBoundingClientRect().right <= d.getBoundingClientRect().right + 1 && d.scrollWidth <= d.clientWidth + 1));
   check('back in Page, every piece fits the column', fits);
 
+  // A click on a piece starts the cursor at the beginning of its LaTeX,
+  // wherever on it the click is, and the cursor shows (his ask, 2026-12-18).
+  const caret = () =>
+    page.evaluate(() => {
+      const box = document.querySelector('.cm-focused')!;
+      const line = box.querySelector('.cm-line')!.getBoundingClientRect();
+      const cursors = [...box.querySelectorAll('.cm-cursorLayer .cm-cursor')].map((c) => c.getBoundingClientRect());
+      return { shown: cursors.length === 1 && cursors[0].height > 8, atStart: !!cursors[0] && cursors[0].top < line.bottom && cursors[0].left - line.left < 14 };
+    });
+  await page.keyboard.press('Escape');
+  const piece = page.locator(`${printed} img`).nth(1);
+  const pb = (await piece.boundingBox())!;
+  await page.mouse.click(pb.x + pb.width * 0.3, pb.y + pb.height * 0.85);
+  await page.waitForSelector('.cm-focused', { timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(100);
+  check('a click low on a piece puts the cursor at the start of its LaTeX, showing', JSON.stringify(await caret()) === '{"shown":true,"atStart":true}', JSON.stringify(await caret()));
+  await page.locator('.printed-heading').nth(1).click({ position: { x: 60, y: 10 } });
+  await page.waitForTimeout(150);
+  const inHeading = await page.evaluate(() => {
+    const s = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor.state.selection;
+    return { block: s.$from.parent.type.name, at: s.$from.parentOffset, empty: s.empty };
+  });
+  check('and a click on a printed title puts it at the title’s start', JSON.stringify(inHeading) === '{"block":"heading","at":0,"empty":true}', JSON.stringify(inHeading));
+
+  // A click beside the text deselects: no outline, no tag, no focus.
+  await page.mouse.click(1400, 500);
+  await page.waitForTimeout(300);
+  check('a click in the grey beside the page deselects the block', (await count(page, '.ProseMirror > .block.selected')) === 0 && (await page.evaluate(() => document.activeElement === document.body)));
+  await page.locator('.printed-heading').nth(1).click();
+  await page.waitForTimeout(200);
+  check('and a click in text selects again', (await count(page, '.ProseMirror > .block.selected')) === 1);
+  const sheet = (await page.locator('.sheet').boundingBox())!;
+  await page.mouse.click(sheet.x + sheet.width - 20, sheet.y + 300);
+  await page.waitForTimeout(300);
+  check('a click in the page’s margin deselects too', (await count(page, '.ProseMirror > .block.selected')) === 0);
+
   // A thin line: a click shows the comment to edit.
   await page.locator('.raw-quiet').first().click();
   await page.waitForSelector('.cm-focused', { timeout: 3000 }).catch(() => {});
+  check('with the cursor at its start', JSON.stringify(await caret()) === '{"shown":true,"atStart":true}', JSON.stringify(await caret()));
   check('a click on a thin line shows its LaTeX', ((await page.locator('.cm-focused .cm-content').textContent()) ?? '').includes('HEADING'));
   await page.close();
 }
@@ -192,7 +285,38 @@ const printed = '.raw-print:not(.raw-quiet)';
   await shown(page, `${printed} img`, 3);
   const quiet = await page.locator('.raw-quiet').allTextContents();
   check('\\label{sec:defs} is a thin line', quiet.some((t) => t.trim() === '\\label{sec:defs}'), JSON.stringify(quiet));
+  // The pieces' lines start where the text's do (they sat 13 px to the right).
+  const off = await page.evaluate((s) => {
+    const text = document.querySelector('.blocks p.block')!.getBoundingClientRect().left;
+    return [...document.querySelectorAll<HTMLElement>(`.ProseMirror > .block ${s} img`)].map((i) => i.getBoundingClientRect().left + 4.5 - text);
+  }, printed);
+  check('the printed pieces line up with the text', off.length >= 3 && off.every((x) => Math.abs(x) < 1.5), JSON.stringify(off));
   check('the comment between two blocks is a thin line', quiet.some((t) => t.includes('A comment line between two blocks.')));
+  await page.close();
+}
+
+// ---- Raw LaTeX as a proof's only text ----
+{
+  const page = await context.newPage();
+  await page.goto(`http://localhost:${PORT}/`);
+  await open(
+    page,
+    '~/Documents/Papers/proof.tex',
+    '\\documentclass{article}\n\\usepackage{amsmath,amsthm}\n\\begin{document}\n\nBefore it.\n\n\\begin{proof}\nBy \\textsc{hand}, with \\underline{raw} LaTeX in it.\n\\end{proof}\n\nAfter it.\n\n\\end{document}\n',
+  );
+  await compiled(page);
+  await shown(page, `${printed} img`, 1);
+  const proof = () =>
+    page.evaluate(() => ({
+      heading: getComputedStyle(document.querySelector('.b-thm .thm-h')!).display,
+      box: getComputedStyle(document.querySelector('.b-thm .thm-body .block:last-child')!, '::after').content,
+    }));
+  const drawn = await proof();
+  check('a proof’s printed piece has its heading and box, so ours aren’t drawn too', drawn.heading === 'none' && drawn.box === 'none', JSON.stringify(drawn));
+  await page.locator(printed).first().click();
+  await page.waitForSelector('.cm-focused', { timeout: 3000 }).catch(() => {});
+  const typed = await proof();
+  check('with its LaTeX shown, they are ours again', typed.heading !== 'none' && typed.box !== 'none', JSON.stringify(typed));
   await page.close();
 }
 

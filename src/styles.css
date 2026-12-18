@@ -359,7 +359,8 @@ button.docname[aria-expanded='true'] {
 .ProseMirror .ProseMirror-selectednode {
   outline: none;
 }
-/* The selected block: a thin blue outline and its kind in the left margin. */
+/* The selected block: a thin blue outline; its kind is a tag in the left
+   margin (.block-tag). */
 .ProseMirror > .block.selected {
   outline: 1.5px solid var(--accent);
   outline-offset: 8px;
@@ -369,18 +370,6 @@ button.docname[aria-expanded='true'] {
 .ProseMirror > .block.selected[data-before='join'],
 .ProseMirror > .block.selected + .block[data-before='join'] {
   margin-top: 14px;
-}
-.ProseMirror > .block.selected::after {
-  content: attr(data-kind);
-  position: absolute;
-  right: calc(100% + 18px);
-  top: 2px;
-  font: 500 11px/1.4 var(--ui);
-  font-style: normal;
-  font-weight: 500;
-  color: var(--accent);
-  white-space: nowrap;
-  pointer-events: none;
 }
 .ProseMirror p.is-empty[data-placeholder]::before {
   content: attr(data-placeholder);
@@ -648,6 +637,15 @@ button.docname[aria-expanded='true'] {
 [data-cls='ieee'] .b-h2[data-num]::before,
 [data-cls='ieee'] .b-h3[data-num]::before {
   margin-right: 0.6em;
+}
+/* Appendices: IEEE's "Appendix A" on a line over the title; REVTeX's
+   "Appendix A: Title" keeps its case. */
+[data-cls='ieee'] .b-h1[data-num^='Appendix']::before {
+  display: block;
+  margin-right: 0;
+}
+[data-cls='revtex'] .b-h1[data-num^='Appendix'] {
+  text-transform: none;
 }
 /* REVTeX: "I. INTRODUCTION" in bold capitals, "A. Setup" bold, "1. Detail"
    in italics; centred in the reprint, at the left in the preprint. */
@@ -1411,6 +1409,7 @@ kbd {
   min-width: 104px;
 }
 .pdf-scroll {
+  position: relative; /* the pages' offsetTop counts from here */
   flex: 1;
   overflow: auto;
   padding: 20px 28px;
@@ -1544,6 +1543,10 @@ kbd {
 }
 .dp-code .cm-content {
   min-height: 120px;
+}
+.dp-code:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 /* v0.4 step 3: the Authors list and the class's layout. */
 .dp-label {
@@ -1910,10 +1913,9 @@ kbd {
   text-align: left;
   padding: 0 24px;
 }
-.fig-caption .fl {
+.fig-caption[data-num]::before {
+  content: 'Figure ' attr(data-num) ':';
   margin-right: 0.3em;
-  user-select: none;
-  -webkit-user-select: none;
 }
 /* An empty caption holds only ProseMirror's line break, which would put the
    hint on the line under "Figure 1:"; boxed, the break stays inside. */
@@ -2753,68 +2755,52 @@ kbd {
 .outline button[data-kind='bloch']::before {
   background: var(--k-bloch);
 }
-/* The selected block: its name in a tinted tag beside it, and for the kinds
-   with a colour, its outline in that colour too (red stays red when the
-   block has an error). */
-.ProseMirror > .block.selected::after {
-  top: 0;
-  padding: 0 6px;
-  border-radius: 4px;
-  color: #3f3f46;
-  background: var(--chrome);
-}
+/* The selected block's tag, and for the kinds with a colour, its outline in
+   that colour too (red stays red when the block has an error). */
 .ProseMirror > .block.selected[data-kind='Equation']:not(.has-error) {
   outline-color: var(--k-eq);
 }
-.ProseMirror > .block.selected[data-kind='Equation']::after {
+.block-tag[data-kind='Equation'] {
   color: var(--k-eq);
-  background: var(--k-eq-soft);
 }
 .ProseMirror > .block.selected[data-kind='List']:not(.has-error) {
   outline-color: var(--k-list);
 }
-.ProseMirror > .block.selected[data-kind='List']::after {
+.block-tag[data-kind='List'] {
   color: var(--k-list);
-  background: var(--k-list-soft);
 }
 .ProseMirror > .block.selected[data-kind='Raw LaTeX']:not(.has-error) {
   outline-color: var(--k-raw);
 }
-.ProseMirror > .block.selected[data-kind='Raw LaTeX']::after {
+.block-tag[data-kind='Raw LaTeX'] {
   color: var(--k-raw);
-  background: var(--k-raw-soft);
 }
-.ProseMirror > .block.selected[data-kind='Circuit']::after {
+.block-tag[data-kind='Circuit'] {
   color: var(--k-circuit);
-  background: var(--k-circuit-soft);
 }
 .ProseMirror > .block.selected[data-kind='Histogram']:not(.has-error) {
   outline-color: var(--k-hist);
 }
-.ProseMirror > .block.selected[data-kind='Histogram']::after {
+.block-tag[data-kind='Histogram'] {
   color: var(--k-hist);
-  background: var(--k-hist-soft);
 }
 .ProseMirror > .block.selected[data-kind='Image']:not(.has-error) {
   outline-color: var(--k-img);
 }
-.ProseMirror > .block.selected[data-kind='Image']::after {
+.block-tag[data-kind='Image'] {
   color: var(--k-img);
-  background: var(--k-img-soft);
 }
 .ProseMirror > .block.selected[data-kind='Bloch sphere']:not(.has-error) {
   outline-color: var(--k-bloch);
 }
-.ProseMirror > .block.selected[data-kind='Bloch sphere']::after {
+.block-tag[data-kind='Bloch sphere'] {
   color: var(--k-bloch);
-  background: var(--k-bloch-soft);
 }
 .ProseMirror > .block.selected[data-kind='References']:not(.has-error) {
   outline-color: var(--k-refs);
 }
-.ProseMirror > .block.selected[data-kind='References']::after {
+.block-tag[data-kind='References'] {
   color: var(--k-refs);
-  background: var(--k-refs-soft);
 }
 /* Raw LaTeX's box on the page is warm, so code stands apart from the paper. */
 .b-raw .codebox {
@@ -2838,9 +2824,11 @@ kbd {
 /* When the margin is too narrow for the selected block's name, it sits on
    the outline's top edge, at the right. */
 @container (max-width: 820px) {
-  .sheet .ProseMirror > .block.selected::after {
-    right: 6px;
-    top: -16px;
+  .sheet .block-tag {
+    top: calc(var(--top) - 11px);
+    right: calc(var(--right) + 6px);
+    padding: 0 2px 0 6px;
+    background: #fff;
   }
 }
 
@@ -2855,9 +2843,11 @@ kbd {
   padding-right: clamp(20px, calc(20px + (100cqw - 330px) * 0.264), 64px);
 }
 @container (max-width: 496px) {
-  .column .ProseMirror > .block.selected::after {
-    right: 6px;
-    top: -16px;
+  .column .block-tag {
+    top: calc(var(--top) - 11px);
+    right: calc(var(--right) + 6px);
+    padding: 0 2px 0 6px;
+    background: #fff;
   }
 }
 
@@ -3931,6 +3921,22 @@ kbd {
      the editor's break-word would split it there ("E" / "ach"). */
   overflow-wrap: normal;
 }
+/* One that starts with an equation: the heading has its own line, as in
+   LaTeX. An equation's number is upright in every kind. */
+.b-thm-view:has(> .thm-body .block:first-child > .b-eq-view) > .thm-h {
+  float: none;
+  display: block;
+}
+.b-thm .eqn {
+  font-style: normal;
+}
+/* Raw LaTeX shown as printed has the heading and a proof's box in its piece. */
+.b-thm:not(.selected) > .b-thm-view:has(> .thm-body .block:first-child .raw-print[data-head]) > .thm-h {
+  display: none;
+}
+.b-thm[data-proof] .thm-body .block:last-child:has(.raw-print[data-tail])::after {
+  content: none !important;
+}
 .b-thm[data-proof] .thm-body .block:last-child::after {
   content: '\25A1';
   float: right;
@@ -4998,19 +5004,49 @@ canvas.clash-picture {
 }
 /* At circuit pictures' scale (TexPicture's SCALE), narrower when the page's
    column is. In Panes they keep that scale, so their text is QuTeX's size,
-   and a piece wider than the column scrolls sideways (his pick, 2026-12-17). */
+   and when one is wider than the pane the whole column scrolls sideways, with
+   one bar at the pane's foot (his pick, 2026-12-18). */
 .raw-print img,
 .printed-pieces img {
   display: block;
+  margin-left: var(--x);
+  width: var(--w);
   max-width: 100%;
-  height: auto;
+  aspect-ratio: var(--ratio);
 }
 .layout-panes :is(.raw-print, .printed-pieces) img {
   max-width: none;
 }
-.layout-panes :is(.raw-print, .printed-pieces) {
-  overflow-x: auto;
-  overflow-y: hidden;
+.layout-panes :is(.raw-print:not(.raw-quiet), .printed-pieces) {
+  width: max-content;
+  min-width: 100%;
+}
+/* The block stays as wide as the column, so picking it doesn't scroll the page
+   sideways; its outline goes round the whole piece. */
+.layout-panes .ProseMirror > .b-raw.selected:has(.raw-print:not(.raw-quiet)) {
+  outline: none;
+}
+.layout-panes .ProseMirror > .b-raw.selected .raw-print:not(.raw-quiet) {
+  outline: 1.5px solid var(--k-raw);
+  outline-offset: 8px;
+}
+/* The bar stays in view: macOS hides its own until something scrolls. Styling
+   one bar styles both, so the upright one shows under the pointer. WebKit
+   takes the style only for a new bar: overflow-y makes one, coming from Page. */
+.editor-scroll.plain-bg {
+  overflow-y: scroll;
+}
+.editor-scroll.plain-bg::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.editor-scroll.plain-bg::-webkit-scrollbar-track:horizontal {
+  background: var(--chrome);
+}
+.editor-scroll.plain-bg::-webkit-scrollbar-thumb:horizontal,
+.editor-scroll.plain-bg:hover::-webkit-scrollbar-thumb:vertical {
+  background: var(--faint);
+  border-radius: 4px;
 }
 .raw-print:hover,
 .printed-heading:hover {
@@ -5038,4 +5074,70 @@ canvas.clash-picture {
 .printed-heading::before,
 .printed-heading::after {
   content: none !important;
+}
+
+/* The selected block's tag: its kind and the ⋯ button, level with the
+   block's first line in the left margin (BlockMenu.tsx gives the block's
+   edges). In a narrow window it sits on the outline's top edge (above). */
+:where(.block-tag) {
+  top: calc(var(--top) - 3px);
+  right: calc(var(--left) + 12px);
+}
+.block-tag {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font: 500 11px/1.4 var(--ui);
+  color: #3f3f46;
+  white-space: nowrap;
+  z-index: 2;
+}
+.block-tag button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+}
+.block-tag button:hover,
+.block-tag button:focus-visible {
+  background: var(--hover);
+}
+/* Under the last block, in the text's column. */
+.add-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin-top: 28px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font: 13px/1.4 var(--ui);
+}
+.add-end button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px 4px 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: default;
+}
+.add-end button:hover,
+.add-end button:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+}
+.add-end .add-label {
+  color: var(--muted);
+  margin-right: 4px;
 }

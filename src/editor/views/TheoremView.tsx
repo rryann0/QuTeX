@@ -17,10 +17,11 @@ import type { ReactNodeViewProps } from '@tiptap/react';
 import type { Editor } from '@tiptap/core';
 import { parseInline } from '../../latex/inline.ts';
 import type { Inline } from '../../latex/model.ts';
-import { labelProblem } from '../../latex/circuit.ts';
 import { noteFits } from '../../latex/theorem.ts';
 import { mathHtml } from '../katex.ts';
 import type { TheoremHeading } from '../plugins.ts';
+import { labelProblemIn } from '../circuits.ts';
+import { withKets } from '../notation.ts';
 import { changeTheorem, kindsOffered, theoremsIn } from '../theorems.ts';
 import { TextField } from '../../view/CircuitFields.tsx';
 
@@ -29,8 +30,10 @@ import { TextField } from '../../view/CircuitFields.tsx';
 function NoteText({ note, refs }: { note: string; refs: Record<string, string> }) {
   const nodes = parseInline(note);
   if (!nodes) return <code className="thm-note-tex">{note}</code>;
-  return <>{nodes.map((n, i) => inline(n, i, refs))}</>;
+  return <InlineText nodes={nodes} refs={refs} />;
 }
+// Text as it prints, its math drawn; also the outline's rows.
+export const InlineText = ({ nodes, refs }: { nodes: Inline[]; refs: Record<string, string> }) => <>{nodes.map((n, i) => inline(n, i, refs))}</>;
 function inline(n: Inline, key: number, refs: Record<string, string>): ReactNode {
   let out: ReactNode;
   if (n.type === 'text') out = n.text;
@@ -162,9 +165,10 @@ export function TheoremFields({ editor, id, note, label }: { editor: Editor; id:
         name="note"
         value={note ?? ''}
         problem={noteProblem}
+        typed={withKets}
         onValue={(v) => changeTheorem(editor.view, id, { note: v || null })}
       />
-      <TextField key={`l-${id}`} label="Label" name="label" value={label ?? ''} problem={labelProblem} onValue={(v) => changeTheorem(editor.view, id, { label: v || null })} />
+      <TextField key={`l-${id}`} label="Label" name="label" value={label ?? ''} problem={labelProblemIn(editor.state, label)} onValue={(v) => changeTheorem(editor.view, id, { label: v || null })} />
     </>
   );
 }
@@ -176,17 +180,19 @@ export function TheoremFields({ editor, id, note, label }: { editor: Editor; id:
 // written (a note with a ] outside braces, a label with a space) stays,
 // edged in red with the reason as its tooltip, until it is fixed or Esc
 // drops it, as Selected block's fields keep it (the real-app trial found ↩
-// dropping it without a word).
-function useHeadingField(editor: Editor, value: string | null, problemOf: (v: string) => string | null, write: (v: string) => void) {
+// dropping it without a word). `hold` keeps the fields up meanwhile, once the
+// cursor is in another block.
+function useHeadingField(editor: Editor, value: string | null, problemOf: (v: string) => string | null, write: (v: string) => void, hold: (on: boolean) => void) {
   const [draft, setDraft] = useState<string | null>(null);
   const handled = useRef(false);
   const problem = draft === null ? null : problemOf(draft);
   const give = () => {
     const skip = handled.current;
     handled.current = false;
-    if (!skip && draft !== null && problem) return;
+    if (!skip && draft !== null && problem) return hold(true);
     if (!skip && draft !== null) write(draft.trim());
     setDraft(null);
+    hold(false);
   };
   const back = (keep: boolean) => {
     if (keep) give();
@@ -197,6 +203,7 @@ function useHeadingField(editor: Editor, value: string | null, problemOf: (v: st
   const shown = draft ?? value ?? '';
   return {
     shown,
+    setDraft,
     props: {
       value: shown,
       spellCheck: false,
@@ -218,13 +225,22 @@ function useHeadingField(editor: Editor, value: string | null, problemOf: (v: st
 }
 
 // The note, typed in its brackets: as wide as what it holds.
-function NoteInPlace({ editor, id, note }: { editor: Editor; id: string; note: string | null }) {
-  const f = useHeadingField(editor, note, noteProblem, (v) => changeTheorem(editor.view, id, { note: v || null }));
-  return <input className="thm-note-in" aria-label="Note" placeholder="note" size={Math.max(4, f.shown.length + 1)} {...f.props} />;
+function NoteInPlace({ editor, id, note, hold }: { editor: Editor; id: string; note: string | null; hold: (on: boolean) => void }) {
+  const f = useHeadingField(editor, note, noteProblem, (v) => changeTheorem(editor.view, id, { note: v || null }), hold);
+  return (
+    <input
+      className="thm-note-in"
+      aria-label="Note"
+      placeholder="note"
+      size={Math.max(4, f.shown.length + 1)}
+      {...f.props}
+      onChange={(e) => f.setDraft(withKets(e.target, f.shown))}
+    />
+  );
 }
 
-function LabelInPlace({ editor, id, label }: { editor: Editor; id: string; label: string | null }) {
-  const f = useHeadingField(editor, label, labelProblem, (v) => changeTheorem(editor.view, id, { label: v || null }));
+function LabelInPlace({ editor, id, label, hold }: { editor: Editor; id: string; label: string | null; hold: (on: boolean) => void }) {
+  const f = useHeadingField(editor, label, labelProblemIn(editor.state, label), (v) => changeTheorem(editor.view, id, { label: v || null }), hold);
   return (
     <label className="thm-label-in">
       <span>Label</span>
@@ -273,14 +289,16 @@ export function TheoremView(props: ReactNodeViewProps) {
   const current = decorations.some((x) => x.spec?.current);
   const headingEl = useRef<HTMLSpanElement>(null);
   const wraps = useWraps(headingEl);
+  const [holdNote, setHoldNote] = useState(false);
+  const [holdLabel, setHoldLabel] = useState(false);
   let heading: ReactNode;
-  if (current) {
+  if (current || holdNote || holdLabel) {
     const kind = <KindSelect editor={editor} id={id} env={env} className="thm-kind-in" />;
     // Each part in place, punctuated as the document prints it.
     heading = (
       <>
-        <Heading h={h} note={<NoteInPlace editor={editor} id={id} note={note} />} kind={kind} />
-        <LabelInPlace editor={editor} id={id} label={label} />
+        <Heading h={h} note={<NoteInPlace editor={editor} id={id} note={note} hold={setHoldNote} />} kind={kind} />
+        <LabelInPlace editor={editor} id={id} label={label} hold={setHoldLabel} />
       </>
     );
   } else heading = <Heading h={h} note={note !== null ? <NoteText note={note} refs={h.refs} /> : null} />;

@@ -234,6 +234,9 @@ try {
   await openBtn.click();
   const open = card(page, 'Open from Git');
   check('its card opens', await open.isVisible());
+  await page.getByRole('button', { name: /^Paper/ }).focus();
+  check('and closes once the keyboard is elsewhere', await waitFor(async () => !(await open.isVisible()), 3000));
+  await openBtn.click();
   check('Open waits for a link', await open.locator('button:has-text("Open")').isDisabled());
   check('with QuTeX’s Client ID, Open from Git… offers Sign in with GitHub…', await waitFor(async () => (await open.locator('text=Sign in with GitHub').count()) === 1, 10000));
   await open.locator('input[placeholder="An Overleaf project, or a Git address"]').fill('notalink');

@@ -235,8 +235,11 @@ try {
     });
   let s = await sheet();
   check('at 735 the page fits beside the sidebar, equation numbers inside it, type 17px', s.inside && s.numbersIn && s.type === '17px', JSON.stringify(s));
-  const tagTop = () => page.evaluate(() => getComputedStyle(document.querySelector('.ProseMirror > .block.selected')!, '::after').top);
-  check('and the selected block’s name sits on its outline', (await tagTop()) === '-16px', await tagTop());
+  const tagTop = () => page.evaluate(() => {
+    const tag = document.querySelector('.block-tag')!.getBoundingClientRect();
+    return tag.right < document.querySelector('.ProseMirror > .block.selected')!.getBoundingClientRect().left ? 'margin' : 'edge';
+  });
+  check('and the selected block’s name sits on its outline', (await tagTop()) === 'edge', await tagTop());
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
   await settle(page);
   s = await sheet();
@@ -246,7 +249,7 @@ try {
   s = await sheet();
   check('at 1470 the page is as before: 816 wide, margins 104px', s.width === 816 && s.margin === '104px' && s.numbersIn, JSON.stringify(s));
   await cursorAfter(page, 'queries.');
-  check('and the block’s name is back in the margin', (await tagTop()) === '0px', await tagTop());
+  check('and the block’s name is back in the margin', (await tagTop()) === 'margin', await tagTop());
 
   // ---- A figure's toolbar stays inside the figure (v0.3 step 2 added Run) -------------------
   {

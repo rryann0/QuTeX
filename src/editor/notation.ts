@@ -123,6 +123,40 @@ function findClose(s: string, open: number): number {
   return -1;
 }
 
+// ---- Typing in a field of LaTeX (a theorem's note) ----------------------------
+
+// The same in a field that holds LaTeX: `before` ends with the character
+// typed, `after` is what follows it. |psi> becomes $\ket{\psi}$, or
+// \ket{\psi} between dollars.
+export function typedInLatex(before: string, after: string): { value: string; caret: number } | null {
+  const ch = before.slice(-1);
+  if (ch !== '>' && ch !== '|') return null;
+  const head = before.slice(0, -1);
+  let made: string | null = null;
+  if ((head.match(/(?<!\\)\$/g)?.length ?? 0) % 2) {
+    const hit = typedInMath(before, ch);
+    if (hit) made = before.slice(0, before.length - hit.suffix.length) + hit.latex;
+  } else {
+    const hit = typedInText(head, ch);
+    const bra = ch === '>' ? /\$([^$]*)\$([^$\s]+)$/.exec(head) : null;
+    const braket = bra && braketInText(bra[1], bra[2]);
+    if (hit) made = `${head.slice(0, hit.start)}$${hit.latex}$`;
+    else if (braket) made = `${head.slice(0, bra.index)}$${braket}$`;
+  }
+  return made === null ? null : { value: made + after, caret: made.length };
+}
+
+// A field's text after a key, its kets written so; the caret goes after them.
+export function withKets(input: HTMLInputElement, was: string): string {
+  const at = input.selectionStart ?? input.value.length;
+  const got = input.value.length === was.length + 1 ? typedInLatex(input.value.slice(0, at), input.value.slice(at)) : null;
+  if (!got) return input.value;
+  // Set here too, so React finds the field as it wants it and leaves the caret.
+  input.value = got.value;
+  input.setSelectionRange(got.caret, got.caret);
+  return got.value;
+}
+
 // ---- The empty ket the menu puts in MathLive ----------------------------------
 
 // MathLive keeps a \ket's LaTeX as it was read and drops what is typed inside

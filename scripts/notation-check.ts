@@ -213,6 +213,7 @@ try {
   await open(page, 'whole.tex', START.replace('  a + b', '  a\\ket{\\psi}b'));
   await page.locator('.b-eq-view').first().click();
   await fieldReady(page);
+  await page.keyboard.press('End');
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.type('Q');
   await page.keyboard.press('ArrowLeft');
@@ -263,6 +264,7 @@ try {
   // one that joins the paragraph above: the click opens it.)
   await page.locator('.b-eq-view').nth(1).click();
   await fieldReady(page);
+  await page.keyboard.press('End');
   await typeMath(page, '+');
   await ketButton.click();
   check('the menu opened by pointer leaves the keyboard in the equation', (await activeTag(page)) === 'math-field');

@@ -190,7 +190,7 @@ try {
     check('at about the size it has on the page', !!box && box.width > 300 && box.width < 700, JSON.stringify(box));
     check(
       '"Figure 1:" and the caption are under it',
-      (await fig.locator('.fig-caption .fl').innerText()) === 'Figure 1:' && /^Grover.s search for/.test(await fig.locator('.caption-text').innerText()),
+      (await fig.locator('.fig-caption').getAttribute('data-num')) === '1' && /^Grover.s search for/.test(await fig.locator('.caption-text').innerText()),
       await fig.locator('.fig-caption').innerText(),
     );
     check('opening it changes nothing in the file', (await tex(page)) === sample);
@@ -451,7 +451,7 @@ try {
     check('Esc closes it, and the cursor is in the empty caption', (await page.getByRole('region', { name: 'Circuit editor' }).count()) === 0 && (await selection(page)).in === 'circuit');
     check('which asks for one', (await fig.locator('.caption-hint').innerText()) === 'Type a caption');
     // LaTeX numbers a figure at its caption, so a new one has no number yet.
-    check('with no "Figure n:" until it has a caption, as in LaTeX', (await fig.locator('.fig-caption .fl').count()) === 0);
+    check('with no "Figure n:" until it has a caption, as in LaTeX', (await fig.locator('.fig-caption[data-num]').count()) === 0);
     const caption = await fig.locator('.fig-caption').boundingBox();
     check('the hint on one line with the place to type', !!caption && caption.height < 32, JSON.stringify(caption));
     check(
@@ -466,9 +466,10 @@ try {
     await page.keyboard.type('Two qubits.');
     await page.waitForTimeout(100);
     check('a caption typed is written', (await figureText(page, 'fig:circuit-1')).includes('\\caption{Two qubits.}'));
-    const label = await fig.locator('.fig-caption .fl').boundingBox();
+    // "Figure 1:" is drawn before the caption's text, on its line.
+    const box = await fig.locator('.fig-caption').boundingBox();
     const typed = await fig.locator('.caption-text').boundingBox();
-    check('and it is Figure 1, the number beside the caption', (await fig.locator('.fig-caption .fl').innerText().catch(() => '')).trim() === 'Figure 1:' && !!label && !!typed && Math.abs(label.y - typed.y) < 4 && typed.x > label.x, JSON.stringify({ label, typed }));
+    check('and it is Figure 1, the number beside the caption', (await fig.locator('.fig-caption').getAttribute('data-num')) === '1' && !!box && !!typed && typed.y - box.y < 4 && typed.x > box.x + 40, JSON.stringify({ box, typed }));
     for (let i = 0; i < 6; i++) await page.keyboard.press('Meta+KeyZ');
     await page.waitForTimeout(150);
     check('⌘Z takes the circuit away; the preamble lines stay', (await page.locator('.b-circuit').count()) === 0 && (await preamble(page)).includes('\\usepackage{adjustbox}'));

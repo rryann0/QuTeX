@@ -84,7 +84,7 @@ export function MathView({ node, editor, getPos, selected }: ReactNodeViewProps)
             e.stopPropagation();
             if (value().trim() === '') onDollar();
             else onClose('after');
-          } else if (e.key === 'Escape' || (input && e.key === 'Enter')) {
+          } else if (e.key === 'Escape' || (e.key === 'Backspace' && value().trim() === '') || (input && e.key === 'Enter')) {
             e.preventDefault();
             e.stopPropagation();
             onClose('after');

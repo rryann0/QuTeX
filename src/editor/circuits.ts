@@ -10,7 +10,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import type { Editor } from '@tiptap/core';
 import { newId } from '../latex/model.ts';
 import type { Inline } from '../latex/model.ts';
-import { NEW_CIRCUIT_QASM } from '../latex/circuit.ts';
+import { NEW_CIRCUIT_QASM, labelProblem } from '../latex/circuit.ts';
 import { labelFor, leftOutNote, readPasted } from '../circuit/paste.ts';
 import { circuitNodeJSON, histogramNodeJSON, inlineJSON } from './convert.ts';
 import type { CircuitFields, HistogramFields } from './convert.ts';
@@ -24,11 +24,18 @@ export function takenLabels(state: EditorState): Set<string> {
   const taken = new Set(numbersKey.getState(state)?.numbers.labels.keys() ?? []);
   state.doc.descendants((n) => {
     if (typeof n.attrs.label === 'string') taken.add(n.attrs.label);
+    if (typeof n.attrs.marker === 'string') taken.add(n.attrs.marker); // a figure's marker lines
     if (n.type.name === 'raw') for (const m of String(n.attrs.latex).matchAll(/\\label\{([^{}]*)\}/g)) taken.add(m[1]);
     return n.type.name !== 'paragraph';
   });
   return taken;
 }
+
+// Why a block whose label is `own` can't take the label typed, or null.
+export const labelProblemIn =
+  (state: EditorState, own: string | null) =>
+  (label: string): string | null =>
+    labelProblem(label) ?? (label && label !== own && takenLabels(state).has(label) ? `Another block has the label ${label}.` : null);
 
 // Where new blocks go: in place of the empty paragraph holding the cursor, or
 // after the block holding it.

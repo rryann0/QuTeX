@@ -64,10 +64,15 @@ export function SlashMenu({ editor, sheet }: { editor: Editor; sheet: HTMLElemen
     selector: ({ editor: e }) => slashAt(e.state),
     equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
-  const [picked, setPicked] = useState(0);
-  const [dismissed, setDismissed] = useState<string | null>(null);
   const key = slash ? `${slash.id}:${slash.query}` : null;
-  const open = slash !== null && dismissed !== key;
+  // The row picked with ↑ ↓, for what is typed now: typing more starts at the top.
+  const [pick, setPick] = useState<{ key: string | null; i: number }>({ key: null, i: 0 });
+  const setPicked = (i: number) => setPick({ key, i });
+  const picked = pick.key === key ? pick.i : 0;
+  // Esc closes the list until the "/" line is gone, not just until the next letter.
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  if (dismissed !== null && slash?.id !== dismissed) setDismissed(null);
+  const open = slash !== null && dismissed !== slash.id;
   const items = slash ? matching(slash.query) : [];
   const index = Math.min(picked, Math.max(0, items.length - 1));
 
@@ -83,7 +88,7 @@ export function SlashMenu({ editor, sheet }: { editor: Editor; sheet: HTMLElemen
     const storage = storageOf(editor.storage);
     storage.slashKeys = open
       ? (e) => {
-          if (e.key === 'Escape') setDismissed(key);
+          if (e.key === 'Escape') setDismissed(slash!.id);
           else if (e.key === 'ArrowDown' && items.length) setPicked((index + 1) % items.length);
           else if (e.key === 'ArrowUp' && items.length) setPicked((index - 1 + items.length) % items.length);
           else if (e.key === 'Enter' && items.length) choose(items[index].kind);

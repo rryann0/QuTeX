@@ -27,6 +27,7 @@
 //   node scripts/shoot.ts v0.5-step-6-part-a git-a  v0.5 step 6, part a: Git sync for real, against a Git server on this Mac
 //   node scripts/shoot.ts v0.5-step-6-part-b git-b  v0.5 step 6, part b: clashes settled block by block, for real, on the same server
 //   node scripts/shoot.ts v0.5-step-6-part-c git-c  v0.5 step 6, part c: GitHub's sign-in, the list and Put on GitHub, against a server on this Mac standing in for GitHub
+//   node scripts/shoot.ts v0.5-bug-pass pass  the block menu's ⋯, adding at the end, the cursor at a block's start, and the bugs fixed in the pass
 //   node scripts/shoot.ts v0.5-raw-print-round-2 raw  raw LaTeX and restyled headings shown as printed, on the resume layout and test files
 //   node scripts/shoot.ts v0.5-step-4 tables  v0.5 step 4: table blocks beside each class's PDF, their toolbar, and cells kept as LaTeX drawn as printed (round 1, with look B: v0.5-step-4-round-1)
 //
@@ -190,6 +191,7 @@ type CompileShot = {
   // choice, and QuTeX's own not downloaded or ready, its next download
   // failing as with no internet or coming slowly.
   py?: PyState;
+  caret?: boolean; // show the text cursor: Playwright hides the browser's, and CodeMirror's blinks
 };
 // `older`: the one downloaded as if from an older list; `started`: then
 // QuTeX's start, which updates it.
@@ -4120,6 +4122,7 @@ const openResume = async (page: Page) => {
 const addToEducation = async (page: Page) => {
   await page.locator('.raw-print:not(.raw-quiet)').nth(1).click();
   await page.waitForSelector('.cm-focused');
+  await page.keyboard.press('Meta+ArrowUp'); // from the LaTeX's start
   for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
@@ -4175,6 +4178,7 @@ const raw: CompileShot[] = [
       await openResume(page);
       await page.locator('.raw-print:not(.raw-quiet)').nth(6).click();
       await page.waitForSelector('.cm-focused');
+      await page.keyboard.press('Meta+ArrowUp');
       await page.keyboard.type('\\oops ');
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => (window as unknown as Required<DevHooks>).qutex.compiler().getStatus().errors.length > 0, null, { timeout: 20000 });
@@ -4221,7 +4225,127 @@ const raw: CompileShot[] = [
   },
 ];
 
-const compileShots = only === 'raw' ? raw : only === 'git' ? git : only === 'git-a' ? gitA : only === 'git-b' ? gitB : only === 'git-c' ? gitC : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
+// ---- The bug pass (2026-12-17, his picks 2026-12-18) ------------------------
+// The block menu's ⋯, adding at the end, where the cursor starts, and what the
+// pass fixed that can be seen. Sample content.
+const toEnd = (page: Page) => page.evaluate(() => document.querySelector('.add-end')?.scrollIntoView({ block: 'center' }));
+const openGrover = async (page: Page) => {
+  await openIn(page, '~/Documents/Papers/grover-sample.tex', fixture('grover-sample.tex'));
+  await page.waitForSelector('.add-end');
+};
+const sampleTex = (body: string, preamble = '') =>
+  `\\documentclass{article}\n\\usepackage{amsmath,amsthm}\n\\newtheorem{theorem}{Theorem}\n${preamble}\\begin{document}\n${body}\n\\end{document}\n`;
+const pass: CompileShot[] = [
+  {
+    png: 'end.png',
+    about: 'The row under the last block, past a thin rule: the kinds used most, one click each, with More… for the rest (the insert list). Each puts the new block at the end of the document.',
+    run: async (page) => {
+      await openGrover(page);
+      await toEnd(page);
+    },
+  },
+  {
+    png: 'tag.png',
+    caret: true,
+    about: 'A click on an equation opens it with the cursor at its start. Its tag in the left margin has a ⋯ button, under the pointer here, which opens macOS’s own menu: Delete Block, Duplicate, Move Up, Move Down, Copy LaTeX. A right-click on any block opens the same menu.',
+    run: async (page) => {
+      await openGrover(page);
+      const eq = page.locator('.ProseMirror > .block[data-kind^="Equation"]').first();
+      await eq.scrollIntoViewIfNeeded();
+      await eq.click();
+      await page.waitForSelector('.block-tag');
+      await page.locator('.block-tag button').hover();
+    },
+  },
+  {
+    png: 'cursor.png',
+    caret: true,
+    about: 'A click low in a printed raw block: its LaTeX shows with the cursor at the very start, whatever line was clicked.',
+    run: async (page) => {
+      await openResume(page);
+      const piece = page.locator('.raw-print:not(.raw-quiet) img').nth(1);
+      const b = (await piece.boundingBox())!;
+      await page.mouse.click(b.x + b.width * 0.3, b.y + b.height * 0.85);
+      await page.waitForSelector('.cm-focused');
+    },
+  },
+  {
+    png: 'bars.png',
+    about: 'Panes: the printed pieces are wider than the pane, so the whole column scrolls sideways, with one bar at its foot that stays.',
+    run: async (page) => {
+      await openResume(page);
+      await page.getByRole('radio', { name: 'Panes' }).click();
+      await page.waitForFunction(() => ((e) => e.scrollWidth > e.clientWidth)(document.querySelector('.editor-scroll')!));
+    },
+  },
+  {
+    png: 'bars-right.png',
+    about: 'The same column scrolled to its right end: the dates and places, lined up as on the PDF.',
+    run: async (page) => {
+      await openResume(page);
+      await page.getByRole('radio', { name: 'Panes' }).click();
+      await page.waitForFunction(() => ((e) => e.scrollWidth > e.clientWidth)(document.querySelector('.editor-scroll')!));
+      await page.locator('.editor-scroll').evaluate((e) => void (e.scrollLeft = e.scrollWidth));
+    },
+  },
+  {
+    png: 'narrow.png',
+    width: 735,
+    about: 'A window 735 wide: there is no margin for the tag, so it sits on the outline’s top edge with its ⋯.',
+    run: async (page) => {
+      await openGrover(page);
+      const eq = page.locator('.ProseMirror > .block[data-kind^="Equation"]').first();
+      await eq.scrollIntoViewIfNeeded();
+      await eq.click();
+      await page.waitForSelector('.block-tag');
+    },
+  },
+  {
+    png: 'theorem-outline.png',
+    about: 'A theorem that starts with an equation keeps its heading on a line of its own, as TeX prints it, and a proof made of raw LaTeX shows its heading and end mark once. The outline draws the math in a heading.',
+    run: async (page) => {
+      await openIn(
+        page,
+        '~/Documents/Papers/theorem-sample.tex',
+        sampleTex(
+          '\\section{The state $|\\psi\\rangle$}\n\nSample content.\n\n\\begin{theorem}\n\\begin{equation}\nU_f|x\\rangle = (-1)^{f(x)}|x\\rangle\n\\end{equation}\n\\end{theorem}\n\n\\begin{proof}\n\\begin{center}\nSample proof set as raw \\textsc{LaTeX}.\n\\end{center}\n\\end{proof}\n\n\\section{Gates that keep $\\langle\\psi|\\psi\\rangle$}\n\nSample content.',
+        ),
+      );
+      await page.waitForSelector('.raw-print', { timeout: 15000 });
+    },
+  },
+  {
+    png: 'appendix.png',
+    about: 'Sections after \\appendix are lettered as TeX numbers them (sample content).',
+    run: async (page) => {
+      await openIn(
+        page,
+        '~/Documents/Papers/appendix-sample.tex',
+        sampleTex('\\section{Main part}\n\nSee Appendix~\\ref{sec:extra} and Section~\\ref{sec:more}.\n\n\\appendix\n\n\\section{Extra steps}\\label{sec:extra}\n\nSample content.\n\n\\subsection{More steps}\\label{sec:more}\n\nSample content.\n\n\\section{Gate counts}\n\nSample content.'),
+      );
+    },
+  },
+  {
+    png: 'preamble-error.png',
+    about: 'An error in the preamble, picked from the toolbar’s list: the Document panel opens at that line with TeX’s message under it.',
+    run: async (page) => {
+      await openIn(page, '~/Documents/Papers/error-sample.tex', sampleTex('\\section{Sample}\n\nSample content.', '\\newcomand{\\kk}{k}\n'));
+      await page.waitForSelector('button.compile-state', { timeout: 15000 });
+      await page.locator('button.compile-state').click();
+      await page.locator('.error-item').first().click();
+      await page.waitForSelector('.doc-panel');
+    },
+  },
+  {
+    png: 'home.png',
+    about: 'The template tiles say Today’s date, where they showed the day their pictures were made.',
+    run: async (page) => {
+      await page.waitForSelector('.home .tpl-canvas canvas[data-rendered="yes"]', { timeout: 10000 });
+    },
+  },
+];
+
+const compileShots = only === 'pass' ? pass : only === 'raw' ? raw : only === 'git' ? git : only === 'git-a' ? gitA : only === 'git-b' ? gitB : only === 'git-c' ? gitC : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const devPost = (route: string, body: object) =>
@@ -4294,7 +4418,7 @@ try {
     await p.evaluate(() => document.fonts.ready);
     const shot = (await s.run(p)) ?? p;
     await p.waitForTimeout(200);
-    await shot.screenshot({ path: out + s.png });
+    await shot.screenshot({ path: out + s.png, ...(s.caret && { caret: 'initial' as const, animations: 'disabled' as const }) });
     console.log('wrote', out + s.png);
     await context.close();
   }
@@ -4397,6 +4521,8 @@ const real = [
   { png: 'real-c-code.png', about: 'v0.5 step 6, part c, in the real app (a signed build, npm run build:app, copied to a scratch folder; scratch home, its logins in a keychain file of its own; 2026-12-17), with the server on this Mac standing in for GitHub (QUTEX_GITHUB): Open from Git…, then Sign in with GitHub…. The code came through Tauri’s channel. No browser opened: QuTeX opens only https pages, and the stand-in is http.' },
   { png: 'real-c-list.png', about: '“yes” on the stand-in’s page (curl): signed in, the card lists a-student’s two repositories, the private one tagged.' },
   { png: 'real-c-opened.png', about: 'A double click on grover-search: the private repository came into ~/Documents/grover-search with the sign-in as its login, and opened, synced. No Keychain dialog.' },
+  { png: 'real-dots-menu.png', about: 'The real app (a signed build, scratch home, 2026-12-18): a printed raw block clicked, then the ⋯ on its tag, which opens macOS’s own menu.' },
+  { png: 'real-right-click.png', about: 'The same menu from a right-click on the block. Delete Block took it out of the file, and ⌘Z put the file back byte for byte.' },
 ].filter((r) => existsSync(out + r.png));
 const figures = [...real, ...compileShots, ...shots]
   .map((s) => `<figure style="width:${'width' in s && s.width ? s.width : 1470}px"><img src="${s.png}" alt=""><figcaption><b>${s.png}</b>: ${s.about.replace(/</g, '&lt;')}</figcaption></figure>`)

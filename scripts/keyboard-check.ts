@@ -62,6 +62,12 @@ try {
         const labelled = (el as HTMLInputElement).labels?.[0];
         const label = input?.type === 'radio' ? `${input.name} choices` : (labelled?.querySelector('span span')?.textContent ?? labelled?.querySelector('span')?.textContent);
         const name = `${part}: ${el.getAttribute('aria-label') ?? label ?? el.textContent?.trim().slice(0, 40) ?? el.tagName}`;
+        const box = el.closest('.dp-code');
+        if (box) {
+          // The preamble's box wears the ring itself.
+          const s = getComputedStyle(box);
+          return { name, ring: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 };
+        }
         if (el.isContentEditable) {
           // The selected block's outline, at least partly in the window.
           const block = document.querySelector('.ProseMirror > .block.selected');
@@ -317,6 +323,8 @@ try {
     await page.keyboard.press('Escape');
     await page.getByRole('toolbar', { name: 'Table block' }).getByRole('button', { name: 'Settings' }).click();
     await page.waitForSelector('.circuit-settings input[name=label]');
+    // The raw blocks change from their LaTeX to what prints once compiled.
+    await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('.b-raw .codebox')].every((b) => b.hidden), undefined, { timeout: 20000 });
     await blur();
     await pass('a table selected, its settings open');
     // The walk ends past the table, so it is clicked again.

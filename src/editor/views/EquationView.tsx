@@ -4,16 +4,17 @@
 // selecting the block.
 
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { NodeViewWrapper } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import { Braces, Hash } from 'lucide-react';
 import { EditorState } from '@codemirror/state';
-import { EditorView, keymap } from '@codemirror/view';
+import { EditorView, drawSelection, keymap } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import type { MoveOutEvent } from 'mathlive';
 import { equationShown, mathHtml } from '../katex.ts';
 import { latexLanguage } from '../codemirror.ts';
-import { createMathField, fieldLatex, insertInField, mathFieldTakes, typeNotation, whenMounted } from '../mathfield.ts';
+import { createMathField, fieldLatex, insertInField, mathFieldTakes, toMathStart, typeNotation, whenMounted } from '../mathfield.ts';
 import { isEmptyMath } from '../notation.ts';
 import { needsAlign, unwrapAlign, wrapAlign } from '../mathText.ts';
 import { leaveNode, setFocusBlock, storageOf } from '../plugins.ts';
@@ -52,6 +53,9 @@ export function EquationView({ node, editor, getPos, decorations }: ReactNodeVie
   const [visualRefused, setVisualRefused] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
   const fieldHost = useRef<HTMLDivElement>(null);
+  // Opened, the cursor starts at the beginning (his pick, 2026-12-18); changed
+  // between the two ways of typing, it goes on from the end.
+  const atEnd = useRef(false);
 
   // The equation's new LaTeX. An equation whose rows are aligned becomes an
   // align; an align stays one.
@@ -64,7 +68,8 @@ export function EquationView({ node, editor, getPos, decorations }: ReactNodeVie
   };
 
   const finish = (then: Leave) => {
-    setEditing(false);
+    if (then === 'block') flushSync(() => setEditing(false));
+    else setEditing(false);
     const pos = getPos();
     const cur = pos === undefined ? null : pm.state.doc.nodeAt(pos);
     // Already finished: an empty equation closed with Esc is gone, and the
@@ -114,7 +119,9 @@ export function EquationView({ node, editor, getPos, decorations }: ReactNodeVie
       });
       mf.addEventListener('focus', () => setFocusBlock(pm, id));
       mf.focus();
-      mf.position = mf.lastOffset;
+      if (atEnd.current) mf.position = mf.lastOffset;
+      else toMathStart(mf);
+      atEnd.current = false;
       // An empty ket from the |ψ⟩ menu, with the caret in it.
       if (storage.openSlot) insertInField(mf, storage.openSlot, true);
       storage.openSlot = null;
@@ -140,6 +147,7 @@ export function EquationView({ node, editor, getPos, decorations }: ReactNodeVie
         doc: latex,
         extensions: [
           history(),
+          drawSelection(), // as in RawView: WebKit doesn't always draw its own
           keymap.of([
             { key: 'Escape', run: () => (onFinish('block'), true) },
             { key: 'ArrowUp', run: (v) => atEdge(v, false) && (onFinish(-1), true) },
@@ -154,10 +162,9 @@ export function EquationView({ node, editor, getPos, decorations }: ReactNodeVie
         ],
       }),
     });
-    requestAnimationFrame(() => {
-      view.focus();
-      view.dispatch({ selection: { anchor: view.state.doc.length } });
-    });
+    if (atEnd.current) view.dispatch({ selection: { anchor: view.state.doc.length } });
+    atEnd.current = false;
+    requestAnimationFrame(() => view.focus());
     return () => view.destroy();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, asLatex]);
@@ -203,7 +210,10 @@ export function EquationView({ node, editor, getPos, decorations }: ReactNodeVie
           className={asLatex ? 'on' : undefined}
           disabled={visualRefused}
           title={visualRefused ? 'This equation uses LaTeX the math editor can’t type' : 'Type the equation as LaTeX'}
-          onClick={() => setAsLatex(!asLatex)}
+          onClick={() => {
+            atEnd.current = true;
+            setAsLatex(!asLatex);
+          }}
         >
           <Braces size={14} aria-hidden /> LaTeX
         </button>

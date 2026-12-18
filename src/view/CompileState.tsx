@@ -1,15 +1,16 @@
 // The toolbar's word on the PDF (docs/SPEC.md: "whether the PDF is up to
 // date"), from the approved mockup's "PDF up to date". With errors it is a
-// button that lists them; picking one goes to its block. With no TeX, or a
+// button that lists them; picking one goes to its block, or
+// to its line of the preamble. With no TeX, or a
 // compile that failed without TeX's errors, it is a button that says why.
 
 import { useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
-import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { CircleAlert, CircleCheck, CircleDashed, LoaderCircle } from 'lucide-react';
 import type { CompileStatus } from '../compile/compiler.ts';
 import type { PlacedError } from '../compile/place.ts';
 import { compileState, whereLine } from '../compile/status.ts';
+import { goTo } from '../editor/commands.ts';
 import { blockPos } from '../editor/errors.ts';
 import { kindLabel } from '../editor/schema.ts';
 import { describe } from './ErrorNote.tsx';
@@ -25,21 +26,9 @@ const ICONS = {
   unknown: null,
 };
 
-// Selects the block with this id and brings it into view.
-export function goToBlock(editor: Editor, id: string) {
-  const { state, view } = editor;
-  const pos = blockPos(state.doc, id);
-  if (pos === null) return;
-  const node = state.doc.nodeAt(pos)!;
-  const sel = node.isAtom ? NodeSelection.create(state.doc, pos) : TextSelection.near(state.doc.resolve(pos + 1));
-  view.dispatch(state.tr.setSelection(sel));
-  (view.nodeDOM(pos) as HTMLElement | null)?.scrollIntoView({ block: 'center' });
-  view.focus();
-}
-
 // `onClose(back)`: back is true for Esc, which puts the focus back on the
 // toolbar's button.
-function ErrorList({ editor, errors, onClose }: { editor: Editor; errors: PlacedError[]; onClose: (back?: boolean) => void }) {
+function ErrorList({ editor, errors, onPreamble, onClose }: { editor: Editor; errors: PlacedError[]; onPreamble: (line: number) => void; onClose: (back?: boolean) => void }) {
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), []);
   const kindOf = (id: string) => {
@@ -60,7 +49,8 @@ function ErrorList({ editor, errors, onClose }: { editor: Editor; errors: Placed
       }}
     >
       {errors.map((e, i) => {
-        const id = e.where.kind === 'block' ? e.where.id : null;
+        const at = e.where.kind === 'block' ? blockPos(editor.state.doc, e.where.id) : null;
+        const line = e.where.kind === 'preamble' ? e.line : null;
         return (
           <button
             key={i}
@@ -68,10 +58,11 @@ function ErrorList({ editor, errors, onClose }: { editor: Editor; errors: Placed
             type="button"
             tabIndex={0}
             className="pop-item error-item"
-            disabled={id === null || blockPos(editor.state.doc, id) === null}
+            disabled={at === null && line === null}
             onClick={() => {
               onClose();
-              if (id) goToBlock(editor, id);
+              if (at !== null) goTo(editor, at);
+              else if (line !== null) onPreamble(line);
             }}
           >
             <span className="err-where">{whereLine(e, kindOf)}</span>
@@ -83,7 +74,8 @@ function ErrorList({ editor, errors, onClose }: { editor: Editor; errors: Placed
   );
 }
 
-export function CompileState({ editor, status, onNoTex, onFailure }: { editor: Editor; status: CompileStatus; onNoTex: () => void; onFailure: () => void }) {
+// `onPreamble`: an error in the preamble was picked, on this line of the file.
+export function CompileState({ editor, status, onNoTex, onFailure, onPreamble }: { editor: Editor; status: CompileStatus; onNoTex: () => void; onFailure: () => void; onPreamble: (line: number) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -105,7 +97,7 @@ export function CompileState({ editor, status, onNoTex, onFailure }: { editor: E
   if (state.kind === 'errors' || state.kind === 'failed' || state.kind === 'no-tex') {
     const click = state.kind === 'errors' ? () => setOpen(!open) : state.kind === 'failed' ? onFailure : onNoTex;
     return (
-      <div className="compile-state-box" ref={box}>
+      <div className="compile-state-box" ref={box} onBlur={(e) => e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}>
         <button
           ref={button}
           type="button"
@@ -122,6 +114,7 @@ export function CompileState({ editor, status, onNoTex, onFailure }: { editor: E
           <ErrorList
             editor={editor}
             errors={status.errors}
+            onPreamble={onPreamble}
             onClose={(back) => {
               setOpen(false);
               if (back) button.current?.focus();

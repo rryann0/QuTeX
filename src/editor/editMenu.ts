@@ -17,9 +17,9 @@ type MathField = HTMLElement & { executeCommand: (command: string) => boolean };
 
 export function editMenu(editor: Editor | null, action: EditAction, active: Element | null = document.activeElement): void {
   const el = active instanceof HTMLElement ? active : null;
-  // A code box (raw LaTeX, an equation's LaTeX, the preamble, the OpenQASM
-  // field) keeps its own history.
-  const code = el?.closest<HTMLElement>('.cm-editor');
+  // A code box (an equation's LaTeX, the preamble, the OpenQASM field) keeps
+  // its own history; a raw LaTeX block's text is in the document's.
+  const code = el?.closest('.b-raw-view') ? null : el?.closest<HTMLElement>('.cm-editor');
   const view = code ? EditorView.findFromDOM(code) : null;
   if (view) {
     (action === 'undo' ? codeUndo : codeRedo)(view);
@@ -31,8 +31,9 @@ export function editMenu(editor: Editor | null, action: EditAction, active: Elem
     math.executeCommand(action);
     return;
   }
-  // A text field: the browser's own undo, as the menu's item did.
-  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) {
+  // A text field: the browser's own undo, as the menu's item did. A slider or
+  // a tick box changes the document, and so does its undo.
+  if (el && (el.tagName === 'TEXTAREA' || (el instanceof HTMLInputElement && !/^(range|checkbox|radio|button)$/.test(el.type)))) {
     document.execCommand(action);
     return;
   }

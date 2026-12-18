@@ -29,6 +29,8 @@ import type { Author, AuthorForm, Look } from '../latex/front.ts';
 import { lineContentEnd } from '../latex/scan.ts';
 import { DocSyncSection, SyncSection } from './SyncSection.tsx';
 import type { DocSync } from '../git/docSync.ts';
+import type { PlacedError } from '../compile/place.ts';
+import { ErrorNote } from './ErrorNote.tsx';
 import { LOOK_NOW, gitScene, lookGithubLogin, lookPanelCard, lookSync } from '../looks/git.ts';
 
 const LABELS: Record<FieldName, string> = { title: 'Title', author: 'Author', date: 'Date' };
@@ -87,7 +89,7 @@ function diff(a: string, b: string) {
   return { from: s, to: a.length - e, insert: b.slice(s, b.length - e) };
 }
 
-function PreambleCode({ preamble, onChange, focus }: { preamble: string; onChange: (p: string) => void; focus: boolean }) {
+function PreambleCode({ preamble, onChange, focus, goLine }: { preamble: string; onChange: (p: string) => void; focus: boolean; goLine?: { line: number } }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   // The text after the code box's part, kept while the panel is open, so a
@@ -122,6 +124,16 @@ function PreambleCode({ preamble, onChange, focus }: { preamble: string; onChang
     // The view lives as long as the panel; later text arrives below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // An error picked in the toolbar's list: its line, selected.
+  useEffect(() => {
+    const v = view.current;
+    if (!v || !goLine) return;
+    const { from, to } = v.state.doc.line(Math.min(goLine.line, v.state.doc.lines));
+    v.focus();
+    v.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+    host.current!.scrollIntoView({ block: 'nearest' });
+  }, [goLine]);
 
   // The preamble changed elsewhere (a field, undo): show it.
   useEffect(() => {
@@ -446,6 +458,8 @@ export function DocumentPanel(props: {
   name: string;
   saved: boolean;
   toSync?: boolean;
+  errors: PlacedError[]; // the last compile's, in the preamble
+  goLine?: { line: number }; // one picked in the toolbar's list
 }) {
   const { preamble, front, onClose } = props;
   const first = useRef<HTMLInputElement>(null);
@@ -501,7 +515,7 @@ export function DocumentPanel(props: {
   );
 
   useLayoutEffect(() => {
-    if (props.toSync) return;
+    if (props.toSync || props.goLine) return;
     first.current?.focus();
     first.current?.select();
     // Where the keyboard starts is settled when the panel opens.
@@ -525,7 +539,12 @@ export function DocumentPanel(props: {
         {fields.filter((f) => f.name === 'date').map(field)}
         <div className="field dp-field">
           <span>Preamble</span>
-          <PreambleCode preamble={preamble} onChange={setPreamble} focus={startAt === null} />
+          <PreambleCode preamble={preamble} onChange={setPreamble} focus={startAt === null} goLine={props.goLine} />
+          {props.errors.length > 0 && (
+            <div className="block-error" role="note">
+              <ErrorNote errors={props.errors} />
+            </div>
+          )}
           <em className="dp-hint">
             {fields.length || list ? 'The document class and packages. What shows above is left out here.' : 'The document class and packages.'} QuTeX adds a
             \usepackage line when a block needs one.

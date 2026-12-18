@@ -392,6 +392,9 @@ class BodyReader {
     // lines after \begin{document}, with the date and affiliations that go
     // with them, make one front block, through \maketitle when it follows.
     if (t.trimEnd() === '\\maketitle') return { last: i, data: { kind: 'title' } };
+    // \appendix on a line of its own is raw LaTeX by itself, so the text
+    // above it stays text.
+    if (/^\\(appendix\*?|appendices)\s*$/.test(t)) return this.raw(i, i);
     if (/^\\(title|author)(?![A-Za-z])/.test(t)) {
       const end = frontRunEnd(this.s, at);
       if (end !== null) {

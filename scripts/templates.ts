@@ -5,7 +5,7 @@
 //
 //   node scripts/templates.ts
 //
-// The Homework template's date is \today, so its tile shows the day this ran.
+// Where a template prints \today, its tile says "Today's date".
 
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,7 +19,7 @@ mkdirSync(out, { recursive: true });
 const work = mkdtempSync(join(tmpdir(), 'qutex-templates-'));
 let failed = false;
 for (const name of ['paper', 'homework', 'arxiv', 'ieee', 'aps']) {
-  writeFileSync(join(work, `${name}.tex`), readFileSync(new URL(`../tests/fixtures/template-${name}.tex`, import.meta.url)));
+  writeFileSync(join(work, `${name}.tex`), readFileSync(new URL(`../tests/fixtures/template-${name}.tex`, import.meta.url), 'utf8').replace('\\begin{document}', "\\def\\today{Today's date}\n\\begin{document}"));
   try {
     execFileSync(latexmk, ['-norc', '-pdf', '-interaction=nonstopmode', '-halt-on-error', `${name}.tex`], {
       cwd: work,

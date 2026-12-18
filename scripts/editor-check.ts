@@ -807,6 +807,392 @@ try {
     });
     check(`the ${kind} selected, a click on a paragraph puts the cursor in it`, away.kind === 'TextSelection' && away.empty && away.block === 'paragraph', `  ${JSON.stringify(away)}`);
   }
+
+  // ---- The bug pass (2026-12-17): each case is a bug the pass found -------
+  type Ed = import('@tiptap/core').Editor;
+  const selected = (page: Page) =>
+    page.evaluate(() => {
+      const s = (window as unknown as { qutexEditor: Ed }).qutexEditor.state.selection;
+      const node = (s as { node?: { type: { name: string }; attrs: { id?: string } } }).node;
+      return { node: node?.type.name ?? null, id: node?.attrs.id ?? null, parent: s.$from.parent.type.name };
+    });
+  // The cursor at the end of the textblock holding `text`.
+  const endOf = (page: Page, text: string) =>
+    page.evaluate((t) => {
+      const ed = (window as unknown as { qutexEditor: Ed }).qutexEditor;
+      let at = -1;
+      ed.state.doc.descendants((n, p) => {
+        if (at < 0 && n.isTextblock && n.textContent.includes(t)) at = p + n.nodeSize - 1;
+        return at < 0;
+      });
+      ed.chain().focus().setTextSelection(at).run();
+    }, text);
+
+  // Backspace or Delete beside an equation selects it first (it took the
+  // equation away, with its \label).
+  await open(page, 'grover-sample.tex');
+  const grover = await tex(page);
+  await cursorAt(page, 'Each iteration applies', 'before');
+  await page.keyboard.press('Backspace');
+  await page.waitForTimeout(100);
+  check('Backspace after an equation selects it and deletes nothing', (await selected(page)).node === 'equation' && (await tex(page)) === grover, `  ${JSON.stringify(await selected(page))}`);
+  await endOf(page, 'Start from the uniform superposition');
+  await page.keyboard.press('Delete');
+  await page.waitForTimeout(100);
+  check('Delete before an equation selects it and deletes nothing', (await selected(page)).node === 'equation' && (await tex(page)) === grover, `  ${JSON.stringify(await selected(page))}`);
+
+  // Delete at the end of a list item joins the next item's text (it nested
+  // the next item in a list of its own).
+  await endOf(page, 'Hadamard gates on both qubits');
+  await page.keyboard.press('Delete');
+  await page.waitForTimeout(100);
+  {
+    const t = await tex(page);
+    check('Delete at the end of an item joins the next one to it', t.includes('prepare $\\ket{s}$.A controlled-$Z$') && !t.includes('\\begin{itemize}') && (t.match(/\\item /g) ?? []).length === (grover.match(/\\item /g) ?? []).length - 1, firstDiff(t, grover));
+  }
+
+  // Esc in an equation selects it (the cursor went to the next paragraph),
+  // and Enter opens it again.
+  await open(page, 'grover-sample.tex');
+  await page.locator('.b-eq-view').nth(1).click();
+  await page.waitForSelector('.b-eq-view.editing');
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  check('Esc in an equation leaves it selected', (await selected(page)).node === 'equation', `  ${JSON.stringify(await selected(page))}`);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  check('and Enter opens it again, the file unchanged', (await page.locator('.b-eq-view.editing').count()) === 1 && (await tex(page)) === grover);
+
+  // ⌘⌫ at the end of a figure's caption deletes the caption's line (it went
+  // back to the first heading, through two figures).
+  await open(page, 'circuits.tex');
+  const circuits = await tex(page);
+  const bell = page.locator('.fig-caption').nth(1).locator('.caption-text');
+  await bell.click();
+  await page.keyboard.press('Meta+ArrowRight');
+  await page.keyboard.press('Meta+Backspace');
+  await page.waitForTimeout(600);
+  {
+    const t = await tex(page);
+    // In the file as on the page (WebKit's own ⌘⌫ left it in the file).
+    check('⌘⌫ in a caption deletes only the caption’s text', t.includes('\\section{Circuits}') && !t.includes('A Bell pair.') && t.length >= circuits.length - 40 && (await page.locator('.fig-caption').nth(1).innerText()).includes('Type a caption'), firstDiff(t, circuits));
+  }
+  await page.keyboard.press('Meta+KeyZ');
+  await bell.click();
+  await page.keyboard.press('Meta+ArrowRight');
+  await page.keyboard.press('Meta+Shift+ArrowLeft');
+  await page.waitForTimeout(100);
+  check('⇧⌘← in a caption stops at its start', (await page.evaluate(() => getSelection()?.toString())) === 'A Bell pair.', `  ${JSON.stringify(await page.evaluate(() => getSelection()?.toString()))}`);
+
+  // Raw LaTeX: one undo for the document. Undone text came back with a
+  // second ⌘Z; a block inserted while typing in it went to the top; ⌘Z
+  // went to the top.
+  const RAW = '\\documentclass{article}\n\\begin{document}\nFirst paragraph.\n\n\\begin{verbatim}\nraw one\n\\end{verbatim}\n\nLast paragraph.\n\\end{document}\n';
+  const intoRaw = async () => {
+    await page.locator('.b-raw-view').first().click();
+    await page.waitForSelector('.b-raw-view .cm-focused');
+    await page.keyboard.press('Meta+ArrowDown');
+  };
+  await open(page, 'raw.tex', RAW);
+  await intoRaw();
+  await page.keyboard.type('ABC');
+  await page.waitForTimeout(700);
+  await page.keyboard.press('Meta+KeyZ');
+  await page.waitForTimeout(100);
+  check('⌘Z in raw LaTeX undoes the typing', (await tex(page)) === RAW, firstDiff(await tex(page), RAW));
+  check('and leaves the raw block selected in the document', (await selected(page)).node === 'raw', `  ${JSON.stringify(await selected(page))}`);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Meta+KeyZ');
+  await page.waitForTimeout(100);
+  check('a second ⌘Z doesn’t bring the typing back', (await tex(page)) === RAW, firstDiff(await tex(page), RAW));
+  await intoRaw();
+  check('raw LaTeX draws its own cursor', (await page.locator('.b-raw-view .cm-cursorLayer .cm-cursor').count()) === 1);
+  await page.getByRole('button', { name: 'Equation', exact: true }).first().click();
+  await page.waitForTimeout(300);
+  {
+    const order = await page.evaluate(() => {
+      const out: string[] = [];
+      (window as unknown as { qutexEditor: Ed }).qutexEditor.state.doc.forEach((n) => void out.push(n.type.name));
+      return out;
+    });
+    check('a block inserted while typing in raw LaTeX goes right after it', order.indexOf('equation') === order.indexOf('raw') + 1, `  ${order.join(' ')}`);
+  }
+
+  // The insert list ("/"): typing more starts again at the first row (↓ kept
+  // its place, so Enter put in another block), and Esc keeps it closed.
+  await open(page, 'grover-sample.tex');
+  await endOf(page, 'and runs one iteration:');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape'); // no list item: out of the list first
+  await page.keyboard.type('/');
+  await page.waitForSelector('.popover.slash');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('h');
+  await page.waitForTimeout(100);
+  check('typing more in the insert list picks its first row', (await page.locator('.popover.slash [aria-selected="true"]').innerText()).trim() === 'Heading 1', await page.locator('.popover.slash [aria-selected="true"]').innerText());
+  await page.keyboard.press('Escape');
+  await page.keyboard.type('e');
+  await page.waitForTimeout(100);
+  check('and after Esc it stays closed while typing', (await page.locator('.popover.slash').count()) === 0);
+
+  // The block menu: a right-click on a block, macOS's menu (its stand-in here).
+  await open(page, 'grover-sample.tex');
+  const eq = page.locator('.b-eq-view').first();
+  await eq.click({ button: 'right' });
+  const menu = await page.evaluate(() => (window as unknown as { qutex: { fake: { menu: { items: string[] } | null } } }).qutex.fake.menu?.items ?? null);
+  check('a right-click on a block opens its menu', JSON.stringify(menu) === JSON.stringify(['Delete Block', 'Duplicate', '— Move Up', 'Move Down', '— Copy LaTeX']), `  ${JSON.stringify(menu)}`);
+  await page.evaluate(() => (window as unknown as { qutex: { fake: { menu: { pick: (l: string) => void } } } }).qutex.fake.menu.pick('Delete Block'));
+  await page.waitForTimeout(100);
+  {
+    const t = await tex(page);
+    check('and Delete Block takes it out whole', !t.includes('eq:uniform') && t.includes('\\label{eq:diffusion}'), firstDiff(t, grover));
+  }
+
+  // ---- The bugs left from the pass, and his picks of 2026-12-18 ------------
+  const PRE = '\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\n';
+  const file = (body: string) => `${PRE}${body}\n\\end{document}\n`;
+  const same = (name: string, got: string, want: string) => check(name, got === want, firstDiff(got, want));
+  const paste = async (text: string, html = '') => {
+    await page.evaluate(
+      ([t, h]) => {
+        const data = new DataTransfer();
+        data.setData('text/plain', t);
+        if (h) data.setData('text/html', h);
+        document.querySelector('.ProseMirror')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      },
+      [text, html],
+    );
+    await page.waitForTimeout(100);
+  };
+  // What ⌘C puts on the clipboard, pasted at the cursor.
+  const copy = () =>
+    page.evaluate(() => {
+      const data = new DataTransfer();
+      document.querySelector('.ProseMirror')!.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
+      return [data.getData('text/plain'), data.getData('text/html')] as const;
+    });
+
+  // A click on an equation starts the cursor at its beginning, wherever it
+  // is clicked; so does its LaTeX, with a cursor you can see.
+  const TWO = file('\\begin{equation}\n  abc = 1\n\\end{equation}\n\n\\begin{align}\n  p &= q \\\\\n  r &= s\n\\end{align}\n\nAfter.');
+  await open(page, 'start.tex', TWO);
+  for (const [i, want, name] of [[0, 'xabc=1', 'an equation'], [1, 'xp &= q', 'an align']] as const) {
+    const box = (await page.locator('.b-eq-view').nth(i).locator('.katex-html').boundingBox())!;
+    await page.mouse.click(box.x + box.width - 4, box.y + box.height - 6);
+    await page.waitForSelector('.b-eq-view.editing math-field');
+    await page.waitForTimeout(250);
+    await page.keyboard.type('x');
+    await page.waitForTimeout(150);
+    const t = await tex(page);
+    check(`a click at the end of ${name} starts the cursor at its beginning`, t.replace(/\s/g, '').includes(want.replace(/\s/g, '')), t);
+    await page.keyboard.press('Escape');
+  }
+  await open(page, 'start.tex', TWO);
+  await page.locator('.b-eq-view').first().click();
+  await page.waitForSelector('.b-eq-view.editing math-field');
+  await page.getByRole('button', { name: 'LaTeX', exact: true }).click();
+  await page.waitForSelector('.b-eq-view .cm-focused');
+  await page.keyboard.press('Escape');
+  await page.locator('.b-eq-view').first().click();
+  await page.waitForSelector('.b-eq-view .cm-focused');
+  check('its LaTeX draws a cursor', (await page.locator('.b-eq-view .cm-cursorLayer .cm-cursor').count()) === 1);
+  await page.keyboard.type('y');
+  check('at the start too', (await tex(page)).replace(/\s/g, '').includes('yabc=1'), await tex(page));
+
+  // The row under the last block adds one at the end.
+  await open(page, 'end.tex', file('Only line.'));
+  const row = page.getByRole('group', { name: 'Add a block at the end' });
+  check('a row under the last block offers the kinds', (await row.getByRole('button').allInnerTexts()).map((x) => x.trim()).join(' ') === 'Paragraph Heading Equation Raw LaTeX Circuit Table More…', (await row.getByRole('button').allInnerTexts()).join('|'));
+  await row.getByRole('button', { name: 'Add heading at the end' }).click();
+  await page.keyboard.type('New part');
+  same('and Heading puts one there, the cursor in it', await tex(page), file('Only line.\n\n\\section{New part}'));
+  await row.getByRole('button', { name: 'More…' }).click();
+  await page.waitForSelector('.popover.slash');
+  check('More… opens the whole list', (await page.locator('.popover.slash [role="option"]').count()) > 8, String(await page.locator('.popover.slash [role="option"]').count()));
+  await page.keyboard.press('Escape');
+
+  // The ⋯ on the selected block's tag.
+  await open(page, 'grover-sample.tex');
+  await cursorAt(page, 'Each iteration applies');
+  await page.locator('.block-tag button').click();
+  check('the ⋯ on the selected block’s tag opens its menu', (await page.evaluate(() => (window as unknown as { qutex: { fake: { menu: { items: string[] } | null } } }).qutex.fake.menu?.items[0])) === 'Delete Block');
+
+  // Pasted LaTeX is read as LaTeX; prose with math in it keeps the rest.
+  const pasted = async (name: string, body: string, at: string, text: string, want: string) => {
+    await open(page, 'paste.tex', file(body));
+    if (at) await cursorAt(page, at);
+    else await page.locator('.blocks p.block').last().click();
+    await paste(text);
+    same(name, (await tex(page)).replace('\\usepackage{braket}\n', ''), file(want)); // the ket brings its package
+  };
+  await pasted('pasted $x$ is math, its spaces kept', 'So we have it.', 'So', ' the state $\\ket{\\psi}$ and', 'So the state $\\ket{\\psi}$ and we have it.');
+  await pasted('pasted \\textbf is bold', 'So we have it.', 'So ', '\\textbf{now} ', 'So \\textbf{now} we have it.');
+  await pasted('prose with math in it keeps its % and its $5', 'So we have it.', 'So ', '50% of $x^2$ for $5 and $10 ', 'So 50\\% of $x^2$ for \\$5 and \\$10 we have it.');
+  await pasted('dollars alone stay dollars', 'So we have it.', 'So ', '$5 and $10 ', 'So \\$5 and \\$10 we have it.');
+  await pasted('a pasted section and equation are blocks', 'Before.\n\nAfter.', 'Before.', '\n\n\\section{Two}\n\nText.\n\n\\begin{equation}\n  a = b\n\\end{equation}\n', 'Before.\n\n\\section{Two}\n\nText.\n\n\\begin{equation}\n  a = b\n\\end{equation}\n\nAfter.');
+  await page.keyboard.press('Meta+KeyZ');
+  same('and one ⌘Z takes them back', await tex(page), file('Before.\n\nAfter.'));
+  await pasted('in a heading, blocks paste as their text', '\\section{One}\n\nAfter.', 'One', '\\section{Two}', '\\section{One\\textbackslash{}section\\{Two\\}}\n\nAfter.');
+
+  // A copy has no label the document has already, nor the name on a
+  // figure's marker lines; a block cut and pasted keeps its own.
+  await open(page, 'grover-sample.tex');
+  await page.locator('.b-eq-view').first().click();
+  await page.waitForSelector('.b-eq-view.editing');
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(100);
+  const equation = await copy();
+  await endOf(page, 'Each iteration applies');
+  await paste(...equation);
+  const count = (t: string, what: string) => t.split(what).length - 1;
+  check('a pasted copy of an equation leaves the label behind', count(await tex(page), '\\label{eq:uniform}') === 1 && count(await tex(page), '\\begin{equation}') === count(grover, '\\begin{equation}') + 1, await tex(page));
+  await open(page, 'circuits.tex');
+  await page.evaluate(() => {
+    const ed = (window as unknown as { qutexEditor: Ed }).qutexEditor;
+    let at = -1;
+    ed.state.doc.forEach((n, p) => void (at < 0 && n.type.name === 'circuit' && (at = p)));
+    ed.chain().focus().setNodeSelection(at).run();
+  });
+  const circuit = await copy();
+  await page.evaluate(() => {
+    const ed = (window as unknown as { qutexEditor: Ed }).qutexEditor;
+    ed.chain().focus().setTextSelection(ed.state.doc.content.size - 1).run();
+  });
+  await paste(...circuit);
+  {
+    const begins = [...(await tex(page)).matchAll(/% begin circuit (\S+)/g)].map((m) => m[1]);
+    const labels = [...(await tex(page)).matchAll(/\\label\{(fig:[^}]*)\}/g)].map((m) => m[1]);
+    check('a pasted copy of a circuit has a name and a label of its own', new Set(begins).size === begins.length && new Set(labels).size === labels.length && begins.length === count(circuits, '% begin circuit') + 1, `${begins} | ${labels}`);
+  }
+
+  // ↓ goes from one equation to the next, with no stop between them.
+  await open(page, 'run.tex', file('First.\n\n\\begin{equation}\n  a\n\\end{equation}\n\n\\begin{equation}\n  b\n\\end{equation}\n\n\\begin{verbatim}\nraw\n\\end{verbatim}\n\nLast.'));
+  await cursorAt(page, 'First.');
+  const steps: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(80);
+    if ((await active(page)).includes('cm-content')) {
+      steps.push('in raw');
+      await page.keyboard.press('Meta+ArrowDown');
+    } else steps.push((await selected(page)).node ?? (await selected(page)).parent);
+  }
+  check('↓ goes through a run of equations and raw LaTeX, one block a press', steps.join(', ') === 'equation, equation, in raw, paragraph', steps.join(', '));
+
+  // Everything selected and deleted.
+  await open(page, 'all.tex', load('grover-sample.tex'));
+  await page.locator('.blocks p.block').first().click();
+  await page.keyboard.press('Meta+KeyA');
+  await page.keyboard.press('Backspace');
+  await page.waitForTimeout(100);
+  check('⌘A ⌫ leaves one empty line', (await page.evaluate(() => (window as unknown as { qutexEditor: Ed }).qutexEditor.state.doc.childCount)) === 1 && !(await tex(page)).includes('\\section'), (await tex(page)).slice(-200));
+  await page.keyboard.type('Anew.');
+  check('and typing goes on there', (await tex(page)).includes('\\begin{document}\n\nAnew.') || (await tex(page)).includes('\\begin{document}\nAnew.'), (await tex(page)).slice(-200));
+  await open(page, 'all.tex', load('grover-sample.tex'));
+  await page.locator('.blocks p.block').first().click();
+  await page.keyboard.press('Meta+KeyA');
+  await page.keyboard.type('Over.');
+  check('⌘A and typing replaces it all', (await tex(page)).includes('Over.') && !(await tex(page)).includes('\\section'), (await tex(page)).slice(-300));
+
+  // ⌫ in math just started closes it.
+  await open(page, 'dollar.tex', file('So we have it.'));
+  await cursorAt(page, 'So ');
+  await page.keyboard.type('$');
+  await page.waitForSelector('.m-inline.editing math-field');
+  await page.waitForTimeout(200);
+  await page.keyboard.press('Backspace');
+  await page.waitForTimeout(150);
+  await page.keyboard.type('here ');
+  same('⌫ in empty inline math takes it away, the cursor back in the text', await tex(page), file('So here we have it.'));
+
+  // Edit > Undo in the menu bar, in raw LaTeX and on a slider.
+  const editUndo = () => page.evaluate(() => (window as unknown as { qutexEditMenu: (a: string) => void }).qutexEditMenu('undo'));
+  await open(page, 'raw.tex', RAW);
+  await intoRaw();
+  await page.keyboard.type('ABC');
+  await page.waitForTimeout(700);
+  await editUndo();
+  await page.waitForTimeout(100);
+  same('Edit > Undo takes back what was typed in raw LaTeX', await tex(page), RAW);
+  await page.evaluate(() => {
+    const s = Object.assign(document.createElement('input'), { type: 'range', id: 'probe' });
+    document.body.append(s);
+  });
+  await cursorAt(page, 'First paragraph.');
+  await page.keyboard.type(' More');
+  await page.locator('#probe').focus();
+  await editUndo();
+  await page.waitForTimeout(100);
+  same('and the document’s last change while a slider has the keys', await tex(page), RAW);
+  await page.evaluate(() => document.getElementById('probe')?.remove());
+
+  // Theorems: one that starts with an equation, the note's kets, and a label
+  // that can't be used.
+  await open(page, 'theorems.tex');
+  {
+    const at = await page.evaluate(() => {
+      const t = [...document.querySelectorAll('.b-thm')].find((x) => x.querySelector('.thm-body .block:first-child > .b-eq-view'))!;
+      return { heading: t.querySelector('.thm-name')!.getBoundingClientRect().bottom, equation: t.querySelector('.b-eq .m')!.getBoundingClientRect().top, style: getComputedStyle(t.querySelector('.eqn')!).fontStyle };
+    });
+    check('a theorem that starts with an equation has its heading on a line of its own', at.heading <= at.equation + 2, JSON.stringify(at));
+    check('and the equation’s number is upright', at.style === 'normal', at.style);
+  }
+  const theorems = await tex(page);
+  await cursorAt(page, 'A first statement');
+  const noteIn = page.locator('.b-thm.selected .thm-note-in');
+  await noteIn.click();
+  await page.keyboard.type('the state |psi> and $<a|b>$');
+  await page.waitForTimeout(100);
+  check('|psi> in a theorem’s note becomes a ket', (await noteIn.inputValue()) === 'the state $\\ket{\\psi}$ and $\\braket{a|b}$', await noteIn.inputValue());
+  await page.keyboard.press('Escape');
+  same('and Esc drops the note', await tex(page), theorems);
+  const labelIn = page.locator('.thm-label-in input');
+  await labelIn.click();
+  await page.keyboard.press('Meta+KeyA');
+  await page.keyboard.type('lem:b');
+  check('a label another block has is refused, with the reason', (await labelIn.getAttribute('aria-invalid')) === 'true' && (await labelIn.getAttribute('title')) === 'Another block has the label lem:b.', String(await labelIn.getAttribute('title')));
+  await page.locator('.blocks .b-h1').filter({ hasText: 'Second' }).click();
+  await page.waitForTimeout(150);
+  check('and it stays in view once the cursor is elsewhere', (await labelIn.count()) === 1 && (await labelIn.inputValue()) === 'lem:b' && (await labelIn.getAttribute('aria-invalid')) === 'true');
+  await labelIn.click();
+  await page.keyboard.press('Meta+ArrowRight');
+  await page.keyboard.type('2');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(100);
+  check('until it is fixed', (await tex(page)).includes('\\label{lem:b2}'), (await tex(page)).slice(0, 700));
+
+  // The outline: each click goes to its row at once, math drawn as math.
+  await open(page, 'grover-sample.tex');
+  await page.setViewportSize({ width: 1470, height: 500 });
+  const outline = page.locator('.outline');
+  const inView = (sel: string) => page.locator(sel).first().evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return r.top >= 40 && r.top < innerHeight - 30;
+  });
+  await outline.getByRole('button').last().click();
+  await page.waitForTimeout(150);
+  await outline.getByRole('button', { name: 'Title' }).click();
+  await page.waitForTimeout(250);
+  check('the outline’s Title goes to the title, from the end', (await inView('.b-title')) && (await selected(page)).node === 'title', JSON.stringify(await selected(page)));
+  await outline.getByRole('button').last().click();
+  await page.waitForTimeout(250);
+  check('and its last row to the end again', !(await inView('.b-title')));
+  await page.setViewportSize({ width: 1470, height: 956 });
+  await open(page, 'heads.tex', file('\\section{The state $\\ket{\\psi}$}\n\nText.\n\\appendix\n\\section{Proofs}'));
+  check('math in a heading is drawn in the outline', (await outline.locator('.katex').count()) === 1 && !(await outline.innerText()).includes('\\ket'), await outline.innerText());
+  check('a section after \\appendix is lettered, the text above it still text', /A\s*Proofs/.test(await outline.innerText()) && (await page.locator('.blocks p.block').first().innerText()).trim() === 'Text.', await outline.innerText());
+
+  // Panes: the button for the right pane acts on the panel that is there.
+  await page.getByRole('radio', { name: 'Panes' }).click();
+  await page.locator('.titlebar').getByRole('button', { name: /heads\.tex/ }).click();
+  await page.waitForSelector('.doc-panel');
+  await page.getByRole('button', { name: 'Hide right pane' }).click();
+  check('Hide right pane closes the Document panel that is there', (await page.locator('.doc-panel, .rightpane').count()) === 0);
+  await page.getByRole('button', { name: 'Show right pane' }).click();
+  check('and Show right pane brings the PDF back', (await page.locator('.rightpane').count()) === 1);
+  await page.getByRole('radio', { name: 'Page' }).click();
 } finally {
   await browser.close();
   await server.close();

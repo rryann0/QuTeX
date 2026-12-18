@@ -580,7 +580,7 @@ try {
     const fig = await figure(page, 'fig:circuit-1');
     check('the caption typed is written', (await tex(page)).includes('\\caption{Three gates typed in the grid.}'));
     check('its picture is drawn by TeX', await drawn(fig));
-    check('with its caption it is Figure 1', (await fig.locator('.fl').innerText().catch(() => '')).trim() === 'Figure 1:');
+    check('with its caption it is Figure 1', (await fig.locator('.fig-caption').getAttribute('data-num').catch(() => null)) === '1');
     written.push({ name: 'new-circuit', text: await tex(page) });
   }
 

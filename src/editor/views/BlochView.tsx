@@ -104,13 +104,9 @@ export function BlochView({ node, editor, getPos, decorations }: ReactNodeViewPr
     </div>
   );
   const caption = (
-    <div className={node.content.size === 0 ? 'fig-caption empty' : 'fig-caption'}>
-      {/* LaTeX numbers a figure at its caption, so one with none has no number. */}
-      {figure && (
-        <span className="fl" contentEditable={false}>
-          Figure {figure}:
-        </span>
-      )}
+    <div className={node.content.size === 0 ? 'fig-caption empty' : 'fig-caption'} data-num={figure || undefined}>
+      {/* LaTeX numbers a figure at its caption, so one with none has no number. It is
+          drawn by the class: a span the cursor can't enter would send ⌘← past it. */}
       <NodeViewContent<'span'> as="span" className="caption-text" />
       {node.content.size === 0 && (
         <span className="caption-hint" contentEditable={false}>

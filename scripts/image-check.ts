@@ -279,12 +279,12 @@ try {
   check('at 80% of the text', Math.abs((await share(figure(page, 0))) - 80) <= 1, String(await share(figure(page, 0))));
   // LaTeX numbers a figure at its caption, so a new one has no number yet.
   const outline = page.getByRole('navigation', { name: 'Outline' });
-  check('with a caption to type and no number until it has one, as in LaTeX', (await figure(page, 0).locator('.fl').count()) === 0 && (await figure(page, 0).locator('.caption-hint').count()) === 1);
+  check('with a caption to type and no number until it has one, as in LaTeX', (await figure(page, 0).locator('.fig-caption[data-num]').count()) === 0 && (await figure(page, 0).locator('.caption-hint').count()) === 1);
   check('the Outline lists it as an image with no caption', (await outline.getByText('Image, no caption', { exact: true }).count()) === 1, await outline.innerText().catch(() => 'no outline'));
   await page.keyboard.type('The chance of success.');
   is = await images(page);
   check('the cursor waits in the caption', is[0]?.caption === 'The chance of success.', JSON.stringify(is[0]));
-  check('with its caption it is Figure 1', (await figure(page, 0).locator('.fl').innerText().catch(() => '')).trim() === 'Figure 1:');
+  check('with its caption it is Figure 1', (await figure(page, 0).locator('.fig-caption').getAttribute('data-num').catch(() => null)) === '1');
   check('in the Outline too', (await outline.getByText('Figure 1, image', { exact: true }).count()) === 1, await outline.innerText().catch(() => 'no outline'));
   check('the caption is written', (await tex(page)).includes('\\caption{The chance of success.}'));
   await closeNotes(page);
@@ -329,7 +329,7 @@ try {
   check('a PDF goes in as it is: figures/grover-success.pdf', is[1]?.path === 'figures/grover-success.pdf' && existsSync(join(paper, 'figures', 'grover-success.pdf')), JSON.stringify(is));
   check('a PDF is drawn (pdf.js)', await drawn(figure(page, 1)) && (await figure(page, 1).locator('canvas').count()) === 1);
   check('the notice for a name already tidy: no "as"', await noted(page, 'Copied grover-success.pdf into figures/'), JSON.stringify(await notes(page)));
-  check('with no caption yet, no number', (await figure(page, 1).locator('.fl').count()) === 0);
+  check('with no caption yet, no number', (await figure(page, 1).locator('.fig-caption[data-num]').count()) === 0);
   await page.keyboard.press('Meta+z');
   is = await imageCount(page, 1);
   check('⌘Z takes the figure out', is.length === 1 && is[0].path === 'figures/plot-one.png', JSON.stringify(is));

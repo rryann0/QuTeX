@@ -157,6 +157,30 @@ const cursor = (page: Page) =>
   const words = await pdfWords(page);
   if (process.env.WORDS) console.log(words.map((w) => `${w.page}:${w.text}`).join(" "));
 
+  // The zoom changed: the spot a third of the way down the pane stays there.
+  {
+    const spot = find(words, '(2)');
+    const below = async () => {
+      const box = (await page.locator(`.pdf-sheet[data-page="${spot.page}"]`).boundingBox())!;
+      const pane = (await page.locator('.pdf-scroll').boundingBox())!;
+      return box.y + (spot.y * box.width) / spot.width - pane.y - pane.height / 3;
+    };
+    await page.getByLabel('Zoom', { exact: true }).selectOption('2');
+    await toWord(page, spot);
+    await page.waitForTimeout(150);
+    const zoomed: number[] = [await below()];
+    for (const z of ['1', '1.5', 'fit']) {
+      await page.getByLabel('Zoom', { exact: true }).selectOption(z);
+      await page.waitForTimeout(150);
+      zoomed.push(await below());
+    }
+    // At 100% or to fit, the page can end before the pane does.
+    const ends = await page.locator('.pdf-scroll').evaluate((e) => e.scrollTop + e.clientHeight >= e.scrollHeight - 2 || e.scrollTop <= 1);
+    check('the PDF keeps its place when the zoom changes', zoomed.slice(0, 3).every((d) => Math.abs(d) < 12) && (ends || Math.abs(zoomed[3]) < 12), JSON.stringify(zoomed));
+  }
+
+  await page.locator('.pdf-scroll').evaluate((e) => void (e.scrollTop = 0));
+
   // A word in a paragraph: the cursor lands on it.
   await clickWord(page, find(words, 'uniform'));
   await page.waitForTimeout(300);
@@ -212,9 +236,9 @@ const cursor = (page: Page) =>
   const inView = await page.locator('.blocks .b-circuit').evaluate((el) => {
     const r = el.getBoundingClientRect();
     const v = el.closest('.editor-scroll')!.getBoundingClientRect();
-    return r.top >= v.top && r.bottom <= v.bottom;
+    return { ok: r.top >= v.top && r.bottom <= v.bottom, at: [r.top, r.bottom, v.top, v.bottom] };
   });
-  check('the figure is brought into view', inView);
+  check('the figure is brought into view', inView.ok, JSON.stringify(inView.at));
 
   // From the text to the PDF.
   const oracle = page.locator('.blocks p.block', { hasText: 'Each iteration applies the oracle' });

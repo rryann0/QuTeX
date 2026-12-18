@@ -1,0 +1,51 @@
+// What a copy of a block can't share with the block it was copied from, when
+// both are in the document: its label, the name on a figure's marker lines,
+// and the file a Bloch sphere is drawn into. For Duplicate in the block menu
+// and for pasting.
+
+import { Fragment, Slice } from '@tiptap/pm/model';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import type { EditorState } from '@tiptap/pm/state';
+import { labelFor } from '../circuit/paste.ts';
+import { takenFigures } from './bloch.ts';
+import { takenLabels } from './circuits.ts';
+
+const LABELS = /[ \t]*\\label\{([^{}]*)\}/g;
+
+function copyOf(node: PMNode, labels: Set<string>, files: Set<string>): PMNode {
+  if (node.isText) return node;
+  const a = node.attrs;
+  const next: Record<string, unknown> = { ...a };
+  // A circuit, histogram or Bloch sphere gets a name of its own, as a new one
+  // does; any other block goes without a label.
+  if (typeof a.marker === 'string' && labels.has(a.marker)) {
+    const name = labelFor(a.marker.replace(/^fig:/, ''), labels);
+    labels.add(name);
+    next.marker = name;
+    if (a.label) next.label = name;
+  } else if (typeof a.label === 'string' && labels.has(a.label)) next.label = null;
+  if (node.type.name === 'equation' || node.type.name === 'raw') next.latex = (a.latex as string).replace(LABELS, (all, label: string) => (labels.has(label) ? '' : all));
+  if (node.type.name === 'bloch' && files.has(a.path as string)) {
+    const stem = (a.path as string).replace(/(-\d+)?\.pdf$/, '');
+    let n = 2;
+    while (files.has(`${stem}-${n}.pdf`)) n++;
+    next.path = `${stem}-${n}.pdf`;
+    files.add(next.path as string);
+  }
+  return node.type.create(next, copies(node.content, labels, files), node.marks);
+}
+
+function copies(content: Fragment, labels: Set<string>, files: Set<string>): Fragment {
+  const out: PMNode[] = [];
+  content.forEach((n) => void out.push(copyOf(n, labels, files)));
+  return Fragment.from(out);
+}
+
+// `content` as copies to put into `state`'s document.
+export const copiesFor = (state: EditorState, content: Fragment): Fragment => copies(content, takenLabels(state), new Set(takenFigures(state)));
+
+// A pasted slice, as it goes in: what it replaces is gone by then.
+export function copiedSlice(state: EditorState, slice: Slice): Slice {
+  const after = state.selection.empty ? state : state.apply(state.tr.deleteSelection());
+  return new Slice(copiesFor(after, slice.content), slice.openStart, slice.openEnd);
+}

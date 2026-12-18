@@ -21,6 +21,8 @@ import type { Macros } from '../latex/printed.ts';
 import { nodeData } from './convert.ts';
 import { enterCaption, pasteQasm } from './circuits.ts';
 import { enterTable } from './tables.ts';
+import { copiedSlice } from './copies.ts';
+import { pasteLatex } from './pasteLatex.ts';
 import { looksLikeQiskit } from '../circuit/qiskit.ts';
 import { fileSource } from '../file/images.ts';
 import type { ImageSource } from '../file/images.ts';
@@ -350,7 +352,17 @@ export function setFocusBlock(view: EditorView, focusId: string | null) {
     if (view.isDestroyed) return;
     const cur = currentKey.getState(view.state)!;
     if (cur.active && cur.focusId === focusId) return;
-    view.dispatch(view.state.tr.setMeta(currentKey, { active: true, focusId }).setMeta('addToHistory', false));
+    const tr = view.state.tr.setMeta(currentKey, { active: true, focusId }).setMeta('addToHistory', false);
+    // The document's selection goes to the block whose own field has the
+    // keyboard: a block inserted then goes after it, and undo comes back to it.
+    // ProseMirror leaves the field's own cursor alone while it lacks focus.
+    if (focusId)
+      tr.doc.descendants((node, pos) => {
+        if (node.attrs.id !== focusId) return !node.isTextblock;
+        if (!(tr.selection instanceof NodeSelection && tr.selection.from === pos)) tr.setSelection(NodeSelection.create(tr.doc, pos));
+        return false;
+      });
+    view.dispatch(tr);
   });
 }
 
@@ -535,6 +547,12 @@ function keysPlugin(storage: () => QutexStorage) {
         if (edge === null) return false;
         const $edge = state.doc.resolve(edge);
         const target = dir > 0 ? $edge.nodeAfter : $edge.nodeBefore;
+        // From one equation to the next, with no stop between them.
+        if (target && target.type.name !== 'raw' && target.isAtom && sel instanceof NodeSelection) {
+          event.preventDefault();
+          view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, dir > 0 ? edge : edge - target.nodeSize)).scrollIntoView());
+          return true;
+        }
         if (target?.type.name !== 'raw') return false;
         event.preventDefault();
         return enterNode(view, dir > 0 ? edge : edge - target.nodeSize, dir > 0 ? 'start' : 'end', s);
@@ -577,7 +595,8 @@ function openOnPress(storage: () => QutexStorage) {
 // A copied image pasted into the document goes into figures/ as a new file
 // and into a figure (his pick of 2026-12-06; the window does the copying).
 // OpenQASM pasted becomes circuit blocks (circuits.ts); Qiskit code pasted
-// asks first whether to run it for its circuits (the window asks).
+// asks first whether to run it for its circuits (the window asks). Text with
+// LaTeX in it is read as LaTeX (pasteLatex.ts).
 function pastePlugin(storage: () => QutexStorage) {
   return new Plugin({
     key: new PluginKey('pasteQasm'),
@@ -597,8 +616,13 @@ function pastePlugin(storage: () => QutexStorage) {
           qiskit.offer(text);
           return true;
         }
-        return pasteQasm(view, text, storage().note);
+        if (pasteQasm(view, text, storage().note)) return true;
+        // Copied in QuTeX: the blocks themselves come along.
+        if (event.clipboardData?.getData('text/html').includes('data-pm-slice')) return false;
+        return pasteLatex(view, text, storage().note);
       },
+      // A block moved by dragging is still the one block.
+      transformPasted: (slice, view) => (view.dragging?.move ? slice : copiedSlice(view.state, slice)),
     },
   });
 }

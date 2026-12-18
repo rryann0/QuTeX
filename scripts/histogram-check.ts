@@ -182,7 +182,7 @@ try {
     check('its caption says the counts are simulated', h?.caption === 'Simulated measurement counts for Figure 1, 1000 shots.' || /Simulated measurement counts for Figure/.test(h?.caption ?? ''), h?.caption);
     const hist = await block(page, 'fig:grover-2q-counts');
     check('its picture is drawn by TeX', await drawn(hist));
-    check('it says Figure 2 under the circuit’s Figure 1', (await hist.locator('.fig-caption .fl').innerText()).trim() === 'Figure 2:');
+    check('it says Figure 2 under the circuit’s Figure 1', (await hist.locator('.fig-caption').getAttribute('data-num')) === '2');
     const t = await tex(page);
     check('the file has the histogram after the circuit', t.indexOf('% begin histogram fig:grover-2q-counts from fig:grover-2q shots=1000 seed=1') > t.indexOf('% end circuit fig:grover-2q'));
     check('and pgfplots in the preamble', t.includes('\\usepackage{pgfplots}\n\\pgfplotsset{compat=1.18}'));

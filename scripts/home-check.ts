@@ -201,6 +201,15 @@ try {
     check('a sample opens, tagged as one', (await page.locator('.titlebar .docname').innerText()).includes('Sample'));
     await home(page);
     check('a file moved or deleted leaves Recent', !(await recentNames(page)).includes('gone.tex'), String(await recentNames(page)));
+    // Deleted by another app while Recent is in view: a click says so, and
+    // the row goes.
+    await inPage(page, (q) => q.fake.put('/Users/sample/gone.tex', '\\documentclass{article}\n\\begin{document}\nx\n\\end{document}\n'), null);
+    await inPage(page, (q) => q.open('/Users/sample/gone.tex'), null);
+    await home(page);
+    await inPage(page, (q) => q.fake.remove('/Users/sample/gone.tex'), null);
+    await page.locator('.recent button', { hasText: 'gone.tex' }).first().click();
+    await page.waitForFunction(() => ![...document.querySelectorAll('.recent .r-name')].some((e) => e.textContent === 'gone.tex'), null, { timeout: 3000 }).catch(() => {});
+    check('a click on a file since deleted says so and takes its row away', (await asked(page)).some((a) => a.includes('Couldn’t open')) && !(await recentNames(page)).includes('gone.tex'), `${await asked(page)} | ${await recentNames(page)}`);
     await page.locator('.recent button', { hasText: 'harmony.tex' }).click();
     await page.waitForSelector('.ProseMirror');
     check('a Recent row opens its file', (await titleShown(page)) === 'Harmony from Grover’s search');

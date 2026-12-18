@@ -70,4 +70,35 @@ describe('numbering', () => {
     expect(alignRows('A &= \\begin{pmatrix} 1 \\\\ 2 \\end{pmatrix} \\\\ B &= 0')).toHaveLength(2);
     expect(alignRows('a \\\\ b \\\\')).toHaveLength(2);
   });
+
+  it('letters sections after \\appendix as each class does', () => {
+    // pdfLaTeX's .aux and PDFs for these files (2026-12-18).
+    const of = (cls: string, app: string) => {
+      const d = readDocument(
+        [
+          `\\documentclass${cls}`,
+          '\\begin{document}',
+          '\\section{Intro}\\label{s}',
+          '\\begin{equation}a\\label{e}\\end{equation}',
+          'Text above it.',
+          app,
+          '\\section{First}\\label{a}',
+          '\\begin{equation}a\\label{ea}\\end{equation}',
+          '\\subsection{Sub}\\label{a1}',
+          '\\subsubsection{Subsub}\\label{a11}',
+          '\\section{Second}\\label{b}',
+          '\\end{document}',
+          '',
+        ].join('\n'),
+      );
+      const n = numbering(d.blocks, counting(d.preamble));
+      expect(d.blocks.filter((b) => b.kind === 'paragraph')).toHaveLength(1);
+      return { shown: [...n.heading.values()], labels: Object.fromEntries(n.labels) };
+    };
+    expect(of('{article}', '\\appendix')).toEqual({ shown: ['1', 'A', 'A.1', 'A.1.1', 'B'], labels: { s: '1', e: '1', a: 'A', ea: '2', a1: 'A.1', a11: 'A.1.1', b: 'B' } });
+    expect(of('{IEEEtran}', '\\appendices')).toEqual({ shown: ['I.', 'Appendix A', 'A.', '1)', 'Appendix B'], labels: { s: 'I', e: '1', a: 'A', ea: '2', a1: 'A-A', a11: 'A-A1', b: 'B' } });
+    expect(of('{IEEEtran}', '\\appendix')).toEqual({ shown: ['I.', 'A.', '1)'], labels: { s: 'I', e: '1', a: 'A', ea: '2', a1: 'A', a11: 'A1', b: 'A1' } });
+    expect(of('[reprint]{revtex4-2}', '\\appendix')).toEqual({ shown: ['I.', 'Appendix A:', '1.', 'a.', 'Appendix B:'], labels: { s: 'I', e: '1', a: 'A', ea: 'A1', a1: 'A\u20091', a11: 'A\u20091\u2009a', b: 'B' } });
+    expect(of('[reprint]{revtex4-2}', '\\appendix*').shown).toEqual(['I.', 'Appendix:', '1.', 'a.', 'Appendix:']);
+  });
 });

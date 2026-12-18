@@ -6,8 +6,8 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { SCALE } from './views/TexPicture.tsx';
-import { headingKey, onPrinted, printedOf } from './printed.ts';
+import { headingKey, onPrinted, pieceStyle, printedOf } from './printed.ts';
+import type { Printed } from './printed.ts';
 
 const key = new PluginKey('printedHeadings');
 
@@ -44,7 +44,7 @@ export const PrintedHeadings = Extension.create({
   },
 });
 
-function pieces(parts: { url: string; w: number; h: number }[]) {
+function pieces(parts: Printed['parts']) {
   const box = document.createElement('span');
   box.className = 'printed-pieces';
   box.contentEditable = 'false';
@@ -53,8 +53,7 @@ function pieces(parts: { url: string; w: number; h: number }[]) {
     img.src = p.url;
     img.alt = '';
     img.draggable = false;
-    img.style.width = `${p.w * SCALE}px`;
-    img.style.aspectRatio = `${p.w} / ${p.h}`;
+    for (const [name, value] of Object.entries(pieceStyle(p))) img.style.setProperty(name, value);
     box.append(img);
   }
   return box;
