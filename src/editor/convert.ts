@@ -33,6 +33,8 @@ export function inlineJSON(nodes: Inline[], extra: string[] = []): JSONContent[]
         return { type: 'math', attrs: { latex: n.latex, delim: n.delim }, ...m };
       case 'ref':
         return { type: 'ref', attrs: { command: n.command, key: n.key, notes: n.notes ?? [] }, ...m };
+      case 'tex':
+        return { type: 'tex', attrs: { latex: n.latex }, ...m };
     }
   });
 }
@@ -45,7 +47,7 @@ const paragraphJSON = (content: Inline[], runIn: Inline[] = []): JSONContent => 
 function listJSON(list: List, attrs: Record<string, unknown> = {}): JSONContent {
   return {
     type: 'list',
-    attrs: { ...attrs, style: list.style },
+    attrs: { ...attrs, style: list.style, options: list.options ?? null },
     content: list.items.map((item) => ({
       type: 'listItem',
       content: [paragraphJSON(item.content), ...(item.children ? [listJSON(item.children)] : [])],
@@ -212,6 +214,7 @@ export const imageAttrs = (b: Omit<ImageData, 'kind' | 'caption'>) => ({
   path: b.path,
   width: b.width,
   unit: b.unit,
+  options: b.options ?? null,
   centered: b.centered,
   captionAbove: b.captionAbove,
   label: b.label ?? null,
@@ -254,6 +257,8 @@ function inlineFrom(textblock: PMNode, runInAllowed: boolean): { runIn: Inline[]
     } else if (child.type.name === 'ref') {
       const notes = child.attrs.notes as string[];
       into.push({ type: 'ref', command: child.attrs.command, key: child.attrs.key, ...(notes.length ? { notes } : {}), marks });
+    } else if (child.type.name === 'tex') {
+      if ((child.attrs.latex as string).trim() !== '') into.push({ type: 'tex', latex: child.attrs.latex, marks });
     }
   });
   return { runIn: normalize(runIn), content: normalize(content) };
@@ -267,7 +272,7 @@ function listFrom(node: PMNode): List {
     const nested = item.childCount > 1 ? item.child(1) : null;
     items.push({ content: allInline(item.child(0)), ...(nested && { children: listFrom(nested) }) });
   });
-  return { style: node.attrs.style, items };
+  return { style: node.attrs.style, ...(node.attrs.options != null && node.attrs.style !== 'lettered' && { options: node.attrs.options as string }), items };
 }
 
 const withLabel = (label: unknown) => (typeof label === 'string' ? { label } : {});
@@ -345,6 +350,7 @@ export function nodeData(node: PMNode): BlockData | null {
         path: a.path,
         width: a.width,
         unit: a.unit,
+        ...(a.options != null && { options: a.options as string }),
         centered: a.centered,
         captionAbove: a.captionAbove,
         ...(caption.length && { caption }),
@@ -363,6 +369,7 @@ export function nodeData(node: PMNode): BlockData | null {
         path: a.path,
         width: a.width,
         unit: a.unit,
+        ...(a.options != null && { options: a.options as string }),
         centered: a.centered,
         captionAbove: a.captionAbove,
         ...(caption.length && { caption }),
@@ -447,6 +454,7 @@ function canonInline(nodes: Inline[]): unknown[] {
       if (prev?.t === 'text' && prev.m === m) prev.x += n.text;
       else out.push({ t: 'text', m, x: n.text });
     } else if (n.type === 'math') out.push({ t: 'math', m, x: n.latex, o: n.delim });
+    else if (n.type === 'tex') out.push({ t: 'tex', m, x: n.latex });
     else out.push({ t: 'ref', m, x: n.key, o: `${n.command}${(n.notes ?? []).map((t) => `[${t}]`).join('')}` });
   }
   for (const o of out) if (o.t === 'text') o.x = o.x.replace(/ {2,}/g, ' ');
@@ -454,7 +462,7 @@ function canonInline(nodes: Inline[]): unknown[] {
 }
 
 function canonList(l: List): unknown {
-  return [l.style, l.items.map((it) => [canonInline(it.content), it.children ? canonList(it.children) : null])];
+  return [l.style, l.options ?? null, l.items.map((it) => [canonInline(it.content), it.children ? canonList(it.children) : null])];
 }
 
 function canon(d: BlockData): string {
@@ -510,6 +518,7 @@ function canon(d: BlockData): string {
         d.path,
         d.width,
         d.unit,
+        d.options ?? null,
         d.centered,
         d.captionAbove,
         d.caption?.length ? canonInline(d.caption) : null,
@@ -526,6 +535,7 @@ function canon(d: BlockData): string {
         d.path,
         d.width,
         d.unit,
+        d.options ?? null,
         d.centered,
         d.captionAbove,
         d.caption?.length ? canonInline(d.caption) : null,

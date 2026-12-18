@@ -8,11 +8,19 @@
 
 import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
 import { NEW_CIRCUIT_QASM } from '../latex/circuit.ts';
+import type { AbstractEnv } from '../latex/model.ts';
 
 export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'front', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram', 'image', 'bloch', 'references', 'theorem', 'table'] as const;
 
 // The blocks that are figures with a caption typed under their picture.
 export const FIGURES = new Set(['circuit', 'histogram', 'image', 'bloch']);
+
+// What an abstract's kind is called in the window: \begin{abstract} and what
+// prints the same way (model.ts, ABSTRACT_ENVS).
+export const abstractName = (env: unknown): string => {
+  const kind = env as AbstractEnv | null;
+  return kind === 'IEEEkeywords' ? 'Keywords' : kind === 'acknowledgments' || kind === 'acknowledgements' ? 'Acknowledgments' : 'Abstract';
+};
 
 // What the left margin says next to the selected block.
 export function kindLabel(type: string, attrs: Record<string, unknown>): string {
@@ -28,7 +36,7 @@ export function kindLabel(type: string, attrs: Record<string, unknown>): string 
     case 'front':
       return 'Title';
     case 'abstract':
-      return attrs.env === 'IEEEkeywords' ? 'Keywords' : 'Abstract';
+      return abstractName(attrs.env);
     case 'theorem':
       // The kind's printed name comes with the numbers (plugins.ts); until
       // then, the environment's name.
@@ -151,8 +159,8 @@ const Abstract = Node.create({
   parseHTML: () => [{ tag: 'div[data-type="abstract"]', contentElement: '.ab-body' }],
   renderHTML: ({ node, HTMLAttributes }) => [
     'div',
-    mergeAttributes({ class: 'block b-abstract', 'data-type': 'abstract', 'data-kind': node.attrs.env === 'IEEEkeywords' ? 'Keywords' : 'Abstract' }, HTMLAttributes),
-    ['div', { class: 'h', contenteditable: 'false' }, node.attrs.env === 'IEEEkeywords' ? 'Index Terms' : 'Abstract'],
+    mergeAttributes({ class: 'block b-abstract', 'data-type': 'abstract', 'data-kind': abstractName(node.attrs.env) }, HTMLAttributes),
+    ['div', { class: 'h', contenteditable: 'false' }, node.attrs.env === 'IEEEkeywords' ? 'Index Terms' : abstractName(node.attrs.env)],
     ['div', { class: 'ab-body' }, 0],
   ],
 });
@@ -218,6 +226,7 @@ const List = Node.create({
         el.getAttribute('data-style') ?? (el.tagName === 'OL' ? 'numbered' : 'bullet'),
       renderHTML: (a) => ({ 'data-style': a.style }),
     },
+    options: { default: null, parseHTML: data('options'), renderHTML: (a) => (a.options != null ? { 'data-options': a.options } : {}) },
   }),
   parseHTML: () => [{ tag: 'ul' }, { tag: 'ol' }],
   renderHTML: ({ node, HTMLAttributes }) => [
@@ -347,6 +356,7 @@ const Image = Node.create({
     path: json('path', ''),
     width: json('width', 0.8),
     unit: json('unit', 'linewidth'),
+    options: json('options', null),
     centered: json('centered', true),
     captionAbove: json('captionAbove', false),
     label: json('label', null),
@@ -379,6 +389,7 @@ const Bloch = Node.create({
     path: json('path', ''),
     width: json('width', 0.45),
     unit: json('unit', 'linewidth'),
+    options: json('options', null),
     centered: json('centered', true),
     captionAbove: json('captionAbove', false),
     label: json('label', null),
@@ -516,7 +527,23 @@ const MathInline = Node.create({
   renderHTML: ({ HTMLAttributes }) => ['span', mergeAttributes({ 'data-type': 'math' }, HTMLAttributes)],
 });
 
-// \ref, \eqref and the citations: \cite, natbib's \citep, \citet and the
+// A piece of LaTeX in a line of text that the editor has no node for
+// (\SI{5}{\metre}, \footnote{…}, a comment at a line's end; v0.5 step 7), kept
+// as it is and drawn as printed where that can be worked out (TexView.tsx).
+const TexInline = Node.create({
+  name: 'tex',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: true,
+  addAttributes: () => ({
+    latex: { default: '', parseHTML: (el) => el.getAttribute('data-latex') ?? '', renderHTML: (a) => ({ 'data-latex': a.latex }) },
+  }),
+  parseHTML: () => [{ tag: 'span[data-type="tex"]' }],
+  renderHTML: ({ HTMLAttributes }) => ['span', mergeAttributes({ 'data-type': 'tex' }, HTMLAttributes)],
+});
+
+// \ref, \eqref, \cref, \Cref, \autoref and the citations: \cite, natbib's \citep, \citet and the
 // rest of its commands (with their notes in [ ], as LaTeX; a starred one
 // with its star, citet*), and \nocite (src/latex/cites.ts). What it shows comes from a decoration
 // (numbering in plugins.ts), drawn by CSS.
@@ -596,6 +623,7 @@ export const schemaExtensions = [
   TableCell,
   TableRoles,
   MathInline,
+  TexInline,
   Ref,
   RunIn, // first, so a run-in title made of several styles is one bold span
   Bold,

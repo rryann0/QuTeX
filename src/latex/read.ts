@@ -16,7 +16,8 @@
 //      theorem block for a theorem-like environment or proof (theorem.ts),
 //      its body read by these same rules, else a raw block.
 //   3. \[ … \]: an equation block.
-//   4. \section{…} and the like, alone on a line: a heading block. A
+//   4. \section{…} and the like, with nothing after it but its \label (there,
+//      in the title or alone on the next line): a heading block. A
 //      \paragraph{…} title starting a paragraph: that paragraph, with the
 //      title kept as its run-in title.
 //   5. \maketitle alone on a line: the title block. Lines of \title, \author
@@ -25,12 +26,14 @@
 //      and \bibliography{…} lines, or a \bibliography line alone: the
 //      References block (references.ts), as a thebibliography is in rule 2.
 //   6. Other lines are grouped into paragraphs, ending at a blank line or at
-//      a line where one of the above starts. A paragraph of inline markup only
-//      is a paragraph block; anything else is a raw block.
+//      a line where one of the above starts. One with text in it is a
+//      paragraph block, a command the editor doesn't know kept in its place as
+//      a piece of LaTeX (inline.ts); one of commands only, or with a display
+//      or a definition in it, is a raw block.
 
-import { newId } from './model.ts';
-import type { Block, BlockData, Gap, List, ListItem, TexDocument } from './model.ts';
-import { parseInline } from './inline.ts';
+import { ABSTRACT_ENVS, newId } from './model.ts';
+import type { AbstractEnv, Block, BlockData, Gap, Inline, List, ListItem, TexDocument } from './model.ts';
+import { hasText, namesIn, normalize, parseInline, withNames } from './inline.ts';
 import { readCircuit } from './circuit.ts';
 import { readHistogram } from './histogram.ts';
 import { readImage } from './image.ts';
@@ -87,6 +90,15 @@ const EQUATION_ENVS: Record<string, { env: 'equation' | 'align'; numbered: boole
 
 const LABEL_LINE = /^\s*\\label\{([^{}\\%]*)\}\s*$/;
 
+// A heading's title with the \label in it taken out; null nodes when it has
+// more than one.
+function labelOut(title: Inline[]): { nodes: Inline[] | null; label?: string } {
+  const labels = title.flatMap((n) => (n.type === 'tex' ? (/^\\label\{([^{}\\%]*)\}$/.exec(n.latex)?.[1] ?? []) : []));
+  if (!labels.length) return { nodes: title };
+  if (labels.length > 1) return { nodes: null };
+  return { nodes: normalize(title.filter((n) => n.type !== 'tex' || !n.latex.startsWith('\\label{'))), label: labels[0] };
+}
+
 // The lines of an environment's contents, without the rest of the \begin line
 // and the indent before \end when those are blank.
 function innerLines(inner: string): string[] {
@@ -128,12 +140,12 @@ function equationData(envName: string, inner: string): BlockData | null {
   return { kind: 'equation', env: kind.env, numbered: kind.numbered, latex, ...(label !== undefined && { label }) };
 }
 
-function abstractData(inner: string, env?: 'IEEEkeywords'): BlockData | null {
+function abstractData(inner: string, env?: AbstractEnv): BlockData | null {
   const paragraphs = [];
   for (const part of inner.split(/\r?\n(?:[ \t]*\r?\n)+/)) {
     if (isBlank(part)) continue;
-    const content = parseInline(part);
-    if (!content) return null;
+    const content = parseInline(part.replace(/\r?\n[ \t]*$/, ''));
+    if (!content || !hasText(content)) return null;
     paragraphs.push(content);
   }
   return { kind: 'abstract', paragraphs, ...(env && { env }) };
@@ -159,6 +171,7 @@ function theoremData(env: string, inner: string): BlockData | null {
 }
 
 const LETTERED = '[label=(\\alph*)]';
+const SPACING = /^\s*(?:(?:nosep|noitemsep|(?:leftmargin|rightmargin|itemsep|topsep|parsep|partopsep|itemindent|labelsep|labelwidth|labelindent|listparindent|align|wide)\s*(?:=\s*[^,=[\]{}]+)?)\s*(?:,\s*|$))+$/;
 
 // A list environment's contents: \item after \item, each holding inline
 // markup and, at its end, at most one nested list.
@@ -169,7 +182,14 @@ function listData(envName: string, s: string, innerStart: number, innerEnd: numb
     style = 'lettered';
     pos += LETTERED.length;
   }
-  if (s[pos] === '[') return null;
+  // enumitem's settings that only move the items; another label stays raw.
+  let options: string | undefined;
+  if (style !== 'lettered' && s[pos] === '[') {
+    const close = s.indexOf(']', pos);
+    options = s.slice(pos + 1, close);
+    if (close < 0 || !SPACING.test(options)) return null;
+    pos = close + 1;
+  } else if (s[pos] === '[') return null;
   const items: ListItem[] = [];
   pos = skipSpace(s, pos, innerEnd);
   while (pos < innerEnd) {
@@ -181,7 +201,7 @@ function listData(envName: string, s: string, innerStart: number, innerEnd: numb
     items.push(item.item);
     pos = item.next;
   }
-  return { style, items };
+  return { style, ...(options !== undefined && { options }), items };
 }
 
 function skipSpace(s: string, i: number, to: number): number {
@@ -197,7 +217,11 @@ function readItem(s: string, from: number, to: number): { item: ListItem; next: 
   let next = to;
   while (i < to) {
     const c = s[i];
-    if (c === '%') return null;
+    if (c === '%') {
+      // A comment: kept as a piece of the item's text (inline.ts).
+      i = lineContentEnd(s, i);
+      continue;
+    }
     if (c === '{') depth++;
     else if (c === '}') depth--;
     else if (c === '\\') {
@@ -335,7 +359,7 @@ class BodyReader {
       let data: BlockData | null = null;
       if (name in EQUATION_ENVS) data = equationData(name, this.s.slice(afterBegin, end.start));
       else if (name === 'abstract') data = abstractData(this.s.slice(afterBegin, end.start));
-      else if (name === 'IEEEkeywords') data = abstractData(this.s.slice(afterBegin, end.start), 'IEEEkeywords');
+      else if ((ABSTRACT_ENVS as readonly string[]).includes(name)) data = abstractData(this.s.slice(afterBegin, end.start), name as AbstractEnv);
       else if (name === 'itemize' || name === 'enumerate') {
         const list = listData(name, this.s, afterBegin, end.start);
         if (list) data = { kind: 'list', list };
@@ -376,15 +400,20 @@ class BodyReader {
         if (found) return found;
       }
       const m = HEADING.exec(t);
-      if (!m || close === null || last !== i) return this.raw(i, last);
-      const content = parseInline(this.s.slice(open + 1, close));
-      const rest = this.s.slice(close + 1, this.lines[i].contentEnd);
-      const label = /^\\label\{([^{}\\%]*)\}\s*$/.exec(rest);
-      if (!content || content.length === 0 || (!isBlank(rest) && !label)) return this.raw(i, last);
+      if (!m || close === null) return this.raw(i, last);
+      const title = parseInline(this.s.slice(open + 1, close));
+      const rest = this.s.slice(close + 1, this.lines[last].contentEnd);
+      const after = LABEL_LINE.exec(rest);
+      if (!title || (!isBlank(rest) && !after)) return this.raw(i, last);
+      // Its label: after it, in its title, or alone on the next line.
+      const inside = labelOut(title);
+      const below = !after && !inside.label && last + 1 < this.lines.length ? LABEL_LINE.exec(this.text(last + 1)) : null;
+      if (!inside.nodes || !hasText(inside.nodes) || !inside.nodes.length || (after && inside.label)) return this.raw(i, last);
+      const label = after?.[1] ?? inside.label ?? below?.[1];
       const level = (['section', 'subsection', 'subsubsection'].indexOf(m[1]) + 1) as 1 | 2 | 3;
       return {
-        last,
-        data: { kind: 'heading', level, numbered: m[2] !== '*', content, ...(label && { label: label[1] }) },
+        last: below ? last + 1 : last,
+        data: { kind: 'heading', level, numbered: m[2] !== '*', content: inside.nodes, ...(label !== undefined && { label }) },
       };
     }
 
@@ -435,7 +464,7 @@ class BodyReader {
     const j = this.paragraphEnd(i);
     const src = this.s.slice(this.lines[i].start, this.lines[j].contentEnd);
     const content = parseInline(src);
-    return content && content.length ? { last: j, data: { kind: 'paragraph', content } } : this.raw(i, j);
+    return content && content.length && hasText(content) ? { last: j, data: { kind: 'paragraph', content } } : this.raw(i, j);
   }
 }
 
@@ -477,14 +506,14 @@ export function readDocument(input: string): TexDocument {
   const begin = findToken(text, '\\begin{document}');
   if (begin === null) {
     const { blocks, trailing } = readBody(text, true, theoremsOf(null));
-    return { bom, preamble: null, blocks, trailing, end: '', newline };
+    return { bom, preamble: null, blocks, trailing, end: '', newline, letters: /[\u00c0-\u1fff\u2c00-\ufffd]/.test(text) };
   }
   let preambleEnd = begin + '\\begin{document}'.length;
   const lineEnd = lineContentEnd(text, preambleEnd);
   if (/^[ \t]*(%.*)?$/.test(text.slice(preambleEnd, lineEnd))) preambleEnd = lineEnd;
   const endDoc = findEnvEnd(text, preambleEnd, 'document');
   const endStart = endDoc ? endDoc.start : text.length;
-  const { blocks, trailing } = readBody(text.slice(preambleEnd, endStart), false, theoremsOf(text.slice(0, preambleEnd)));
+  const { blocks, trailing } = withNames(namesIn(text.slice(0, preambleEnd)), () => readBody(text.slice(preambleEnd, endStart), false, theoremsOf(text.slice(0, preambleEnd))));
   return {
     bom,
     preamble: text.slice(0, preambleEnd),

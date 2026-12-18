@@ -47,6 +47,7 @@ export const CITE_COMMANDS = [
   'Citealt*',
   'Citealp*',
   'Citeauthor*',
+  'onlinecite', // REVTeX's
 ] as const;
 export type CiteCommand = (typeof CITE_COMMANDS)[number];
 export const isCite = (command: string): command is CiteCommand => (CITE_COMMANDS as readonly string[]).includes(command);
@@ -492,6 +493,7 @@ const KINDS: Record<string, Pick<Kind, 'paren' | 'ctype' | 'brackets'>> = {
   citeyear: { paren: false, ctype: 'year', brackets: false },
   citeyearpar: { paren: true, ctype: 'year', brackets: true },
   citenum: { paren: true, ctype: 'cite', brackets: false },
+  onlinecite: { paren: true, ctype: 'cite', brackets: false }, // REVTeX: \citealp, on the line where the numbers are raised
 };
 
 function kindOf(command: string, notes: number, style: CiteStyle): Kind | null {
@@ -621,7 +623,7 @@ export function citeText(c: Cite, entries: Map<string, CiteEntry> | null, style:
   // after; REVTeX's print no prenote and the postnote in ( ). \citenum is
   // never raised.
   if (numbers && p.superscript) {
-    if (k.num) return tidy({ text: body, known: true });
+    if (k.num || c.command === 'onlinecite') return tidy({ text: `${pre ? pre + ' ' : ''}${body}${post ? p.notesep + post : ''}`, known: true });
     if (style.revtex) return tidy({ text: `${body}${post ? ` (${post})` : ''}`, known: true, superscript: true });
     return tidy({ text: `${pre}${body}${post ? ' ' + post : ''}`, known: true, superscript: true });
   }

@@ -24,18 +24,23 @@ export type Mark = 'bold' | 'italic' | 'emph';
 export type Inline =
   | { type: 'text'; text: string; marks: Mark[] }
   | { type: 'math'; latex: string; delim: 'dollar' | 'paren'; marks: Mark[] }
-  | { type: 'ref'; command: RefCommand; key: string; notes?: string[]; marks: Mark[] };
+  | { type: 'ref'; command: RefCommand; key: string; notes?: string[]; marks: Mark[] }
+  // LaTeX the editor has no node for, kept in its place in the text
+  // (\SI{5}{\metre}, \footnote{…}); a comment ends with its line break.
+  | { type: 'tex'; latex: string; marks: Mark[] };
 
-// \ref, \eqref, and the citations (docs/SPEC.md, "Citations";
+// \ref, \eqref, cleveref's \cref and \Cref, hyperref's \autoref
+// (src/latex/crossref.ts), and the citations (docs/SPEC.md, "Citations";
 // src/latex/cites.ts): \cite, and natbib's \citep, \citet and the rest
 // (a starred one with its star, citet*), which may have notes,
 // \cite[p.~3]{key} or \citep[see][p.~3]{key}, kept as LaTeX; and \nocite,
 // which prints nothing.
-export type RefCommand = 'ref' | 'eqref' | CiteCommand;
+export type RefCommand = 'ref' | 'eqref' | 'cref' | 'Cref' | 'autoref' | CiteCommand;
 
 export type ListStyle = 'bullet' | 'numbered' | 'lettered';
 export interface List {
   style: ListStyle;
+  options?: string; // enumitem's spacing settings as read, without brackets: leftmargin=2em, nosep
   items: ListItem[];
 }
 export interface ListItem {
@@ -50,14 +55,18 @@ export interface BlockBase {
   sourceBefore?: string; // exact text between this block and the one above, as read
 }
 
+export const ABSTRACT_ENVS = ['IEEEkeywords', 'abstract*', 'acknowledgments', 'acknowledgements'] as const;
+export type AbstractEnv = (typeof ABSTRACT_ENVS)[number];
+
 export type BlockData =
   | { kind: 'title' }
   // The title, authors and date set after \begin{document} (front.ts), as
   // IEEE's and APS's templates do, through \maketitle when it follows: kept
   // as LaTeX, drawn as the title block.
   | { kind: 'front'; latex: string }
-  // env: IEEEkeywords for IEEE's keywords, which print as the abstract does.
-  | { kind: 'abstract'; paragraphs: Inline[][]; env?: 'IEEEkeywords' }
+  // env: what isn't \begin{abstract} but is text under a heading of its own
+  // the same way: IEEE's keywords, Optica's abstract*, REVTeX's acknowledgments.
+  | { kind: 'abstract'; paragraphs: Inline[][]; env?: AbstractEnv }
   | { kind: 'heading'; level: 1 | 2 | 3; numbered: boolean; content: Inline[]; label?: string }
   // runIn: a \paragraph{…} title the paragraph starts with, printed in bold
   // at the start of its first line.
@@ -121,6 +130,7 @@ export interface ImageData {
   kind: 'image';
   path: string; // as \includegraphics names it: figures/setup.pdf, ../plots/a.png, or no extension
   width: number | null; // a share of `unit`; null: no width given, so the image's own size
+  options?: string; // \includegraphics' other options as read: scale=0.8, keepaspectratio
   unit: WidthUnit; // kept as the file has it: \textwidth isn't \linewidth in a two-column page's figure
   centered: boolean; // \centering
   captionAbove: boolean; // the caption (and label) before the image, as some papers set them
@@ -211,6 +221,7 @@ export interface TexDocument {
   trailing: string; // exact text between the last block and `end`
   end: string; // \end{document} and everything after it; '' when absent
   newline: '\n' | '\r\n'; // used for text written fresh
+  letters?: boolean; // a file without a preamble had letters like ö typed in it
 }
 
 let lastId = 0;

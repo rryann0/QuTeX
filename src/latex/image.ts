@@ -11,15 +11,17 @@
 // It has no marker lines: any figure holding only these (in this order, or
 // with the caption and label above the image, and \centering optional) reads
 // as one, so the figures in papers written elsewhere become image blocks. The
-// width may be a share of \linewidth, \textwidth or \columnwidth, or left out.
-// Anything more (a second image, other options, a comment, a blank line, a
-// \label before its \caption) keeps the figure raw LaTeX, so writing it fresh
-// never changes what the PDF shows.
+// width may be a share of \linewidth, \textwidth or \columnwidth, or left out;
+// scale= is kept, and a label in the caption is the figure's. Anything more (a
+// second image, options the editor doesn't draw, as a turned or cropped image,
+// a comment, a blank line, a \label before its \caption) keeps the figure raw
+// LaTeX, so writing it fresh never changes what the PDF shows.
 
 import type { ImageData, Inline, WidthUnit } from './model.ts';
 import type { Package } from './preamble.ts';
 import { parseInline, writeInline } from './inline.ts';
 import { matchBrace } from './scan.ts';
+import { LABEL_IN_CAPTION } from './table.ts';
 
 export const IMAGE_PACKAGES: Package[] = ['graphicx'];
 
@@ -44,9 +46,10 @@ export function imageLatex(b: ImageData, nl: string): string {
   const env = b.wide ? 'figure*' : 'figure';
   const lines = [`\\begin{${env}}${b.placement === null ? '' : `[${b.placement}]`}`];
   if (b.centered) lines.push('  \\centering');
-  const graphic = `  \\includegraphics${b.width === null ? '' : `[width=${widthLatex(b.width, b.unit)}]`}{${b.path}}`;
+  const options = [...(b.width === null ? [] : [`width=${widthLatex(b.width, b.unit)}`]), ...(b.options ? [b.options] : [])].join(',');
+  const graphic = `  \\includegraphics${options && `[${options}]`}{${b.path}}`;
   const below: string[] = [];
-  if (b.caption?.length) below.push(`  \\caption{${writeInline(b.caption)}}`);
+  if (b.caption?.length) below.push(`  \\caption{${writeInline(b.caption, nl)}}`);
   if (b.label !== undefined) below.push(`  \\label{${b.label}}`);
   lines.push(...(b.captionAbove ? [...below, graphic] : [graphic, ...below]));
   lines.push(`\\end{${env}}`);
@@ -54,6 +57,7 @@ export function imageLatex(b: ImageData, nl: string): string {
 }
 
 const WIDTH = /^\s*width\s*=\s*(\d*\.?\d+)?\s*\\(linewidth|textwidth|columnwidth)\s*$/;
+const SCALE = /^scale\s*=\s*(\d*\.?\d+)$/;
 const PATH = /^[^\\{}%\n]+$/;
 const LABEL = /^[^{}\\%]*$/;
 
@@ -66,6 +70,7 @@ export function readImage(env: 'figure' | 'figure*', placement: string | null, i
   let path = '';
   let width: number | null = null;
   let unit: WidthUnit = 'linewidth';
+  let options = '';
   let captionLatex: string | null = null;
   let label: string | undefined;
   let i = 0;
@@ -94,11 +99,18 @@ export function readImage(env: 'figure' | 'figure*', placement: string | null, i
       if (inner[at] === '[') {
         const close = inner.indexOf(']', at);
         if (close < 0) return null;
-        const m = WIDTH.exec(inner.slice(at + 1, close));
-        if (!m) return null;
-        width = m[1] === undefined ? 1 : Number(m[1]);
-        unit = m[2] as WidthUnit;
-        if (!(width > 0)) return null;
+        const given = inner.slice(at + 1, close);
+        const rest: string[] = [];
+        for (const o of given.split(',').map((x) => x.trim()).filter(Boolean)) {
+          const m: RegExpExecArray | null = width === null ? WIDTH.exec(o) : null;
+          if (m) {
+            width = m[1] === undefined ? 1 : Number(m[1]);
+            unit = m[2] as WidthUnit;
+            if (!(width > 0)) return null;
+          } else if (SCALE.test(o) || o === 'keepaspectratio') rest.push(o);
+          else return null;
+        }
+        options = rest.join(',');
         at = close + 1;
       }
       const arg = argument(at);
@@ -112,6 +124,12 @@ export function readImage(env: 'figure' | 'figure*', placement: string | null, i
       if (!arg) return null;
       captionLatex = arg.text;
       order.push('caption');
+      const inside = LABEL_IN_CAPTION.exec(captionLatex);
+      if (inside) {
+        captionLatex = captionLatex.slice(0, inside.index) + captionLatex.slice(inside.index + inside[0].length);
+        label = inside[1] ?? inside[2];
+        order.push('label');
+      }
       i = arg.next;
     } else if (name === 'label') {
       if (order.includes('label')) return null;
@@ -139,6 +157,7 @@ export function readImage(env: 'figure' | 'figure*', placement: string | null, i
     path,
     width,
     unit,
+    ...(options && { options }),
     centered: order[0] === 'centering',
     captionAbove,
     ...(caption?.length && { caption }),
@@ -147,6 +166,9 @@ export function readImage(env: 'figure' | 'figure*', placement: string | null, i
     wide: env === 'figure*',
   };
 }
+
+// How much \includegraphics' own scale= makes the image of its natural size.
+export const imageScale = (options: string | null | undefined): number => Number((options ?? '').split(',').map((o) => SCALE.exec(o.trim())?.[1]).find(Boolean) ?? 1);
 
 // ---- Files ------------------------------------------------------------------------
 

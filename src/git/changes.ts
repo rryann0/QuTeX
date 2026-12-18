@@ -65,7 +65,7 @@ export function names(doc: TexDocument): { name: string; kind: string }[] {
       case 'front':
         return { name: 'the title block', kind: 'title block' };
       case 'abstract':
-        return { name: b.env ? 'the keywords' : 'the abstract', kind: 'abstract' };
+        return { name: b.env === 'IEEEkeywords' ? 'the keywords' : b.env?.startsWith('ack') ? 'the acknowledgments' : 'the abstract', kind: 'abstract' };
       case 'paragraph':
         return { name: under('paragraph'), kind: 'paragraph' };
       case 'equation': {

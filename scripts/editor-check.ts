@@ -1193,6 +1193,50 @@ try {
   await page.getByRole('button', { name: 'Show right pane' }).click();
   check('and Show right pane brings the PDF back', (await page.locator('.rightpane').count()) === 1);
   await page.getByRole('radio', { name: 'Page' }).click();
+
+  // LaTeX kept as a piece of a line of text (v0.5 step 7): drawn as printed,
+  // opened by a click or ↩, written back, and its numbers kept up to date.
+  {
+    const PIECES = load('pieces.tex');
+    const piece = (t: string) => page.locator('.tex-piece', { hasText: t }).first();
+    const field = page.locator('.tex-piece .tex-input');
+    const saved = async () => (await tex(page)).replace(/\s+/g, ' ');
+    await open(page, 'pieces.tex');
+    check('pieces: the file comes back byte for byte', (await tex(page)) === PIECES, firstDiff(await tex(page), PIECES));
+    check('pieces: \\SI{24.0}{\\micro\\second} is drawn', (await piece('24.0').getAttribute('data-look')) === 'drawn' && /^24\.0[µμ]s$/.test((await piece('24.0').innerText()).replace(/\s/g, '')), await piece('24.0').innerText());
+    check('pieces: the file’s own \\qpu{A} is drawn', (await piece('qpu-A').locator('.p-sc').count()) === 1);
+    check('pieces: a footnote and a comment are tags', (await page.locator('.tex-piece[data-look="tag"]', { hasText: /footnote|% a comment/ }).count()) === 2);
+    const nums = await page.locator('.ref').evaluateAll((els) => els.map((e) => e.getAttribute('data-num')));
+    check('pieces: \\cref, \\Cref and \\autoref show their names', ['section\u00a01', 'eqs.\u00a0(1) and\u00a0(2)', 'fig.\u00a01', 'Theorem\u00a01', 'Equation\u00a0(2)', 'Figure\u00a01', 'section\u00a02'].join() === nums.join(), nums.join());
+    await piece('24.0').click();
+    check('pieces: a click opens its LaTeX', (await field.inputValue()) === '\\SI{24.0}{\\micro\\second}' && (await active(page)).includes('tex-input'));
+    await field.fill('\\SI{36.0}{\\micro\\second}');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type(' now');
+    check('pieces: ↩ closes it, and typing goes on after it', (await saved()).includes('time is \\SI{36.0}{\\micro\\second} now on \\qpu{A}'), await saved());
+    check('pieces: the comment in the same paragraph still ends its line', /% a comment\n\\label\{here\}It rises/.test(await tex(page)), await tex(page));
+    const before = await tex(page);
+    await piece('36.0').click();
+    await field.fill('\\SI{36.0}{\\micro');
+    check('pieces: an open brace is marked and stays out of the document', (await field.getAttribute('aria-invalid')) === 'true' && (await tex(page)) === before);
+    await page.keyboard.press('Enter');
+    check('pieces: and ↩ keeps it open until it is closed', (await field.count()) === 1);
+    await field.fill('a $x$ \\textbf{b}');
+    await page.keyboard.press('Escape');
+    check('pieces: text typed in its place becomes text', (await saved()).includes('time is a $x$ \\textbf{b} now'), await saved());
+    await page.locator('.tex-piece[data-look="tag"]', { hasText: '% a comment' }).click();
+    await field.fill('');
+    await page.keyboard.press('Backspace');
+    check('pieces: Backspace in an empty one removes it', !(await tex(page)).includes('% a comment') && (await field.count()) === 0);
+    await cursorAt(page, ' now on ');
+    await page.keyboard.press('ArrowRight');
+    check('pieces: → selects a piece', (await selected(page)).node === 'tex', JSON.stringify(await selected(page)));
+    await page.keyboard.press('Enter');
+    check('pieces: and ↩ opens it', (await field.count()) === 1 && (await field.inputValue()) === '\\qpu{A}');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.type('x');
+    check('pieces: ← at its start leaves it, the cursor before it', (await saved()).includes('now on x\\qpu{A}'), await saved());
+  }
 } finally {
   await browser.close();
   await server.close();

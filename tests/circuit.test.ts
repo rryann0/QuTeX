@@ -269,8 +269,7 @@ describe('a circuit figure read back', () => {
   it('leaves as raw LaTeX what can’t be a circuit block', () => {
     // OpenQASM it can't read
     expect(read(SAMPLE_FIGURE.replace('% measure q -> c;', '% measure q -> c;\n% if (c==1) x q[0];'))).toBeNull();
-    // a caption with more than a paragraph's inline markup
-    expect(read(SAMPLE_FIGURE.replace("Grover's search", '\\textsc{Grover} search'))).toBeNull();
+    // a short caption
     expect(read(SAMPLE_FIGURE.replace('\\caption{', '\\caption[Short]{'))).toBeNull();
     // no figure
     expect(read(SAMPLE_FIGURE.replace(/\{figure\}/g, '{center}'))).toBeNull();

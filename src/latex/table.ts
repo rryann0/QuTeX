@@ -100,7 +100,7 @@ const SPACING = new RegExp(`^\\\\(?:setlength|renewcommand|def)\\s*(?:\\{\\s*\\\
 const LABEL = /^[^{}\\%]*$/;
 // A label at the end or the start of the caption's text, as papers put
 // them: \caption{Gates.\label{tab:gates}}, \caption{\label{tab:gates}Gates.}.
-const LABEL_IN_CAPTION = /\s*\\label\{([^{}\\%]*)\}\s*$|^\s*\\label\{([^{}\\%]*)\}\s*/;
+export const LABEL_IN_CAPTION = /\s*\\label\{([^{}\\%]*)\}\s*$|^\s*\\label\{([^{}\\%]*)\}\s*/;
 
 // The table for a table environment's contents (between its \begin line's
 // placement and \end), or why it stays raw LaTeX.
@@ -389,7 +389,7 @@ function readBody(body: string, columns: number): Read<{ rows: TableRow[]; rules
     let from = textAt;
     for (const c of [...cellCuts, { at: end }]) {
       const latex = body.slice(from, c.at).trim();
-      const content = parseInline(latex);
+      const content = parseInline(latex, 'strict');
       cells.push(content ? { content } : { latex });
       from = c.at + 1;
     }
@@ -464,7 +464,7 @@ export function tableLatex(t: TableData, nl: string): string {
   for (const piece of t.frame) {
     if (piece === 'centering') lines.push('  \\centering');
     else if (piece === 'caption') {
-      if (t.caption?.length) lines.push(`  \\caption{${writeInline(t.caption)}}`);
+      if (t.caption?.length) lines.push(`  \\caption{${writeInline(t.caption, nl)}}`);
     } else if (piece === 'label') {
       if (t.label !== undefined) lines.push(`  \\label{${t.label}}`);
     } else if (piece === 'tabular') {

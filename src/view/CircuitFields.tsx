@@ -260,7 +260,7 @@ export function FigureFields({ editor, attrs }: { editor: Editor; attrs: FigureA
 
 // Why a caption typed as LaTeX can't go into the figure yet.
 function captionProblem(v: string): string | null {
-  return fieldProblem(v) ?? (parseInline(v) ? null : 'QuTeX can’t show this caption under the picture yet. Use text, $…$ math, \\textbf, \\emph and \\ref.');
+  return fieldProblem(v) ?? (parseInline(v) ? null : 'LaTeX can’t take this in a caption: an &, _ or ^ outside $…$, an open $, or a display. Write \\& or \\_ for the character.');
 }
 
 export function CaptionField({ editor, id, caption }: { editor: Editor; id: string; caption: string }) {

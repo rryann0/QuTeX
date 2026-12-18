@@ -1,0 +1,47 @@
+% Sample text, made up to show how other people write LaTeX.
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amsthm,braket,siunitx,xcolor,enumitem}
+\usepackage{hyperref}
+\usepackage[capitalise]{cleveref}
+\newtheorem{theorem}{Theorem}
+\newcommand{\Grover}{\textsc{Grover}}
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+\title{Grover's search, a sample page}
+\author{[Author]}
+\date{}
+\begin{document}
+\maketitle
+
+\section{Introduction} \label{sec:intro}
+Grover's search finds a marked item among $N$ with about $\sqrt{N}$ queries, where
+checking items one by one takes about $N/2$.\footnote{On average, when each item is
+equally likely.} We write \Grover{} for the circuit of \cref{sec:circuit}, whose
+oracle marks $\ket{11}$. % TODO: say what an oracle is
+The state is a vector in a Hilbert space, after Schr\"{o}dinger and von Neumann.
+
+\section{The circuit on two
+  qubits}\label{sec:circuit}
+\noindent The oracle flips the sign of the marked state, \textit{i.e.}\ of $\ket{11}$:
+\begin{equation}\label{eq:oracle}
+  O\ket{x} = (-1)^{f(x)}\ket{x}.
+\end{equation}
+By \cref{eq:oracle,eq:diffusion} one round is enough for $N = 4$ \todo{check}. A
+sample gate time is \SI{35}{\nano\second}, and {\bf two} such gates fit in
+\SI{70}{\nano\second}; see also \autoref{sec:intro}.
+\begin{equation}\label{eq:diffusion}
+  D = 2\ket{s}\bra{s} - I
+\end{equation}
+
+\begin{itemize}[nosep]
+  \item Prepare $\ket{s}$ with \texttt{H} on every qubit.
+  \item Apply $O$, then $D$. % once is enough here
+\end{itemize}
+
+\begin{theorem}\label{thm:round}
+  For $N = 4$, one round of \Grover{} gives the marked item with certainty.
+\end{theorem}
+
+\Cref{thm:round} is the case \emph{everyone} draws first.
+
+\end{document}

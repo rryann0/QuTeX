@@ -1,13 +1,15 @@
 // Counts what the papers fetched by fetch.ts use (docs/DECISIONS.md,
 // 2026-12-08): theorem-like environments (which kinds, how they are numbered
 // and styled, what their bodies hold), proofs, tables, and what the app's
-// reader leaves as raw LaTeX. Reads `arxiv/` only; prints a report.
+// reader leaves as raw LaTeX, by blocks and by words (the words over the main
+// file and the files it \input's). Reads `arxiv/` only; prints a report.
 //
 //   node scripts/arxiv/count.ts [--json]
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { readDocument } from '../../src/latex/read.ts';
+import type { Block } from '../../src/latex/model.ts';
 import { findEnvEnd, readEnvName } from '../../src/latex/scan.ts';
 import { readTableWhy } from '../../src/latex/table.ts';
 
@@ -68,7 +70,28 @@ const t = {
   setups: new Tally(), // class and theorem package, papers with theorems
   schemes: new Tally(), // how a paper's \newtheorem lines number, together
   rawCmds: new Tally(), // commands in theorem and proof paragraphs left raw
+  rawWords: new Tally(), // words (not blocks) in raw blocks, by how they start
 };
+const words = { all: 0, raw: 0 };
+// The words a reader would see: LaTeX's commands, comments and pictures out.
+const wordsIn = (latex: string) =>
+  uncomment(latex)
+    .replace(/\\begin\{(tikzpicture|quantikz|algorithmic|lstlisting|verbatim)\}[^]*?\\end\{\1\}/g, '')
+    .replace(/\\[A-Za-z@]+\*?/g, ' ')
+    .match(/[A-Za-z]{2,}/g)?.length ?? 0;
+function countWords(blocks: Block[], paper: string) {
+  for (const b of blocks) {
+    if (b.kind === 'theorem') {
+      countWords(b.blocks, paper);
+      continue;
+    }
+    const n = wordsIn(b.source ?? '');
+    words.all += n;
+    if (b.kind !== 'raw') continue;
+    words.raw += n;
+    t.rawWords.add(/^\\begin\{[^}]+\}/.exec(b.latex.trimStart())?.[0] ?? 'text and commands', paper, n);
+  }
+}
 const theoremPapers = new Set<string>();
 let theoremInstances = 0;
 let proofInstances = 0;
@@ -200,6 +223,16 @@ for (const p of papers) {
       if ('data' in r) for (const row of r.data.rows) for (const c of row.cells) t.tableCells.add('latex' in c ? 'LaTeX kept' : 'inline markup', p.id);
     }
 
+  // The words, over the main file and the files it takes in.
+  const taken = new Set([main]);
+  for (const { s } of taken)
+    for (const m of uncomment(s).matchAll(/\\(?:input|include|subfile)\s*\{([^}]+)\}/g)) {
+      const name = join(dir, m[1].trim());
+      const hit = files.find((x) => x.f === name || x.f === `${name}.tex`);
+      if (hit && !/\\begin\{(tikzpicture|quantikz)\}/.test(hit.s)) taken.add(hit);
+    }
+  for (const { s } of taken) countWords(readDocument(s).blocks, p.id);
+
   // What the app reads the main file as.
   const doc = readDocument(main.s);
   for (const b of doc.blocks) {
@@ -218,11 +251,13 @@ const report = {
   theoremPapers: theoremPapers.size,
   theoremInstances,
   proofInstances,
+  words,
   ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.rows()])),
 };
 if (asJson) console.log(JSON.stringify(report, null, 2));
 else {
   console.log(`${papers.length} papers; ${theoremPapers.size} define theorem-like environments; ${theoremInstances} theorem-like environments and ${proofInstances} proofs used.`);
+  console.log(`${words.raw} of ${words.all} words in raw LaTeX: ${((100 * words.raw) / words.all).toFixed(1)}%`);
   for (const [name, tally] of Object.entries(t)) {
     console.log(`\n${name} (papers, uses)`);
     for (const r of tally.rows().slice(0, 40)) console.log(`  ${String(r.papers).padStart(3)} ${String(r.uses).padStart(5)}  ${r.key}`);

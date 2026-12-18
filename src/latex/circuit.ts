@@ -75,7 +75,7 @@ export function circuitLatex(b: CircuitData, nl: string): string {
       placement: b.placement,
       quantikz: quantikzFor(b.qasm),
       adjustbox: true,
-      caption: b.caption?.length ? writeInline(b.caption) : null,
+      caption: b.caption?.length ? writeInline(b.caption, nl) : null,
       label: b.label ?? null,
       end: `% end circuit ${b.marker}`,
     },

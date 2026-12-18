@@ -52,7 +52,7 @@ const MISSING_WORDS = (path: string, saved: boolean) => (saved ? `${path} isn’
 
 // `again`: grows when the file has just been written anew (a Bloch sphere
 // drawn again), so it is read again.
-export function ImagePicture({ path, width, again = 0 }: { path: string; width: number | null; again?: number }) {
+export function ImagePicture({ path, width, scale = 1, again = 0 }: { path: string; width: number | null; scale?: number; again?: number }) {
   const ctx = useContext(CircuitContext)!;
   const [loaded, setLoaded] = useState<{ path: string; got: Loaded } | null>(null);
   const [natural, setNatural] = useState<number | null>(null); // its own width in points, with no width given
@@ -138,7 +138,7 @@ export function ImagePicture({ path, width, again = 0 }: { path: string; width: 
       </div>
     );
   const ratio = ratios.get(path);
-  const shown = width === null ? (natural === null ? undefined : `${natural * SCALE}px`) : `${Math.min(width, 1) * 100}%`;
+  const shown = width === null ? (natural === null ? undefined : `${natural * SCALE * scale}px`) : `${Math.min(width, 1) * 100}%`;
   const style: React.CSSProperties = { width: shown, ...(ratio && { aspectRatio: String(ratio) }) };
   const label = `${path}, the figure’s image`;
   return (

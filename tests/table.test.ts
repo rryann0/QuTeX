@@ -72,7 +72,7 @@ describe('reading a table', () => {
     const t = read('\\begin{tabular}{lll}\na \\\\\n\\texttt{q} & 1\\,000 \\\\\n\\end{tabular}')!;
     expect(t.rows[0].cells).toEqual([{ content: [{ type: 'text', text: 'a', marks: [] }] }, { content: [] }, { content: [] }]);
     expect(t.rows[1].cells[0]).toEqual({ latex: '\\texttt{q}' });
-    expect(t.rows[1].cells[1]).toEqual({ latex: '1\\,000' });
+    expect(t.rows[1].cells[1]).toEqual({ content: [{ type: 'text', text: '1\u2009000', marks: [] }] });
   });
 
   it('splits cells only at the top level: not in braces, math or an environment', () => {

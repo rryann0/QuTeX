@@ -230,7 +230,11 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
   - Not tried in part (b): a clash with Overleaf or GitHub, a `.tex` other than the one open (merged and asked the same way, but never tried in the window), a merge left waiting across a QuTeX update.
   - Not tried in part (c): github.com past the code (typing it needs his browser and account), GitHub's page opened in a browser (the stand-in is http, and QuTeX opens only https pages), Copy in the real app (it would have changed his pasteboard), more than 100 repositories (the list shows the first 100), a sign-in kept in his own login keychain.
   - Seen, not fixed: Sync shows for any document in a Git folder with an address, this repository's test files included (his pick 9).
-- The bug pass (2026-12-18): in `main`. He hasn't said how it feels in the real app yet; pasting there wasn't tried by script (his clipboard). Known limits: LaTeX pasted with commands the editor doesn't know becomes a raw block; a copied Bloch sphere's new picture name is checked against the files the document names, not the folder.
+- v0.5 step 7, round 1 (2026-12-18): built on `v0.5-step-7`, not committed, waiting for his picks (the look, footnotes, what to read next, `\input` files).
+  - Still raw on the 50 papers, by words: numbered lists (9,099: items with their own labels or a display), reference lists written with REVTeX's macros (8,096), figures (8,645: drawn in LaTeX, with a comment, several images), tables (7,106: merged cells, comments, `\input`). A file brought in with `\input` isn't shown inside the main document (40 uses in 12 papers).
+  - Known limits: a chapter's own file has no preamble, so a name the paper redefines (`\v`, `\P`) reads there as TeX's own; `\cref` and `\autoref` follow TeX Live 2026, and QuTeX's own TeX (2022) words an appendix and a theorem kind on a shared counter differently; units a paper declares itself (`\DeclareSIUnit`, 2 of the 50) show their LaTeX.
+  - Not tried: the real app's window (the WebKit checks cover clicks and keys).
+- The bug pass (2026-12-18): in `main` ("looks good"); pasting in the real app wasn't tried by script (his clipboard). Known limit: a copied Bloch sphere's new picture name is checked against the files the document names, not the folder.
 - Raw LaTeX and headings as printed (2026-12-17): in `main`. Not yet: a block whose boxes on a page lie apart (a float set elsewhere) is cut as one piece from its first box to its last.
 - A side ask (2026-12-17), outside QuTeX's plan, done: his resume layout from the Overleaf template he downloaded (`~/Downloads/Resume_For_Reddit.zip`, Sourabh Bajaj's, MIT), the sample entries swapped for [bracketed] slots, in `~/Desktop/resume/resume.tex`, opened in his QuTeX. He fills it in himself ("Just make the resume layout").
   - Seen in it, not fixed: QuTeX's page draws `\section` numbered and in its own style, while the template's `\titleformat` (titlesec) makes them unnumbered small capitals in the PDF.
@@ -288,6 +292,20 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
 - Sample content for mockups is a generic Grover's search page and a generic linear algebra homework, unless Ryan puts his own text in `assets-inbox/`.
 
 ## Session log
+
+### 2026-12-18: v0.5 step 7, round 1: other people's `.tex` read as blocks
+
+His words: "begin step 7 of this version".
+
+- Measured first (`node scripts/arxiv/count.ts`, 50 papers with the files they bring in): 38.5% of the words were in raw LaTeX (184,329 of 478,609), now 10.6% (50,586). Main files: 2,359 raw of 8,758 blocks, now 1,280 of 8,603; raw text paragraphs 666, now 18.
+- Built: pieces of LaTeX in a line (`tex` in `src/latex/inline.ts` and `schema.ts`, `src/editor/views/TexView.tsx`), drawn by `printed.ts` with the paper's macros; `\cref`, `\Cref`, `\autoref` (`src/latex/crossref.ts`); REVTeX's `\onlinecite`; a heading's label in its title or on the next line, titles over several lines; acknowledgments, `abstract*` and IEEE's keywords as the abstract's block; lists with enumitem's spacing settings; figures with `scale=`; siunitx's short names (`\GHz`).
+- Found by stricter checks after the papers had passed, and fixed: a command with a space before its argument (`\footnote {x}`) lost the braces when its paragraph was edited, `\ ` gained a second space, a guard `{}` could become an argument after a comment, and `\v{E}` read as Ě in a paper with its own `\v`. `npm run test:corpus` (TeX Live's 12,337 files) has to pass after any change to `inline.ts`: the 50 papers alone missed the first three.
+- Found and fixed: `\renewcommand` macros were never read (since v0.5 step 4); a list item ending in a comment wrote a blank line that ended the item's line wrongly; a letter like ö typed in an edited block printed as two wrong letters in a file that isn't UTF-8, now written `\"{o}` there.
+- Checked on the papers: all 165 `.tex` files open and save byte for byte, and 13,438 blocks written fresh read back the same. 49 papers compiled as they are and with every block written fresh (the 50th has no UTF-8 main file): 41 print the same text, 6 the same characters set elsewhere on the page, 2 break a line at another word. TeX Live's 12,337 files: byte for byte, and the same when written fresh.
+- Checks after the last change: Vitest 1,062 (36 files), `tsc` and ESLint clean, editor 191, keyboard 0 problems. Before two small ones (the open field's height, the outline's "Appendix C:" on one line): `npm run test:tex` 110 compiles with pdfLaTeX and 110 with Tectonic, 0 failed (472 labels, 656 cites, 1,412 chips, 656 list entries), compile 51, Git 165, sync 55, save 53, home 91, windows 41, narrow 72, notation 60, histogram 82, cite 154, circuit 113, circuit editor 100, image 109, Bloch 122, raw 41 (after them), CSP no problems. Rust not touched, no new packages. `test:git` and `test:sync` share port 1437: run one after the other. A long batch needs `caffeinate -i`: the Mac slept through one and its checks timed out.
+- Pictures: `screens/v0.5-step-7-round-1/index.html` (7; `node scripts/shoot.ts v0.5-step-7-round-1 pieces` takes five, the paper's two were taken by hand).
+- Seen while taking them: math isn't given the paper's own macros. On the 50 papers 3,033 of 33,655 inline formulas and 928 of 3,583 displayed ones show their LaTeX, in 33 papers; with the macros, 1,616 and 581 would.
+- Asked him: (1) look A or B; (2) footnotes as tags now, as raised numbers later; (3) what comes next: the paper's macros in math, then lists with their own labels or a display; (4) `\input` files; (5) committing round 1. My picks are in the report: A, yes, that order, after the first release, yes.
 
 ### 2026-12-18: the bug pass, his answers to round 1
 

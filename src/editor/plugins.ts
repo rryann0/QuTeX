@@ -18,6 +18,7 @@ import type { NatbibSetup } from '../latex/cites.ts';
 import { printing } from '../latex/references.ts';
 import type { Printing } from '../latex/references.ts';
 import type { Macros } from '../latex/printed.ts';
+import { crossText } from '../latex/crossref.ts';
 import { nodeData } from './convert.ts';
 import { enterCaption, pasteQasm } from './circuits.ts';
 import { enterTable } from './tables.ts';
@@ -145,7 +146,8 @@ export interface NumberingContext {
   bbl: string | null;
   natbib?: NatbibSetup | null;
   bst?: string | null; // the preamble's \bibliographystyle
-  // The preamble's own macros, for drawing LaTeX kept in a table's cell.
+  // The preamble's own macros, for drawing LaTeX kept in a table's cell or
+  // in a line of text.
   macros?: Macros;
 }
 
@@ -165,9 +167,24 @@ export const numbersKey = new PluginKey<NumbersState>('numbers');
 // as the list and the style print it (a theorem's note, a table's cell).
 export function refText(ns: Pick<NumbersState, 'numbers' | 'printing' | 'ctx'>, command: string, key: string, notes: string[] = []): string {
   if (isCite(command)) return citeText({ command, key, notes }, ns.printing?.cites ?? null, ns.printing?.style ?? citeStyle(ns.ctx.natbib ?? null, null, null)).text;
-  const n = ns.numbers.labels.get(key) ?? '??';
+  const { labels, counters } = ns.numbers;
+  if (command === 'cref' || command === 'Cref' || command === 'autoref') {
+    const marked = (label: string) => (labels.has(label) ? { n: labels.get(label)!, counter: counters.get(label) ?? '' } : undefined);
+    const order = [...labels.keys()];
+    const { names, thms } = ns.ctx.counting;
+    return crossText(command, key, marked, (label) => order.indexOf(label), names, (counter) => kindOf(thms, counter)?.title.toLowerCase() ?? counter);
+  }
+  const n = labels.get(key) ?? '??';
   return command === 'eqref' ? `(${n})` : n;
 }
+
+// What drawing a piece of LaTeX needs from outside it (TexView.tsx): what each
+// \ref and \cite in it prints, by command and key, and the preamble's macros.
+export interface PieceContext {
+  refs: Record<string, string>;
+  macros?: Macros;
+}
+const REFS_IN = /\\([A-Za-z]+)\s*\{([^{}\\%]*)\}/g;
 
 export function setNumbering(view: EditorView, ctx: NumberingContext) {
   view.dispatch(view.state.tr.setMeta(numbersKey, ctx).setMeta('addToHistory', false));
@@ -226,6 +243,13 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
       else if (node.type.name === 'equation')
         blocks.push({ id, before: 'paragraph', kind: 'equation', env: a.env, numbered: a.numbered, latex: a.latex, label });
       else if (node.type.name === 'raw') blocks.push({ id, before: 'paragraph', kind: 'raw', latex: a.latex });
+      else if (node.type.name === 'paragraph' || node.type.name === 'abstract' || node.type.name === 'list') {
+        // Only for a \label kept as a piece of its text.
+        let labelled = false;
+        node.descendants((n) => void (labelled ||= n.type.name === 'tex' && /\\label\{/.test(n.attrs.latex)));
+        const data = labelled ? nodeData(node) : null;
+        if (data) blocks.push({ id, before: 'paragraph', ...data } as Block);
+      }
       else if (node.type.name === 'circuit')
         blocks.push({ id, before: 'paragraph', kind: 'circuit', marker: a.marker, qasm: '', placement: null, wide: false, label, caption: captioned(node) });
       else if (node.type.name === 'histogram')
@@ -294,6 +318,13 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
     }
   });
   doc.descendants((node, pos) => {
+    if (node.type.name === 'tex') {
+      const refs: Record<string, string> = {};
+      for (const [, command, key] of (node.attrs.latex as string).matchAll(REFS_IN))
+        if (/^(ref|eqref|cref|Cref|autoref)$/.test(command) || isCite(command)) refs[`${command}:${key.trim()}`] = refText({ numbers, printing: printed, ctx }, command, key.trim());
+      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { piece: { refs, macros: ctx.macros } satisfies PieceContext }));
+      return;
+    }
     if (node.type.name !== 'ref') return;
     const { command, key: label } = node.attrs;
     // What LaTeX prints: the number, ?? for an unknown label; a cite's
@@ -311,11 +342,11 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
       decos.push(Decoration.node(pos, pos + node.nodeSize, attrs));
       return;
     }
-    const n = numbers.labels.get(label) ?? '??';
+    const n = refText({ numbers, printing: printed, ctx }, command, label);
     // A \ref to what has no number (a section in PRL) prints nothing; the
     // editor marks the place (his pick of 2026-12-08).
     const empty = n === '' && command === 'ref' ? { 'data-empty': '', title: `${label}: prints nothing in the PDF, as what this label marks has no number` } : {};
-    decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': command === 'eqref' ? `(${n})` : n, ...empty }));
+    decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': n, ...empty }));
   });
   return { numbers, printing: printed, decos: DecorationSet.create(doc, decos), ctx };
 }
@@ -521,7 +552,7 @@ function keysPlugin(storage: () => QutexStorage) {
           s.references.open();
           return true;
         }
-        if (event.key === 'Enter' && sel instanceof NodeSelection && ['equation', 'raw', 'math'].includes(sel.node.type.name)) {
+        if (event.key === 'Enter' && sel instanceof NodeSelection && ['equation', 'raw', 'math', 'tex'].includes(sel.node.type.name)) {
           event.preventDefault();
           return enterNode(view, sel.from, 'start', s);
         }
@@ -577,7 +608,7 @@ function openOnPress(storage: () => QutexStorage) {
           if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
           const target = event.target as HTMLElement | null;
           if (!target || target.closest('.editing, .block-toolbar')) return false;
-          const math = target.closest<HTMLElement>('.b-eq-view, .m-inline');
+          const math = target.closest<HTMLElement>('.b-eq-view, .m-inline, .tex-piece');
           const dom = math?.closest<HTMLElement>('.react-renderer');
           const handle = dom && view.dom.contains(dom) ? storage().handles.get(dom) : undefined;
           if (!handle) return false;

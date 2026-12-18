@@ -17,7 +17,7 @@ import {
   graphicsPath,
   imageFileKind,
   imageLabel,
-  imageLatex,
+  imageLatex, imageScale,
   readImage,
   refusal,
   tidyStem,
@@ -40,19 +40,20 @@ describe('reading an image figure', () => {
   const images = doc.blocks.filter((b) => b.kind === 'image') as (Block & ImageData)[];
   const raws = doc.blocks.filter((b) => b.kind === 'raw' && b.latex.includes('includegraphics'));
 
-  it('reads the five figures of one image and leaves the other three raw', () => {
+  it('reads the six figures of one image and leaves the other two raw', () => {
     expect(images.map((b) => b.path)).toEqual([
       'figures/grover-success.pdf',
       'figures/grover-success.png',
       'figures/grover-success.jpg',
       'figures/grover-success',
       'example-image-a',
+      'figures/grover-success.pdf',
     ]);
-    expect(raws).toHaveLength(3);
+    expect(raws).toHaveLength(2);
   });
 
   it('keeps how each was set', () => {
-    const [app, wide, above, own, tex] = images;
+    const [app, wide, above, own, tex, scaled] = images;
     expect(app).toMatchObject({ width: 0.8, unit: 'linewidth', centered: true, captionAbove: false, placement: 'ht', wide: false, label: 'fig:grover-success' });
     expect(wide).toMatchObject({ width: 0.87, unit: 'textwidth', placement: 't', wide: true, label: 'fig:wide' });
     expect(above).toMatchObject({ width: 0.5, unit: 'columnwidth', captionAbove: true, placement: 'htbp', label: 'fig:above' });
@@ -60,6 +61,9 @@ describe('reading an image figure', () => {
     expect(own.label).toBeUndefined();
     expect(tex).toMatchObject({ width: 1, unit: 'linewidth', placement: 'h', label: 'fig:tex-own' });
     expect(tex.caption).toBeUndefined();
+    expect(scaled).toMatchObject({ width: null, options: 'scale=0.5' });
+    expect(imageScale(scaled.options)).toBe(0.5);
+    expect(imageLatex({ ...scaled }, '\n')).toContain('\\includegraphics[scale=0.5]{figures/grover-success.pdf}');
   });
 
   it('writes the app’s own figure exactly as read', () => {
@@ -69,10 +73,10 @@ describe('reading an image figure', () => {
 
   it('numbers them as figures, with the raw ones', () => {
     const n = numbering(doc.blocks);
-    // The last has no caption, so LaTeX gives it no number, and its label
+    // The fifth has no caption, so LaTeX gives it no number, and its label
     // (like a label before a caption) takes the number from before the
     // figure: none, in a file with no sections (as its .aux says).
-    expect(images.map((b) => n.figure.get(b.id))).toEqual(['1', '2', '3', '4', undefined]);
+    expect(images.map((b) => n.figure.get(b.id))).toEqual(['1', '2', '3', '4', undefined, '6']);
     expect(n.labels.get('fig:tex-own')).toBe('');
     expect(n.labels.get('fig:early')).toBe('');
   });

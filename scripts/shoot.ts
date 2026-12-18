@@ -28,6 +28,7 @@
 //   node scripts/shoot.ts v0.5-step-6-part-b git-b  v0.5 step 6, part b: clashes settled block by block, for real, on the same server
 //   node scripts/shoot.ts v0.5-step-6-part-c git-c  v0.5 step 6, part c: GitHub's sign-in, the list and Put on GitHub, against a server on this Mac standing in for GitHub
 //   node scripts/shoot.ts v0.5-bug-pass pass  the block menu's ⋯, adding at the end, the cursor at a block's start, and the bugs fixed in the pass
+//   node scripts/shoot.ts v0.5-step-7-round-1 pieces  v0.5 step 7, round 1: LaTeX kept in a line of text, in two looks (?tex=a, ?tex=b)
 //   node scripts/shoot.ts v0.5-raw-print-round-2 raw  raw LaTeX and restyled headings shown as printed, on the resume layout and test files
 //   node scripts/shoot.ts v0.5-step-4 tables  v0.5 step 4: table blocks beside each class's PDF, their toolbar, and cells kept as LaTeX drawn as printed (round 1, with look B: v0.5-step-4-round-1)
 //
@@ -4345,7 +4346,61 @@ const pass: CompileShot[] = [
   },
 ];
 
-const compileShots = only === 'pass' ? pass : only === 'raw' ? raw : only === 'git' ? git : only === 'git-a' ? gitA : only === 'git-b' ? gitB : only === 'git-c' ? gitC : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
+// ---- v0.5 step 7, round 1: LaTeX kept in a line of text, in two looks ----
+
+const OTHERS = readFileSync(new URL('../tests/fixtures/others.tex', import.meta.url), 'utf8').replace('draws first.', 'draws first. \\oops{x} is a command QuTeX doesn’t know.');
+// \\oops is defined out of the reader's sight, so TeX takes it.
+const OTHERS_TEX = OTHERS.replace('\\begin{document}', '\\expandafter\\def\\csname oops\\endcsname#1{#1}\n\\begin{document}');
+const openOthers = async (page: Page) => {
+  await openIn(page, '~/Documents/grover/others.tex', OTHERS_TEX);
+  await page.waitForSelector('.tex-piece');
+};
+const pieceOf = (page: Page, text: string) => page.locator('.tex-piece', { hasText: text }).first();
+const pieces: CompileShot[] = [
+  {
+    png: 'a.png',
+    url: '?tex=a',
+    about: 'Look A, words: what QuTeX can draw reads as the text around it (35 ns, Grover in small capitals, bold by {\\bf}, the file’s own \\todo). What prints nothing in the line, a footnote or a comment, is a small grey tag with its words. A command it can’t draw shows its LaTeX.',
+    run: openOthers,
+  },
+  {
+    png: 'b.png',
+    url: '?tex=b',
+    about: 'Look B, marks: the same page. A dotted line under everything kept as LaTeX, and a small orange mark, without words, where nothing prints; the pointer over it shows what it is.',
+    run: openOthers,
+  },
+  {
+    png: 'a-open.png',
+    url: '?tex=a',
+    about: 'Both looks: a click on 35 ns opens its LaTeX in the line. ↩, Esc or a click elsewhere closes it.',
+    run: async (page) => {
+      await openOthers(page);
+      await pieceOf(page, '35').click();
+      await page.waitForSelector('.tex-piece .tex-input');
+    },
+  },
+  {
+    png: 'a-footnote.png',
+    url: '?tex=a',
+    about: 'A click on the footnote’s tag: its whole text to edit, on more than one line when it is long.',
+    run: async (page) => {
+      await openOthers(page);
+      await pieceOf(page, 'footnote').click();
+      await page.waitForSelector('.tex-piece .tex-input');
+    },
+  },
+  {
+    png: 'a-hover.png',
+    url: '?tex=a',
+    about: 'Look A, the pointer over 35 ns: a light tint says it opens.',
+    run: async (page) => {
+      await openOthers(page);
+      await pieceOf(page, '35').hover();
+    },
+  },
+];
+
+const compileShots = only === 'pieces' ? pieces : only === 'pass' ? pass : only === 'raw' ? raw : only === 'git' ? git : only === 'git-a' ? gitA : only === 'git-b' ? gitB : only === 'git-c' ? gitC : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const devPost = (route: string, body: object) =>
@@ -4521,6 +4576,8 @@ const real = [
   { png: 'real-c-code.png', about: 'v0.5 step 6, part c, in the real app (a signed build, npm run build:app, copied to a scratch folder; scratch home, its logins in a keychain file of its own; 2026-12-17), with the server on this Mac standing in for GitHub (QUTEX_GITHUB): Open from Git…, then Sign in with GitHub…. The code came through Tauri’s channel. No browser opened: QuTeX opens only https pages, and the stand-in is http.' },
   { png: 'real-c-list.png', about: '“yes” on the stand-in’s page (curl): signed in, the card lists a-student’s two repositories, the private one tagged.' },
   { png: 'real-c-opened.png', about: 'A double click on grover-search: the private repository came into ~/Documents/grover-search with the sign-in as its login, and opened, synced. No Keychain dialog.' },
+  { png: 'paper-before.png', about: 'A public arXiv paper (2612.13470v1, on this Mac only) as QuTeX read it before this step: 74 of its 94 blocks raw LaTeX, each shown as a piece of the PDF, not text to edit.' },
+  { png: 'paper-after.png', about: 'The same place now (look A): 8 of 94 blocks raw. The text, headings and figures are blocks to edit.' },
   { png: 'real-dots-menu.png', about: 'The real app (a signed build, scratch home, 2026-12-18): a printed raw block clicked, then the ⋯ on its tag, which opens macOS’s own menu.' },
   { png: 'real-right-click.png', about: 'The same menu from a right-click on the block. Delete Block took it out of the file, and ⌘Z put the file back byte for byte.' },
 ].filter((r) => existsSync(out + r.png));

@@ -172,14 +172,19 @@ This is risk 1 in `docs/RESEARCH.md`. The file is split into the preamble (up to
 2. `\begin{name}` through its matching `\end{name}`, nested environments counted:
    - `equation`, `equation*`, `align`, `align*`: an equation block;
    - `abstract`: an abstract block;
-   - `itemize` or `enumerate`, with no options or exactly `[label=(\alph*)]`, whose items hold only the inline markup below and nested lists: a list block;
+   - `acknowledgments`, `abstract*` and `IEEEkeywords`: the same block under its own name (v0.5 step 7);
+   - `itemize` or `enumerate`, with no options, exactly `[label=(\alph*)]`, or only enumitem's spacing settings (`nosep`, `leftmargin=*`; kept as read), whose items hold only the inline markup below and nested lists: a list block;
    - `figure` in exactly the shape the app writes: a figure block (v0.3);
    - anything else: a raw LaTeX block.
 3. `\[ … \]`: an equation block (kept as `\[ \]` until edited).
-4. `\section{…}`, `\subsection{…}`, `\subsubsection{…}` or their starred forms, alone on a line (a `\label{…}` may follow on the same line): a heading block. A line starting with a sectioning command that doesn't fit (a short title in `[…]`, a comment after it, a title over two lines, `\chapter`) becomes a raw LaTeX block of its own.
+4. `\section{…}`, `\subsection{…}`, `\subsubsection{…}` or their starred forms, with nothing after it but its `\label{…}`: a heading block. The label may also be in the title or alone on the next line, and the title may run over several lines (v0.5 step 7). A line starting with a sectioning command that doesn't fit (a short title in `[…]`, a comment after it, `\chapter`) becomes a raw LaTeX block of its own.
    `\paragraph{…}` starting a paragraph, its title on the same line and holding only the inline markup below, is a run-in title: the paragraph block keeps it and shows it in bold at the start of its first line, as LaTeX prints it (step 2). Any other `\paragraph` line becomes a raw LaTeX block of its own.
 5. `\maketitle` alone on a line: the title block.
-6. Any other lines are grouped into paragraphs at blank lines. A paragraph that uses only the inline markup below becomes a paragraph block; anything else, including a line on its own like `\newpage` or a comment line, becomes a raw LaTeX block.
+6. Any other lines are grouped into paragraphs at blank lines. One with text in it becomes a paragraph block; a command in it beyond the inline markup below is kept in its place as a piece of LaTeX (next paragraph). One of commands only (`\newpage`), a comment line, and one with a display, a definition or a page break in it become a raw LaTeX block.
+
+**Pieces of LaTeX in text (v0.5 step 7).** Until then one unknown command made its whole paragraph raw LaTeX. Now the command with its arguments, or a comment to the end of its line, is an inline piece (`tex`), and the text around it is text: `\SI{5}{\nano\second}`, `\footnote{…}`, the paper's own macros, `{\bf …}`, `\\`. The same holds in headings, captions, abstracts and list items; a table's cell is still kept whole, as it was. Whatever may be the command's argument belongs to it, past a space or a comment too (`\footnote {…}`): read as text it would lose its braces. A piece is written back as it was read. A piece shows as printed where that can be worked out (`src/latex/printed.ts`, as in a table's cell, with the preamble's macros); one that prints nothing in the line (a comment, a `\label`, a footnote) is a small tag; any other shows its LaTeX. A click or ↩ opens it to type; ↩, Esc or a click elsewhere closes it, and what was typed becomes text when the editor knows all of it. A brace left open keeps the typing out of the document. Accents (`\"{o}`), `\,` and `\-` are read as their characters, unless the preamble gives that name a meaning of its own (`\renewcommand{\v}` for a bold vector). An edited block writes accented letters as typed, or as commands where the preamble sets an encoding other than UTF-8 and in a chapter's own file that has none typed.
+
+`\cref`, `\Cref` and `\autoref` are reference chips that show what cleveref and hyperref print ("eqs. (1) and (2)", "Theorem 1"), from the preamble's options, `\crefname` and `\...autorefname` (`src/latex/crossref.ts`). They follow TeX Live 2026; QuTeX's own TeX names an appendix and a theorem kind on a shared counter differently ("appendix A", "lemma 2").
 
 Inline markup a paragraph may hold in v0.1: text, `$…$` and `\(…\)`, `\emph{}`, `\textbf{}`, `\textit{}`, `\ref{}`, `\eqref{}`, `\cite{}` (and since v0.3, `\cite[note]{}`, natbib's `\citep` and `\citet` with one or two notes, and `\nocite{}`), `~`, `--`, `---`, ``` `` ``` and `''`, the escaped characters `\%`, `\&`, `\_`, `\#`, `\$`, `\{`, `\}`, and what the app itself writes for typed characters: `\textasciitilde{}`, `\textasciicircum{}`, `\textbackslash{}`, `\textless{}`, `\textgreater{}`, `\textbar{}`, and an empty `{}` between two characters TeX would otherwise join (`-{}-` is two hyphens, not a dash). `\ket{}` and `\bra{}` work inside math, as braket defines them only there. References and citations show as small chips with their key (v0.1); citations got their numbers, the picker and the References block in v0.3 ("Citations").
 
@@ -312,7 +317,7 @@ Unnumbered equations use `equation*` or `align*`. A new equation block joins the
 \end{enumerate}
 ```
 
-Bullets write `itemize`, numbers `enumerate`, letters `enumerate` with `[label=(\alph*)]` (and `\usepackage{enumitem}` in the preamble). A list item holding a paragraph break or anything beyond the inline markup makes the whole list a raw LaTeX block when read back.
+Bullets write `itemize`, numbers `enumerate`, letters `enumerate` with `[label=(\alph*)]` (and `\usepackage{enumitem}` in the preamble). A list item holding a paragraph break or a display, or its own label (`\item[(i)]`), makes the whole list a raw LaTeX block when read back.
 
 ### Raw LaTeX (v0.1)
 
@@ -426,7 +431,7 @@ An image in `figures/`, with its width, caption, label and placement. Built in v
 \end{figure}
 ```
 
-**What is read as an image figure.** A `figure` or `figure*` holding one `\includegraphics`, with `width=<share>\linewidth`, `\textwidth` or `\columnwidth` or no options at all (the image at its own size), an optional `\centering`, an optional `\caption` and an optional `\label`, in the order image, caption, label or caption, label, image (the caption above). The unit is kept as read, `figure*` is Full width, and a figure that is read but not edited is written back byte for byte. Anything else (two images, `scale=`, `height=`, a label before its caption, subfigures) stays a raw LaTeX block.
+**What is read as an image figure.** A `figure` or `figure*` holding one `\includegraphics`, with `width=<share>\linewidth`, `\textwidth` or `\columnwidth`, `scale=` (drawn at that size; a width picked takes its place), or no options at all (the image at its own size), an optional `\centering`, an optional `\caption` and an optional `\label`, in the order image, caption, label or caption, label, image (the caption above); a label in the caption is the figure's. The unit is kept as read, `figure*` is Full width, and a figure that is read but not edited is written back byte for byte. Anything else (two images, `height=`, `angle=`, `trim=`, a comment, a label before its caption, subfigures) stays a raw LaTeX block.
 
 **Finding the file.** In the document's folder, then in the folders `\graphicspath` names, trying `.pdf`, `.png`, `.jpg` and `.jpeg` (and the capitals) when the name has no extension, then in TeX's own tree with `kpsewhich` (`example-image-a` and the like). A file over 64 MB isn't drawn. A file that isn't there shows "figures/x.png isn’t there. Use Replace… to pick it again." in the figure's place, and the files are read again when the window comes back to the front, so an image fixed in another app shows without reopening.
 

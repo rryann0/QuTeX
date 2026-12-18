@@ -28,6 +28,7 @@ import {
 import { EquationView } from './views/EquationView.tsx';
 import { MathView } from './views/MathView.tsx';
 import { RawView } from './views/RawView.tsx';
+import { TexView } from './views/TexView.tsx';
 import { FrontView, TitleView } from './views/TitleView.tsx';
 import { CircuitView } from './views/CircuitView.tsx';
 import { HistogramView } from './views/HistogramView.tsx';
@@ -85,6 +86,8 @@ const VIEWS: Record<string, () => ReturnType<typeof ReactNodeViewRenderer>> = {
   // Drawn again with its decorations: its toolbar.
   table: () => blockView(TableView, 'b-table', 'redraw'),
   math: () => ReactNodeViewRenderer(MathView, { as: 'span', className: 'math' }),
+  // Drawn again with its decorations: the numbers and macros in it.
+  tex: () => ReactNodeViewRenderer(TexView, { as: 'span', className: 'tex', update: ({ updateProps }) => (updateProps(), true) }),
 };
 
 const withViews: AnyExtension[] = schemaExtensions.map((ext) =>

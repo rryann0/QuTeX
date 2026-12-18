@@ -275,6 +275,7 @@ button.docname[aria-expanded='true'] {
 }
 .outline .num {
   min-width: 10px;
+  flex: none; /* "Appendix C:" stays on one line */
 }
 .outline .label {
   overflow: hidden;
@@ -5140,4 +5141,60 @@ canvas.clash-picture {
 .add-end .add-label {
   color: var(--muted);
   margin-right: 4px;
+}
+
+/* ---- v0.5 step 7: LaTeX kept in a line of text (TexView.tsx). Drawn, it
+   reads as the text around it; what prints nothing there is a small grey tag;
+   what can't be drawn, its LaTeX. Round 1 shows two looks (src/looks/tex.ts). */
+.tex-piece {
+  cursor: text;
+  border-radius: 3px;
+}
+.tex-piece[data-look='tag'] {
+  font: 11px/1.3 var(--mono);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+  margin: 0 2px;
+  display: inline-block;
+  white-space: nowrap;
+}
+.tex-piece[data-look='code'] {
+  font: 0.8em/1.4 var(--mono);
+  color: var(--k-raw);
+  overflow-wrap: anywhere;
+}
+.tex-piece[data-look]:hover {
+  background: var(--k-raw-soft);
+}
+.tex-piece.picked {
+  background: var(--accent-soft);
+}
+.tex-piece .tex-input {
+  max-width: 100%;
+  resize: none;
+  vertical-align: middle;
+  line-height: 1.5;
+}
+.tex-piece .tex-input[aria-invalid] {
+  border-color: var(--danger);
+  outline-color: var(--danger);
+}
+/* Look B: every piece marked. */
+[data-tex-look='b'] .tex-piece[data-look='drawn'] {
+  border-radius: 0;
+  border-bottom: 1px dotted var(--k-raw);
+}
+[data-tex-look='b'] .tex-piece[data-look='tag'] {
+  width: 5px;
+  height: 0.8em;
+  padding: 0;
+  overflow: hidden;
+  color: transparent;
+  border: 0;
+  border-radius: 1px;
+  background: var(--k-raw);
+  opacity: 0.55;
+  vertical-align: -0.05em;
 }

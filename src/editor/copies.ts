@@ -24,7 +24,7 @@ function copyOf(node: PMNode, labels: Set<string>, files: Set<string>): PMNode {
     next.marker = name;
     if (a.label) next.label = name;
   } else if (typeof a.label === 'string' && labels.has(a.label)) next.label = null;
-  if (node.type.name === 'equation' || node.type.name === 'raw') next.latex = (a.latex as string).replace(LABELS, (all, label: string) => (labels.has(label) ? '' : all));
+  if (node.type.name === 'equation' || node.type.name === 'raw' || node.type.name === 'tex') next.latex = (a.latex as string).replace(LABELS, (all, label: string) => (labels.has(label) ? '' : all));
   if (node.type.name === 'bloch' && files.has(a.path as string)) {
     const stem = (a.path as string).replace(/(-\d+)?\.pdf$/, '');
     let n = 2;

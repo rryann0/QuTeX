@@ -41,6 +41,11 @@ describe('siunitx', () => {
     expect(show('\\SI{9.8}{\\metre\\per\\second\\squared}')).toBe(`9.8${THIN}m${THIN}s^{−2}`);
     expect(show('\\si{\\square\\metre}')).toBe('m^{2}');
   });
+  it("knows siunitx's short names", () => {
+    expect(show('\\SI{5.2}{\\GHz}')).toBe(`5.2${THIN}GHz`);
+    expect(show('\\SI{-120}{\\dB}')).toBe(`−120${THIN}dB`);
+    expect(show('\\SI{3}{\\us}, \\SI{1}{\\ml}, \\SI{50}{\\kohm}')).toBe(`3${THIN}µs, 1${THIN}mL, 50${THIN}kΩ`);
+  });
   it('groups five or more digits in threes, either side of the point', () => {
     expect(show('\\SI{0.004342}{}')).toBe(`0.004${THIN}342`);
     expect(show('\\num{12345.678}')).toBe(`12${THIN}345.678`);

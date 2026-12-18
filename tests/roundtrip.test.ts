@@ -162,11 +162,10 @@ describe('what the sample files read as', () => {
       '+title',
       'raw', // a comment line
       '+heading',
-      '+raw', // \label on the line after the heading
-      'paragraph',
+      'paragraph', // the \label on the line before it is the heading's
       '+equation', // \[ \]
-      '+raw', // a paragraph with a comment in it
-      'raw', // \noindent
+      '+paragraph', // with a comment in it
+      'paragraph', // \noindent
       '+equation', // align with labels on its rows
       'theorem', // proposition
       '+theorem', // proof
@@ -193,7 +192,7 @@ describe('what the sample files read as', () => {
       '+equation', // \[ \] on one line
       '+paragraph',
       'raw', // heading with a comment after it
-      'raw', // heading over two lines
+      'heading', // over two lines
       'raw', // heading with a short title
       'heading',
       '+list', // on one line
@@ -208,7 +207,7 @@ describe('what the sample files read as', () => {
       'paragraph',
       'paragraph',
       '+paragraph', // \\paragraph right after a line of text
-      'raw', // a footnote in the text
+      'paragraph', // a footnote in the text
       'raw', // a short title in brackets
       'raw', // starred
       'paragraph',
@@ -216,7 +215,7 @@ describe('what the sample files read as', () => {
     ]);
     const doc = readDocument(load('run-in.tex'));
     const runIns = doc.blocks.map((b) => (b.kind === 'paragraph' && b.runIn ? b.runIn.map((n) => n.type === 'text' && n.text).join('') : null));
-    expect(runIns).toEqual(['Setup.', 'Cost.', null, 'Joined.', null, null, null, 'Styled title.', 'Only a title.']);
+    expect(runIns).toEqual(['Setup.', 'Cost.', null, 'Joined.', 'Raw.', null, null, 'Styled title.', 'Only a title.']);
     const first = doc.blocks[0];
     if (first.kind !== 'paragraph') throw new Error();
     expect(blockLatex({ ...first, source: undefined })).toBe('\\paragraph{Setup.} We are given $N$ items, one of which is marked.');

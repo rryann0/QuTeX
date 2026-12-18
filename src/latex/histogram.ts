@@ -183,7 +183,7 @@ export function histogramLatex(b: HistogramData, nl: string): string {
       begin: beginLine(b),
       env: b.wide ? 'figure*' : 'figure',
       placement: b.placement,
-      caption: b.caption?.length ? writeInline(b.caption) : null,
+      caption: b.caption?.length ? writeInline(b.caption, nl) : null,
       label: b.label ?? null,
       end: `% end histogram ${b.marker}`,
     },

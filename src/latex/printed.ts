@@ -38,7 +38,7 @@ export type Macros = Map<string, Macro>;
 export function macrosOf(preamble: string): Macros {
   const out: Macros = new Map();
   const s = preamble.replace(/(^|[^\\])%.*$/gm, '$1');
-  const re = /\\(?:(?:re|new|provide)command\*?|DeclareRobustCommand\*?)\s*(?:\{\s*\\([A-Za-z]+)\s*\}|\\([A-Za-z]+))|\\def\s*\\([A-Za-z]+)(?=\s*\{)|\\DeclareMathOperator(\*?)\s*\{\s*\\([A-Za-z]+)\s*\}/g;
+  const re = /\\(?:(?:(?:re)?new|provide)command\*?|DeclareRobustCommand\*?)\s*(?:\{\s*\\([A-Za-z]+)\s*\}|\\([A-Za-z]+))|\\def\s*\\([A-Za-z]+)(?=\s*\{)|\\DeclareMathOperator(\*?)\s*\{\s*\\([A-Za-z]+)\s*\}/g;
   for (const m of s.matchAll(re)) {
     let i = m.index + m[0].length;
     const name = m[1] ?? m[2] ?? m[3] ?? m[5];
@@ -170,9 +170,9 @@ export function expandMacros(src: string, macros: Macros): string | null {
 
 // ---- What prints ------------------------------------------------------------------
 
-const ACCENTS: Record<string, string> = { "'": '́', '`': '̀', '^': '̂', '"': '̈', '~': '̃', '=': '̄', '.': '̇', u: '̆', v: '̌', H: '̋', c: '̧', k: '̨', r: '̊', d: '̣', b: '̱' };
+export const ACCENTS: Record<string, string> = { "'": '́', '`': '̀', '^': '̂', '"': '̈', '~': '̃', '=': '̄', '.': '̇', u: '̆', v: '̌', H: '̋', c: '̧', k: '̨', r: '̊', d: '̣', b: '̱' };
 
-const WORDS: Record<string, string> = {
+export const WORDS: Record<string, string> = {
   AA: 'Å', aa: 'å', ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', i: 'ı', j: 'ȷ',
   S: '§', P: '¶', dag: '†', ddag: '‡', copyright: '©', pounds: '£', euro: '€', texteuro: '€', textsterling: '£',
   textmu: 'µ', textdegree: '°', textcelsius: '℃', textpm: '±', texttimes: '×', textdiv: '÷', textminus: '−', textohm: 'Ω',
@@ -419,6 +419,11 @@ function command(s: string, i: number): Done {
     const n = opt();
     return n === null ? stop() : done({ style: 'sup', children: [n] });
   }
+  if (name === 'texorpdfstring') {
+    const shown = sequence(arg());
+    arg();
+    return done(...shown);
+  }
   if (name === 'tnote') return done({ style: 'sup', children: sequence(arg()) });
   if (name === 'ding') {
     const d = DINGS[arg().trim()];
@@ -447,11 +452,19 @@ function command(s: string, i: number): Done {
 
 const hAlign = (pos: string): 'l' | 'c' | 'r' => (/l/.test(pos) ? 'l' : /r/.test(pos) ? 'r' : 'c');
 
-function accented(accent: string, base: string): string {
+export function accented(accent: string, base: string): string {
   // An accent over a dotless i or j is the letter accented: \'\i is í.
   const letter = base === '\\i' ? 'i' : base === '\\j' ? 'j' : base.trim();
   if ([...letter].length !== 1) stop();
   return (letter + ACCENTS[accent]).normalize('NFC');
+}
+
+// What a piece of LaTeX prints as plain characters ('' when nothing, or when
+// it can't be worked out), math as its LaTeX.
+export function printedText(latex: string, macros?: Macros): string {
+  const flat = (list: Printed[]): string =>
+    list.map((p) => (typeof p === 'string' ? p : 'math' in p ? p.math : 'lines' in p ? p.lines.map(flat).join(' ') : 'children' in p ? flat(p.children) : 'space' in p || 'br' in p ? ' ' : '')).join('');
+  return flat(printed(latex, macros) ?? []);
 }
 
 // Lines split at \\ outside braces, each printed.
@@ -507,6 +520,13 @@ const UNITS: Record<string, string> = {
   hour: 'h', litre: 'L', liter: 'L', minute: 'min', neper: 'Np', tonne: 't', arcminute: '′', arcsecond: '″', degree: '°', percent: '%',
   angstrom: 'Å', bar: 'bar', barn: 'b', byte: 'B', bit: 'bit', atomicmassunit: 'u', mmHg: 'mmHg', knot: 'kn', gauss: 'G', parsec: 'pc', lightyear: 'ly',
 };
+// siunitx's short names (\GHz, \ns), all it defines (v3, TeX Live 2026): each
+// prints as its own name, with µ for u, L for l and Ω for ohm (checked in a PDF).
+const SHORT = new Set(
+  ('A pA nA uA mA kA Hz mHz kHz MHz GHz THz mol fmol pmol nmol umol mmol kmol V pV nV uV mV kV hl l ml ul hL L mL uL fg pg ng ug mg g kg ' +
+    'W nW uW mW kW MW GW J uJ mJ kJ eV meV keV MeV GeV TeV kWh m pm nm um mm cm dm km K dB F fF pF nF uF mF H fH pH nH uH mH C nC uC mC ' +
+    'T uT mT N mN kN MN Pa kPa MPa GPa mohm kohm Mohm s as fs ps ns us ms').split(' '),
+);
 // Units printed straight after the number, with no space (siunitx's own rule).
 const CLOSE = new Set(['°', '′', '″']);
 
@@ -549,6 +569,7 @@ function units(u: string): Printed[] {
       };
       if (name in PREFIXES) prefix += PREFIXES[name];
       else if (name in UNITS) put(UNITS[name]);
+      else if (SHORT.has(name)) put(name.replace(/^([hmu]?)l$/, '$1L').replace(/^u/, 'µ').replace('ohm', 'Ω'));
       else if (name === 'per') per = true;
       else if (name === 'square') nextPower = '2';
       else if (name === 'cubic') nextPower = '3';

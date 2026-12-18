@@ -12,6 +12,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import { addLetters, endOfBefore, findSpot, mathLetters } from '../sync/match.ts';
 import type { Letters } from '../sync/match.ts';
 import { FIGURES } from './schema.ts';
+import { printedText } from '../latex/printed.ts';
 
 // The block with this id, at any depth (a theorem's own blocks included).
 export function findBlock(doc: PMNode, id: string): { pos: number; node: PMNode } | null {
@@ -57,6 +58,7 @@ export function blockLetters(node: PMNode, pos: number): Letters {
     const at = pos + 1 + offset;
     if (child.isText) addLetters(out, child.text ?? '', (i) => at + i);
     else if (child.type.name === 'math') addLetters(out, mathLetters(String(child.attrs.latex)), () => at);
+    else if (child.type.name === 'tex') addLetters(out, printedText(String(child.attrs.latex)), () => at);
     return true;
   });
   return out;

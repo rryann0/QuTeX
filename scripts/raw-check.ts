@@ -284,7 +284,7 @@ const printed = '.raw-print:not(.raw-quiet)';
   await compiled(page);
   await shown(page, `${printed} img`, 3);
   const quiet = await page.locator('.raw-quiet').allTextContents();
-  check('\\label{sec:defs} is a thin line', quiet.some((t) => t.trim() === '\\label{sec:defs}'), JSON.stringify(quiet));
+  check('\\label{sec:defs} under a heading belongs to it (v0.5 step 7), no thin line of its own', quiet.length > 0 && !quiet.some((t) => t.includes('\\label')), JSON.stringify(quiet));
   // The pieces' lines start where the text's do (they sat 13 px to the right).
   const off = await page.evaluate((s) => {
     const text = document.querySelector('.blocks p.block')!.getBoundingClientRect().left;
@@ -302,7 +302,7 @@ const printed = '.raw-print:not(.raw-quiet)';
   await open(
     page,
     '~/Documents/Papers/proof.tex',
-    '\\documentclass{article}\n\\usepackage{amsmath,amsthm}\n\\begin{document}\n\nBefore it.\n\n\\begin{proof}\nBy \\textsc{hand}, with \\underline{raw} LaTeX in it.\n\\end{proof}\n\nAfter it.\n\n\\end{document}\n',
+    '\\documentclass{article}\n\\usepackage{amsmath,amsthm}\n\\begin{document}\n\nBefore it.\n\n\\begin{proof}\n\\begin{center}\nBy hand, with raw LaTeX in it.\n\\end{center}\n\\end{proof}\n\nAfter it.\n\n\\end{document}\n',
   );
   await compiled(page);
   await shown(page, `${printed} img`, 1);

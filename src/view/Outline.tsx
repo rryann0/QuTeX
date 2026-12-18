@@ -16,6 +16,7 @@ import { InlineText } from '../editor/views/TheoremView.tsx';
 import { isCite } from '../latex/cites.ts';
 import type { Inline } from '../latex/model.ts';
 import { frontBefore } from '../editor/front.ts';
+import { abstractName } from '../editor/schema.ts';
 
 interface Item {
   kind: string; // the block's type, for styling
@@ -54,7 +55,7 @@ function outlineItems(state: EditorState): Item[] {
     // A \maketitle after a front block draws nothing; the front block is the title.
     if (name === 'front' || (name === 'title' && !frontBefore(state.doc, pos))) items.push({ kind: 'title', label: 'Title', num: '', depth: 0, pos, active: false });
     else if (name === 'abstract')
-      items.push({ kind: name, label: node.attrs.env === 'IEEEkeywords' ? 'Keywords' : 'Abstract', num: '', depth: 0, pos, active: false });
+      items.push({ kind: name, label: abstractName(node.attrs.env), num: '', depth: 0, pos, active: false });
     else if (name === 'heading') {
       const data = nodeData(node);
       const text = data?.kind === 'heading' ? data.content : [];

@@ -61,6 +61,7 @@ function blockWords(node: PMNode, pos: number): { text: string; from: number; to
     if (child.isText) {
       for (const m of child.text!.matchAll(/\S+/g)) out.push({ text: m[0], from: at + m.index, to: at + m.index + m[0].length });
     } else if (child.type.name === 'math') out.push({ text: `$${child.attrs.latex as string}$`, from: at, to: at + child.nodeSize });
+    else if (child.type.name === 'tex') out.push({ text: (child.attrs.latex as string).trim(), from: at, to: at + child.nodeSize });
   });
   return out;
 }

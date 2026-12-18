@@ -53,7 +53,8 @@ describe('edits', () => {
     const expected = text.replace(doc.blocks[i].source!, blockLatex(b));
     expect(writeDocument(back)).toBe(expected);
     expect(blockLatex(b)).toMatch(/ More\.$/);
-    expect(blockLatex(b)).not.toContain('\n'); // written as one line
+    // Written as one line, but for the comment in it, which ends its own.
+    expect(blockLatex(b).split('\n')).toEqual([expect.stringMatching(/\$\. % checked by hand$/), expect.stringMatching(/^Their /)]);
   });
 
   it('keeps a paragraph whose styles nest the other way round', () => {

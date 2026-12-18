@@ -325,7 +325,10 @@ try {
     check('and shows under the picture, its math drawn', (await fig.locator('.caption-text .katex').count()) === 1 && (await fig.locator('.caption-text').innerText()).startsWith('Grover on'));
     await caption.fill('Grover on \\foo{x}');
     await page.waitForTimeout(150);
-    check('a caption it can’t show is explained, not written', (await pane.locator('.field-problem').count()) === 1 && (await figureText(page, 'fig:grover-2q')).includes('\\caption{Grover on $\\ket{11}$}'));
+    check('a command it doesn’t know is kept in the caption as LaTeX', (await fig.locator('.caption-text .tex-piece').count()) === 1 && (await figureText(page, 'fig:grover-2q')).includes('\\caption{Grover on \\foo{x}}'));
+    await caption.fill('Grover & others');
+    await page.waitForTimeout(150);
+    check('a caption LaTeX can’t take is explained, not written', (await pane.locator('.field-problem').count()) === 1 && (await figureText(page, 'fig:grover-2q')).includes('\\caption{Grover on \\foo{x}}'));
     await caption.fill('Grover on $\\ket{11}$');
     check('Label and Placement are there too', (await pane.getByRole('textbox', { name: 'Label' }).inputValue()) === 'fig:grover-2q' && (await pane.getByRole('combobox', { name: 'Placement' }).inputValue()) === 'ht');
     check('the LaTeX it writes is shown', (await pane.locator('.field', { hasText: 'LaTeX it writes' }).innerText()).includes('\\begin{quantikz}'));

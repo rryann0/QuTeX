@@ -4,7 +4,7 @@
 // in the LaTeX shown in docs/SPEC.md ("Blocks").
 
 import type { Block, Inline, List, TexDocument, TheoremData } from './model.ts';
-import { writeInline } from './inline.ts';
+import { asCommands, writeInline } from './inline.ts';
 import { circuitLatex } from './circuit.ts';
 import { histogramLatex } from './histogram.ts';
 import { imageLatex } from './image.ts';
@@ -23,18 +23,21 @@ function indent(text: string, nl: string, by = '  '): string {
     .join(nl);
 }
 
+// A comment at a block's end needs no line break of its own: one follows.
+const ended = (text: string) => text.replace(/\r?\n$/, '');
+
 function listLatex(list: List, nl: string): string {
   const env = list.style === 'bullet' ? 'itemize' : 'enumerate';
-  const option = list.style === 'lettered' ? '[label=(\\alph*)]' : '';
+  const option = list.style === 'lettered' ? '[label=(\\alph*)]' : list.options !== undefined ? `[${list.options}]` : '';
   const items = list.items.map((item) => {
-    const text = writeInline(item.content);
+    const text = ended(writeInline(item.content, nl));
     const children = item.children ? nl + indent(listLatex(item.children, '\n'), nl) : '';
     return `  \\item${text ? ' ' + text : ''}${children}`;
   });
   return [`\\begin{${env}}${option}`, ...items, `\\end{${env}}`].join(nl);
 }
 
-const paragraphsLatex = (paragraphs: Inline[][], nl: string) => paragraphs.map(writeInline).join(nl + nl);
+const paragraphsLatex = (paragraphs: Inline[][], nl: string) => paragraphs.map((p) => ended(writeInline(p, nl))).join(nl + nl);
 
 // The LaTeX a block writes from its data, with `nl` as its line break.
 export function blockLatex(b: Block, nl = '\n'): string {
@@ -50,12 +53,12 @@ export function blockLatex(b: Block, nl = '\n'): string {
     }
     case 'heading': {
       const label = b.label !== undefined ? `\\label{${b.label}}` : '';
-      return `\\${HEADING_COMMANDS[b.level - 1]}${b.numbered ? '' : '*'}{${writeInline(b.content)}}${label}`;
+      return `\\${HEADING_COMMANDS[b.level - 1]}${b.numbered ? '' : '*'}{${writeInline(b.content, nl)}}${label}`;
     }
     case 'paragraph': {
-      const text = writeInline(b.content);
+      const text = ended(writeInline(b.content, nl));
       if (!b.runIn) return text;
-      return `\\paragraph{${writeInline(b.runIn)}}${text ? ' ' + text : ''}`;
+      return `\\paragraph{${writeInline(b.runIn, nl)}}${text ? ' ' + text : ''}`;
     }
     case 'equation': {
       const env = b.env + (b.numbered ? '' : '*');
@@ -123,6 +126,14 @@ export interface Layout {
   inner?: { id: string; line: number; parent: string }[];
 }
 
+// May an edited block hold letters like ö typed as themselves? Not when the
+// preamble sets an encoding other than UTF-8, nor in a file without one (a
+// chapter another file \input's) that had none when it was read.
+const typesLetters = (doc: TexDocument): boolean =>
+  doc.preamble === null
+    ? !!doc.letters
+    : !/^[^%\n]*(?:\\UseRawInputEncoding|\\usepackage\s*\[(?!\s*utf8x?\s*\])[^\]]*\]\s*\{inputenc\})/m.test(doc.preamble);
+
 export const emptyLayout = (): Layout => ({ preambleEnd: 0, blocks: [], endLine: 0, inner: [] });
 
 // The whole file. Opening a file and writing it again without edits gives
@@ -130,12 +141,14 @@ export const emptyLayout = (): Layout => ({ preambleEnd: 0, blocks: [], endLine:
 export function writeDocument(doc: TexDocument, layout?: Layout): string {
   let out = (doc.bom ? '﻿' : '') + (doc.preamble ?? '');
   const preambleEnd = out.length;
+  const letters = typesLetters(doc);
+  const fresh = (b: Block) => (letters || b.kind === 'raw' || b.kind === 'front' ? blockLatex(b, doc.newline) : asCommands(blockLatex(b, doc.newline)));
   const starts: number[] = [];
   const ends: number[] = [];
   doc.blocks.forEach((b, i) => {
     out += gapLatex(doc, i);
     starts.push(out.length);
-    out += b.source ?? blockLatex(b, doc.newline);
+    out += b.source ?? fresh(b);
     ends.push(out.length);
   });
   out += doc.trailing;
@@ -149,7 +162,7 @@ export function writeDocument(doc: TexDocument, layout?: Layout): string {
       if (b.kind !== 'theorem') return;
       let from = starts[i];
       for (const own of b.blocks) {
-        const text = own.source ?? blockLatex(own, doc.newline);
+        const text = own.source ?? fresh(own);
         const at = text ? out.indexOf(text, from) : -1;
         if (at === -1 || at + text.length > ends[i]) continue;
         inner.push({ id: own.id, parent: b.id, at });

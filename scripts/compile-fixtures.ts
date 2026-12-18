@@ -36,6 +36,7 @@ import { IMAGE_PACKAGES } from '../src/latex/image.ts';
 import { BLOCH_PACKAGES } from '../src/latex/bloch.ts';
 import { addPackages, provides } from '../src/latex/preamble.ts';
 import { counting, numbering } from '../src/latex/numbering.ts';
+import { refText } from '../src/editor/plugins.ts';
 import { printing, styleIn } from '../src/latex/references.ts';
 import type { Printing } from '../src/latex/references.ts';
 import { citeStyle, citeText, isCite, natbibSetup } from '../src/latex/cites.ts';
@@ -123,18 +124,21 @@ function inlineRuns(doc: TexDocument): Inline[][] {
   return runs;
 }
 
-// What each cite chip shows, with up to 12 characters of the text either
+// What each cite chip, \cref and \autoref shows, with up to 12 characters of the text either
 // side of it, where the PDF should have them; chips with a key LaTeX can't
 // print (? in the PDF) left out.
 function chipsInText(doc: TexDocument, printed: Printing | null): { cite: string; text: string }[] {
   const natbib = natbibSetup(doc.preamble);
   const style = printed?.style ?? citeStyle(natbib, null, null);
+  const count = counting(doc.preamble);
+  const numbers = numbering(doc.blocks, count);
   const out: { cite: string; text: string }[] = [];
   const textOf = (n: Inline | undefined) => (n?.type === 'text' ? n.text : null);
   for (const run of inlineRuns(doc)) {
     run.forEach((n, i) => {
-      if (n.type !== 'ref' || !isCite(n.command) || n.command === 'nocite') return;
-      const shown = citeText(n, printed?.cites ?? null, style);
+      if (n.type !== 'ref' || n.command === 'nocite' || n.command === 'ref' || n.command === 'eqref') return;
+      // cleveref's and hyperref's print a name with the number.
+      const shown = isCite(n.command) ? citeText(n, printed?.cites ?? null, style) : { known: true, text: refText({ numbers, printing: printed, ctx: { counting: count, bbl: null } }, n.command, n.key) };
       if (!shown.known) return;
       const before = (textOf(run[i - 1]) ?? '').slice(-12);
       const after = (textOf(run[i + 1]) ?? '').slice(0, 12);

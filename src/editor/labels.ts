@@ -15,6 +15,7 @@ import type { Transaction } from '@tiptap/pm/state';
 import { AttrStep, ReplaceAroundStep } from '@tiptap/pm/transform';
 import { setAttrs } from './attrs.ts';
 import { eachBlock } from './plugins.ts';
+import { isCite } from '../latex/cites.ts';
 
 // A ref followed: a chip, or refs in a block's LaTeX, each by which
 // \ref-like command it is and which of its labels ("2.0": the third
@@ -65,7 +66,7 @@ export function renameInLatex(text: string, from: string, to: string, only: read
 }
 
 // The attribute holding LaTeX typed as text, by block.
-const LATEX_IN: Record<string, string> = { raw: 'latex', equation: 'latex', math: 'latex', theorem: 'note' };
+const LATEX_IN: Record<string, string> = { raw: 'latex', equation: 'latex', math: 'latex', tex: 'latex', theorem: 'note' };
 
 // The refs to `from`, renamed to `to` in `tr` (with `to` null, only found);
 // with `only`, just those. Where they are, and how many.
@@ -76,8 +77,10 @@ function renameRefs(tr: Transaction, from: string, to: string | null, only: Plac
   tr.doc.descendants((node, pos) => {
     if (which && !which.has(pos)) return true;
     if (node.type.name === 'ref') {
-      if ((node.attrs.command === 'ref' || node.attrs.command === 'eqref') && node.attrs.key === from) {
-        if (to !== null) setAttrs(tr, pos, { ...node.attrs, key: to });
+      // \cref takes several labels, with commas.
+      const keys = (node.attrs.key as string).split(',');
+      if (!isCite(node.attrs.command) && keys.some((k) => k.trim() === from)) {
+        if (to !== null) setAttrs(tr, pos, { ...node.attrs, key: keys.map((k) => (k.trim() === from ? k.replace(from, to) : k)).join(',') });
         at.push({ pos, refs: null });
         count++;
       }

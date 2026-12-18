@@ -25,8 +25,8 @@ export function takenLabels(state: EditorState): Set<string> {
   state.doc.descendants((n) => {
     if (typeof n.attrs.label === 'string') taken.add(n.attrs.label);
     if (typeof n.attrs.marker === 'string') taken.add(n.attrs.marker); // a figure's marker lines
-    if (n.type.name === 'raw') for (const m of String(n.attrs.latex).matchAll(/\\label\{([^{}]*)\}/g)) taken.add(m[1]);
-    return n.type.name !== 'paragraph';
+    if (n.type.name === 'raw' || n.type.name === 'tex') for (const m of String(n.attrs.latex).matchAll(/\\label\{([^{}]*)\}/g)) taken.add(m[1]);
+    return true;
   });
   return taken;
 }

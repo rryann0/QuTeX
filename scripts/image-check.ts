@@ -489,11 +489,11 @@ try {
   await openAt(page, join(fixed, 'images.tex'), IMAGES);
   is = await images(page);
   const raws = await inEditor(page, (ed) => { let n = 0; ed.state.doc.forEach((b) => void (b.type.name === 'raw' && String(b.attrs.latex ?? b.attrs.source ?? b.textContent).includes('includegraphics') && n++)); return n; }, null);
-  check('the test file: five image figures and three left as raw LaTeX', is.length === 5 && raws === 3, `${is.length} images, ${raws} raw`);
+  check('the test file: six image figures and two left as raw LaTeX', is.length === 6 && raws === 2, `${is.length} images, ${raws} raw`);
   check('read as it is, written back byte for byte', (await tex(page)) === IMAGES);
   let drawnAll = 0;
-  for (let i = 0; i < 5; i++) if (await drawn(figure(page, i))) drawnAll++;
-  check('all five drawn: a PDF, a PNG, a JPG, one with no extension, one from TeX’s own tree', drawnAll === 5, `${drawnAll} of 5`);
+  for (let i = 0; i < 6; i++) if (await drawn(figure(page, i))) drawnAll++;
+  check('all six drawn: a PDF, a PNG, a JPG, one with no extension, one from TeX’s own tree, one with scale=', drawnAll === 6, `${drawnAll} of 6`);
   check('the one from TeX’s tree is its PDF (found by kpsewhich)', (await figure(page, 4).locator('canvas').count()) === 1);
   const third = await figure(page, 2).evaluate((f) => {
     const cap = f.querySelector('.fig-caption')!.getBoundingClientRect().top;

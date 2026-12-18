@@ -511,3 +511,8 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-18: Backspace on an empty item in the middle of a numbered list stays as it is, splitting the list as Google Docs does (his pick, over mine).
 - 2026-12-18: In Panes the whole column scrolls sideways when a printed piece is wider than the pane, with one bar at the pane's foot that stays (his words: "i dont want a scroll bar for each component. one for the entire page is enough", over a bar under each piece, which he had first said yes to; it also replaces each piece scrolling on its own, 2026-12-17). My call: a click on a piece while scrolled right brings the column back to the left, where its text opens.
 - 2026-12-18: The bug pass is committed on `v0.5-bug-pass`, merged into `main` and pushed (his word: "then commit/merge/push"), leaving out `.impeccable/` and `.vscode/` as before.
+- 2026-12-18: LaTeX kept in a line of text shows in look A: what QuTeX can draw reads as the text around it, and what prints nothing there (a footnote, a comment) is a small grey tag with its words (his pick, as mine). Look B goes.
+- 2026-12-18: Footnotes stay tags for now; raised numbers with their text come later (his pick, as mine).
+- 2026-12-18: Round 2 of v0.5 step 7 draws math with the paper's own commands, then reads lists whose items have their own labels or displays (his pick, as mine).
+- 2026-12-18: The files a paper brings in with `\input` show inside the main document, in this step (his word: "do #4 as well", over my pick of after the first release).
+- 2026-12-18: Round 1 of v0.5 step 7 is committed on `v0.5-step-7` (his pick, as mine).

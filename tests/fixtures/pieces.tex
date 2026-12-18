@@ -1,0 +1,53 @@
+% Sample file for the reader's tests (v0.5 step 7): LaTeX in the text that the
+% editor has no node for, kept in its place as a piece, and the ways other
+% people's files write headings, labels, lists and figures.
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amsthm,graphicx,xcolor,siunitx,enumitem}
+\usepackage{hyperref}
+\usepackage{cleveref}
+\newtheorem{theorem}{Theorem}
+\newcommand{\qpu}[1]{\textsc{qpu-#1}}
+\newcommand{\eg}{e.g.\ }
+\begin{document}
+
+\section{Units and \texorpdfstring{$T_1$}{T1}} \label{sec:units}
+The relaxation time is \SI{24.0}{\micro\second} on \qpu{A}\footnote{The
+numbers here are made up.} and \textcolor{blue}{shorter} on \texttt{B}. % a comment
+\label{here}It rises with temperature, \eg above 50\,mK.
+
+\section{Two lines of
+  title\label{sec:two}}
+
+Schr\"{o}dinger, Erd\H{o}s, \v{C}ech and Ha\"\i ti read as letters\\
+and a line break, {\bf bold by name} and {a group} too.
+\begin{equation}\label{eq:one}
+  a = b
+\end{equation}
+\begin{equation}\label{eq:two}
+  c = d
+\end{equation}
+\begin{theorem}\label{thm:main}
+  A sample theorem.
+\end{theorem}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[scale=0.5]{figures/grover-success.pdf}
+  \caption{\label{fig:scaled}The sample plot at half its size, \qpu{B}.}
+\end{figure}
+
+We point to \cref{sec:units}, to \cref{eq:one,eq:two} and to \cref{fig:scaled}.
+\Cref{thm:main} and \Cref{eq:two} start a sentence; \autoref{fig:scaled} and
+\autoref{sec:two} are hyperref's.
+
+\begin{enumerate}[nosep,leftmargin=*]
+  \item One with \SI{5}{\nano\meter}. % why five
+  \item Two.
+\end{enumerate}
+
+\begin{abstract}
+An abstract with \emph{\textsc{capitals}} in it.
+\end{abstract}
+
+\end{document}

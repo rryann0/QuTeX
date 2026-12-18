@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readDocument } from '../src/latex/read.ts';
 import { writeDocument } from '../src/latex/write.ts';
-import { writeInline } from '../src/latex/inline.ts';
+import { parseInline, writeInline } from '../src/latex/inline.ts';
 import type { Block, Inline, ReferencesData } from '../src/latex/model.ts';
 import { printing, styleIn } from '../src/latex/references.ts';
 import { authorYear, citeEntries, citeStyle, citeText, natbibSetup, noteText } from '../src/latex/cites.ts';
@@ -45,14 +45,13 @@ describe('Reading citations', () => {
     ]);
   });
 
-  it('keeps what it can’t show as raw LaTeX', () => {
+  it('keeps what it can’t show as a piece of LaTeX', () => {
     // natbib has no \cite*, \citeyear* or \Citeyear, and \citenum takes no
     // notes; \citetext and the aliases stay LaTeX.
     for (const raw of [
       '\\cite*{a}',
       '\\citep[a][b][c]{k}',
       '\\nocite[x]{k}',
-      '\\cite[p. 3{]{k}',
       '\\citenum[p.~3]{a}',
       '\\citeyear*{a}',
       '\\Citeyear{a}',
@@ -61,7 +60,8 @@ describe('Reading citations', () => {
       '\\citetalias{a}',
       '\\citepalias{a}',
     ])
-      expect(blocks(`See ${raw}.`)[0].kind, raw).toBe('raw');
+      expect(parseInline(`See ${raw}.`), raw).toMatchObject([{ text: 'See ' }, { type: 'tex', latex: raw }, { text: '.' }]);
+    expect(blocks('See \\cite[p. 3{]{k}.')[0].kind).toBe('raw'); // braces that don't match
   });
 
   it('writes them back as they were, and fresh as LaTeX', () => {
@@ -390,7 +390,7 @@ describe('What a cite chip shows, as pdfLaTeX printed it', () => {
     ]);
   });
 
-  // The class fixtures: the same 18 cites, then \nocite{*}, with natbib.bib
+  // The class fixtures: the same cites, then \nocite{*}, with natbib.bib
   // and citations.bib, which has Grover's of 1996, Bennett et al. of 1997
   // and Nielsen and Chuang's of 2010 again: hence 1996a, 1997a and 2010a.
   const byClass = (files: string[], printed: string[]) => {
@@ -419,6 +419,8 @@ describe('What a cite chip shows, as pdfLaTeX printed it', () => {
         'Bennett, Bernstein, Brassard, and Vazirani [5] showed it',
         'van Dam [7]',
         '[1]',
+        'Ref.\u00a01; Refs.\u00a02–4',
+        'Ref.\u00a01, p. 3',
       ],
     );
   });
@@ -446,6 +448,8 @@ describe('What a cite chip shows, as pdfLaTeX printed it', () => {
         'Bennett, Bernstein, Brassard, and Vazirani 5 showed it',
         'van Dam 7',
         '^{1}',
+        'Ref.\u00a01; Refs.\u00a02–4', // \onlinecite
+        'Ref.\u00a01, p. 3',
       ],
     );
   });

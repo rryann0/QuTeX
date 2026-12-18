@@ -47,22 +47,75 @@ describe('reading inline markup', () => {
   });
 
   it.each([
-    ['a comment', 'text % note'],
     ['display math', '$$x$$'],
     ['an unclosed $', 'a $x'],
-    ['a line break', 'a \\\\ b'],
-    ['a control space', 'e.g.\\ this'],
-    ['an unknown command', '\\footnote{x}'],
-    ['an optional argument', '\\ref[x]{a}'],
-    ['\\ket outside math', '\\ket{0}'],
-    ['a bare group', '{x}'],
     ['a bare special character', 'a & b'],
     ['a blank line', 'a\n\nb'],
     ['a comment inside math', '$x % y\n$'],
-    ['a style inside the same style', '\\emph{a \\emph{b}}'],
-    ['typewriter type outside a title', '\\texttt{x}'],
+    ['an environment', 'a \\begin{x}b\\end{x}'],
+    ['a paragraph break by name', 'a \\par b'],
+    ['a definition', '\\newcommand{\\x}{y} a'],
+    ['an open group', 'a {\\bf b'],
   ])('refuses %s', (_name, src) => {
     expect(parseInline(src)).toBeNull();
+  });
+});
+
+describe('pieces of LaTeX in text', () => {
+  const tex = (latex: string, ...marks: ('bold' | 'italic' | 'emph')[]): Inline => ({ type: 'tex', latex, marks });
+
+  it.each<[string, Inline[]]>([
+    ['a \\footnote{An \\emph{x}.} b', [text('a '), tex('\\footnote{An \\emph{x}.}'), text(' b')]],
+    ['of \\SI[a=b]{5}{\\micro\\second}.', [text('of '), tex('\\SI[a=b]{5}{\\micro\\second}'), text('.')]],
+    ['\\LaTeX{} and \\foo bar', [tex('\\LaTeX{}'), text(' and '), tex('\\foo '), text('bar')]],
+    ['e.g.\\ this \\\\ b', [text('e.g.'), tex('\\ '), text('this '), tex('\\\\ '), text('b')]],
+    ['\\emph{a \\emph{b}}', [text('a ', 'emph'), tex('\\emph{b}', 'emph')]],
+    ['{\\bf (a)} one', [tex('{\\bf (a)}'), text(' one')]],
+    ['\\label{sec:a}See it.', [tex('\\label{sec:a}'), text('See it.')]],
+  ])('keeps %s as text around its pieces, and writes it the same', (src, nodes) => {
+    expect(parseInline(src)).toEqual(nodes);
+    expect(writeInline(nodes)).toBe(src);
+  });
+
+  it('keeps a comment with its line’s end, and the text after it out of it', () => {
+    const nodes = parseInline('one % a note\n  two')!;
+    expect(nodes).toEqual([text('one '), tex('% a note\n'), text('two')]);
+    expect(writeInline(nodes)).toBe('one % a note\ntwo');
+    expect(writeInline(nodes, '\r\n')).toBe('one % a note\r\ntwo');
+  });
+
+  it('reads accents, thin spaces and soft hyphens as their characters', () => {
+    expect(parseInline('Schr\\"{o}dinger, Erd\\H{o}s, \\\'Eva, \\v Cech, na\\"{\\i}ve, \\ss{} \\o re')).toEqual([text('Schrödinger, Erdős, Éva, Čech, naïve, ß øre')]);
+    expect(parseInline('5\\,nm co\\-herent {grouped} text')).toEqual([text('5\u2009nm co\u00adherent grouped text')]);
+    expect(writeInline([text('5\u2009nm co\u00adherent')])).toBe('5\\,nm co\\-herent');
+  });
+
+  it('keeps a piece apart from what is typed after it', () => {
+    expect(writeInline([tex('\\foo'), text('bar')])).toBe('\\foo bar');
+    expect(writeInline([tex('\\foo'), text(' bar')])).toBe('\\foo{} bar');
+    expect(writeInline([tex('\\SI{5}{\\m}'), text('[a]')])).toBe('\\SI{5}{\\m}{}[a]');
+    // TeX skips the spaces after a forced one, at a line's end too.
+    expect(parseInline('et al.\\ \n [a]')).toEqual([text('et al.'), tex('\\ '), text('[a]')]);
+    expect(writeInline([tex('\\ '), text('a')])).toBe('\\ a');
+  });
+
+  it('keeps every argument a command may have, past spaces and a comment too', () => {
+    for (const latex of ['a\\footnote {abc} b', '\\SI{5} {\\m} x', '\\foo [opt]{x} y', '\\foo{a}%\n{b c}', '\\foo\\bar {b c}', '\\S{atom} x', '\\\\ [2pt] x', '\\noindent * x']) expect(writeInline(parseInline(latex)!)).toBe(latex);
+    expect(parseInline('\\vspace {1cm}')).toEqual([tex('\\vspace {1cm}')]);
+    // A bracket typed after a piece stays text when the file is read again.
+    const typed = [tex('\\foo{a}'), text('[0, 1) and [b]')];
+    expect(parseInline(writeInline(typed))).toEqual(typed);
+    expect(writeInline([tex('\\\\'), text(' [a]')])).toBe('\\\\{} [a]');
+  });
+
+  it('leaves a name the file defines itself to the file', () => {
+    const body = (pre: string) => readDocument(`\\documentclass{article}\n${pre}\n\\begin{document}\nA \\v{E} and \\P.\n\\end{document}\n`).blocks[0];
+    expect(body('% \\def\\v{}')).toMatchObject({ content: [text('A Ě and ¶.')] });
+    expect(body('\\newcommand{\\x}{} \\renewcommand{\\v}[1]{\\mathbf{#1}}\\def\\P{P}')).toMatchObject({ content: [text('A '), tex('\\v{E}'), text(' and '), tex('\\P'), text('.')] });
+  });
+
+  it('refuses them all in a table’s cell, which is kept whole', () => {
+    for (const src of ['\\footnote{x}', 'a % b', '{x}', '\\"o']) expect(parseInline(src, 'strict'), src).toBeNull();
   });
 });
 
@@ -92,9 +145,8 @@ describe('reading a title field', () => {
     expect(parseTitleField('{A')).toBeNull();
   });
 
-  it('reads sizes and braces only in title fields', () => {
-    expect(parseInline('\\small A')).toBeNull();
-    expect(parseInline('{A}')).toBeNull();
+  it('reads sizes only in title fields', () => {
+    expect(parseInline('\\small A')).toEqual([{ type: 'tex', latex: '\\small ', marks: [] }, text('A')]);
   });
 });
 
@@ -133,6 +185,27 @@ describe('writing inline markup', () => {
       { type: 'ref', command: 'eqref', key: 'eq:x', marks: [] },
     ];
     expect(parseInline(writeInline(nodes))).toEqual(nodes);
+  });
+});
+
+describe('letters in a file of another encoding', () => {
+  // pdfLaTeX printed a typed ö as Ã˝u in a paper with \\UseRawInputEncoding.
+  const edited = (preamble: string | null) => {
+    const doc = readDocument(preamble === null ? 'Schr\\"{o}dinger.\n' : `\\documentclass{article}\n${preamble}\n\\begin{document}\nSchr\\"{o}dinger.\n\\end{document}\n`);
+    const p = doc.blocks[0];
+    if (p.kind !== 'paragraph') throw new Error();
+    p.source = undefined;
+    p.content = [text('Schrödinger, Pinós, naïve, Čech, Łódź, ß § … '), { type: 'ref', command: 'ref', key: 'sec:é', marks: [] }];
+    return writeDocument(doc);
+  };
+  const commands = `Schr\\"{o}dinger, Pin\\'{o}s, na\\"{\\i}ve, \\v{C}ech, \\L{}\\'{o}d\\'{z}, \\ss{} \\S{} \\ldots{} \\ref{sec:é}`;
+
+  it('writes them as commands there, and in a chapter’s own file', () => {
+    for (const p of ['\\UseRawInputEncoding', '\\usepackage[latin1]{inputenc}', null]) expect(edited(p), String(p)).toContain(commands);
+  });
+
+  it('writes them as typed in UTF-8', () => {
+    for (const p of ['', '\\usepackage[utf8]{inputenc}', '%\\UseRawInputEncoding']) expect(edited(p), p).toContain('Schrödinger, Pinós');
   });
 });
 

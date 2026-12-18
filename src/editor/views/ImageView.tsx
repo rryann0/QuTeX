@@ -6,6 +6,7 @@
 // other width and where the file is. In Three panes those are in the right
 // pane.
 
+import { imageScale } from '../../latex/image.ts';
 import { useContext, useState } from 'react';
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
@@ -80,7 +81,7 @@ export function ImageView(props: ReactNodeViewProps) {
       )}
       {node.attrs.captionAbove && caption}
       <div className="fig-picture" contentEditable={false} onMouseDown={select}>
-        {ctx && <ImagePicture path={attrs.path} width={attrs.width} />}
+        {ctx && <ImagePicture path={attrs.path} width={attrs.width} scale={imageScale(node.attrs.options as string | null)} />}
       </div>
       {!node.attrs.captionAbove && caption}
     </NodeViewWrapper>
