@@ -1,0 +1,34 @@
+\documentclass{article}
+\usepackage{amsmath,amsthm,braket}
+\newtheorem{lemma}{Lemma}
+\title{Grover's search, with footnotes}
+\author{Sample content}
+\date{}
+\begin{document}
+\maketitle
+
+\section{The search}
+One of $N$ items is marked.\footnote{Checking them one at a time takes about $N/2$ tries, see \cite{grover}.} Grover's algorithm finds it with about $\frac{\pi}{4}\sqrt{N}$ queries\footnote{\label{fn:queries}A \emph{query} is one call of the oracle.} and no more.
+
+The count in footnote~\ref{fn:queries} leaves out the checks.
+
+\begin{itemize}
+  \item The oracle\footnote{It flips the sign of $\ket{x}$.} comes first.
+  \item Then the reflection.
+\end{itemize}
+
+\begin{lemma}
+Each step turns the state by $2\theta$.\footnote{Here $\sin\theta = 1/\sqrt{N}$.}
+\end{lemma}
+
+\begin{center}
+A line of raw \LaTeX\footnote{Counted, as it prints.}
+\end{center}
+
+The last one is the sixth.\footnote {With a space before its brace.}
+
+\begin{thebibliography}{9}
+\bibitem{grover} L. K. Grover, A fast quantum mechanical algorithm for database search, 1996.
+\end{thebibliography}
+
+\end{document}

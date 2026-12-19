@@ -1,0 +1,47 @@
+\documentclass{article}
+\usepackage{graphicx}
+\title{Footnotes in headings and captions}
+\author{Sample content}
+\date{}
+\begin{document}
+\maketitle
+
+\tableofcontents
+
+One of $N$ items is marked.\footnote{Checking them one at a time is slow.}
+
+\section[The search]{The search\protect\footnote{In a heading, with $N = 2^n$.}}
+Words of the first section.\footnote{In its text.}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.5\linewidth]{figures/grover-success.pdf}
+  \addtocounter{footnote}{2}
+  \caption[The probability after each step, whose words run on past the end of the first line, so that LaTeX sets them twice to see how long they are.]{The probability\footnotemark[\numexpr\value{footnote}-1\relax] after each step, whose words run on past the end of the first line, so that LaTeX sets them twice to see how long they are.\footnotemark[\value{footnote}]}
+  \label{fig:p}
+\end{figure}
+\footnotetext[\numexpr\value{footnote}-1\relax]{Of measuring the marked item.}
+\footnotetext[\value{footnote}]{The second note of one caption.}
+
+\subsection*{The oracle\protect\footnote{In one without a number.}}
+Words of the second, see Figure~\ref{fig:p} and Table~\ref{tab:gates}.
+
+\begin{table}[ht]
+  \centering
+  \addtocounter{footnote}{1}
+  \caption[Two gates.]{Two gates.\footnotemark[\value{footnote}]}
+  \label{tab:gates}
+  \begin{tabular}{ll}
+    \hline
+    Gate & Qubits \\
+    \hline
+    $H$ & 1 \\
+    CNOT & 2 \\
+    \hline
+  \end{tabular}
+\end{table}
+\footnotetext[\value{footnote}]{A caption of one line.}
+
+The last words.\footnote{Counted after all the others.}
+
+\end{document}

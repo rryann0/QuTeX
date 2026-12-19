@@ -3,7 +3,7 @@
 // arrow keys.
 
 import { Extension } from '@tiptap/core';
-import type { Node as PMNode } from '@tiptap/pm/model';
+import type { Node as PMNode, ResolvedPos } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
@@ -15,11 +15,12 @@ import { counting, numbering } from '../latex/numbering.ts';
 import type { Counting, Numbers } from '../latex/numbering.ts';
 import { citeStyle, citeText, isCite } from '../latex/cites.ts';
 import type { NatbibSetup } from '../latex/cites.ts';
+import { footnoteShown } from '../latex/footnotes.ts';
 import { printing } from '../latex/references.ts';
 import type { Printing } from '../latex/references.ts';
 import type { Macros } from '../latex/printed.ts';
 import { crossText } from '../latex/crossref.ts';
-import { nodeData } from './convert.ts';
+import { allInline, nodeData } from './convert.ts';
 import { enterCaption, pasteQasm } from './circuits.ts';
 import { enterTable } from './tables.ts';
 import { copiedSlice } from './copies.ts';
@@ -58,6 +59,8 @@ export interface QutexStorage {
   openDocument: ((field: 'title' | 'author' | 'date') => void) | null;
   // Puts up a notice at the bottom of the window (the window sets it).
   note: ((text: string, problem?: boolean) => void) | null;
+  // Makes the file a raw block's \input line names (files.ts sets it).
+  makeFile: ((id: string) => void) | null;
   // Image figures (the window sets it): Image… picks a file; pasted images
   // are copied into figures/ and put in at the cursor.
   images: { pick(): void; add(sources: ImageSource[], at: DropAt | null): void } | null;
@@ -195,7 +198,12 @@ export function setNumbering(view: EditorView, ctx: NumberingContext) {
 
 // A figure's caption, as far as numbering asks: whether it has one, as LaTeX
 // numbers a figure at its \caption (his pick of 2026-12-06).
-const captioned = (node: PMNode): Inline[] | undefined => (node.content.size ? [{ type: 'text', text: node.textContent, marks: [] }] : undefined);
+const captioned = (node: PMNode): Inline[] | undefined => (node.content.size ? (hasFootnote(node) ? allInline(node) : [{ type: 'text', text: node.textContent, marks: [] }]) : undefined);
+function hasFootnote(node: PMNode): boolean {
+  let has = false;
+  node.descendants((n) => ((has ||= n.type.name === 'footnote'), !has));
+  return has;
+}
 
 // The document's first References block, as data.
 export function referencesNode(doc: PMNode): { node: PMNode; pos: number } | null {
@@ -244,15 +252,15 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
       if (node.type.name === 'theorem')
         blocks.push({ id, before: 'paragraph', kind: 'theorem', env: a.env, label, blocks: collect(node, pos + 1) });
       else if (node.type.name === 'heading')
-        blocks.push({ id, before: 'paragraph', kind: 'heading', level: a.level, numbered: a.numbered, content: [], label });
+        blocks.push({ id, before: 'paragraph', kind: 'heading', level: a.level, numbered: a.numbered, content: hasFootnote(node) ? allInline(node) : [], label });
       else if (node.type.name === 'equation')
         blocks.push({ id, before: 'paragraph', kind: 'equation', env: a.env, numbered: a.numbered, latex: a.latex, label });
       else if (node.type.name === 'raw') blocks.push({ id, before: 'paragraph', kind: 'raw', latex: a.latex });
       else if (node.type.name === 'paragraph' || node.type.name === 'abstract' || node.type.name === 'list') {
-        // Only for a \label kept as a piece of its text, or what a list's
-        // items hold.
+        // Only for a \label or \footnotemark kept as a piece of its text, a
+        // footnote, or what a list's items hold.
         let counts = false;
-        node.descendants((n) => void (counts ||= n.type.name === 'equation' || n.type.name === 'raw' || (n.type.name === 'tex' && /\\label\{/.test(n.attrs.latex))));
+        node.descendants((n) => void (counts ||= n.type.name === 'equation' || n.type.name === 'raw' || n.type.name === 'footnote' || (n.type.name === 'tex' && /\\(label\{|footnote)/.test(n.attrs.latex))));
         const data = counts ? nodeData(node) : null;
         if (data) blocks.push({ id, before: 'paragraph', ...data } as Block);
       }
@@ -325,7 +333,13 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
       decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { printing: printed }));
     }
   });
+  let nth = 0;
   doc.descendants((node, pos) => {
+    if (node.type.name === 'footnote') {
+      const n = numbers.footnotes[nth++];
+      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { footnote: footnoteShown(n, ctx.counting.footnotes, refsData, printed, style) }));
+      return;
+    }
     if (node.type.name === 'tex') {
       const refs: Record<string, string> = {};
       for (const [, command, key] of (node.attrs.latex as string).matchAll(REFS_IN))
@@ -471,6 +485,14 @@ export function startInlineMath(view: EditorView, storage: QutexStorage, from: n
   view.dispatch(state.tr.replaceWith(from, to, inlineMath(state, from, '')));
 }
 
+// The text before a spot in its text block; math and other nodes count as a
+// U+FFFC for each place they take.
+export function lineBefore($pos: ResolvedPos): string {
+  let out = '';
+  $pos.parent.forEach((n, at) => void (at < $pos.parentOffset && (out += n.isText ? n.text!.slice(0, $pos.parentOffset - at) : '\ufffc'.repeat(n.nodeSize))));
+  return out;
+}
+
 // |psi> typed in text becomes the inline math \ket{\psi}, <psi| becomes
 // \bra{\psi}, and <a|b> becomes \braket{a|b} (notation.ts; docs/SPEC.md,
 // "Notation helpers"). The character goes in as typed first and the ket
@@ -479,8 +501,7 @@ function typeNotation(view: EditorView, from: number, to: number, text: string):
   if ((text !== '>' && text !== '|') || from !== to) return false;
   const { state } = view;
   const start = state.doc.resolve(from).start();
-  // Inline math and other inline nodes count as one U+FFFC, as they take one place.
-  const before = state.doc.textBetween(start, from, undefined, '\ufffc');
+  const before = lineBefore(state.doc.resolve(from));
   let made: { at: number; latex: string } | null = null;
   const hit = typedInText(before, text);
   if (hit) made = { at: start + hit.start, latex: hit.latex };
@@ -511,7 +532,7 @@ function textInputPlugin(storage: () => QutexStorage) {
         // Typing doesn't replace a selected equation, raw LaTeX or title block.
         if (sel instanceof NodeSelection && BLOCK_ATOMS.has(sel.node.type.name)) return true;
         const $from = state.doc.resolve(from);
-        if (!$from.parent.isTextblock) return false;
+        if (!$from.parent.inlineContent) return false;
         const before = from > $from.start() ? state.doc.textBetween(from - 1, from, '\0', '\0') : '';
         if (text === '$') {
           startInlineMath(view, storage(), from, to);
@@ -558,7 +579,7 @@ function keysPlugin(storage: () => QutexStorage) {
           s.references.open();
           return true;
         }
-        if (event.key === 'Enter' && sel instanceof NodeSelection && ['equation', 'raw', 'math', 'tex'].includes(sel.node.type.name)) {
+        if (event.key === 'Enter' && sel instanceof NodeSelection && ['equation', 'raw', 'math', 'tex', 'footnote'].includes(sel.node.type.name)) {
           event.preventDefault();
           return enterNode(view, sel.from, 'start', s);
         }
@@ -605,27 +626,23 @@ function keysPlugin(storage: () => QutexStorage) {
 // joins the paragraph above stands apart from it while either is selected
 // (styles.css), so a block lower down moved by the time the button came up,
 // and the click that opens it landed beside it.
-function openOnPress(storage: () => QutexStorage) {
-  return new Plugin({
-    key: new PluginKey('openOnPress'),
-    props: {
-      handleDOMEvents: {
-        mousedown(view, event) {
-          if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
-          const target = event.target as HTMLElement | null;
-          if (!target || target.closest('.editing, .block-toolbar')) return false;
-          const math = target.closest<HTMLElement>('.b-eq-view, .m-inline, .tex-piece');
-          const dom = math?.closest<HTMLElement>('.react-renderer');
-          const handle = dom && view.dom.contains(dom) ? storage().handles.get(dom) : undefined;
-          if (!handle) return false;
-          event.preventDefault();
-          handle.enter('end');
-          return true;
-        },
-      },
-    },
-  });
+export function openMathOnPress(view: EditorView, event: MouseEvent, storage: QutexStorage): boolean {
+  if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
+  const target = event.target as HTMLElement | null;
+  if (!target || target.closest('.editing, .block-toolbar')) return false;
+  const math = target.closest<HTMLElement>('.b-eq-view, .m-inline, .tex-piece');
+  const dom = math?.closest<HTMLElement>('.react-renderer');
+  const handle = dom && view.dom.contains(dom) ? storage.handles.get(dom) : undefined;
+  if (!handle) return false;
+  event.preventDefault();
+  handle.enter('end');
+  return true;
 }
+const openOnPress = (storage: () => QutexStorage) =>
+  new Plugin({
+    key: new PluginKey('openOnPress'),
+    props: { handleDOMEvents: { mousedown: (view, event) => openMathOnPress(view, event, storage()) } },
+  });
 
 // ---- Pasting ------------------------------------------------------------------
 
@@ -666,7 +683,7 @@ function pastePlugin(storage: () => QutexStorage) {
 
 export const QutexPlugins = Extension.create<object, QutexStorage>({
   name: 'qutex',
-  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, openSlot: null, slashKeys: null, openDocument: null, note: null, images: null, bloch: null, references: null, qiskit: null }),
+  addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, openSlot: null, slashKeys: null, openDocument: null, note: null, makeFile: null, images: null, bloch: null, references: null, qiskit: null }),
   addProseMirrorPlugins() {
     const storage = () => this.storage;
     return [uniqueIds, numbersPlugin, currentPlugin, textInputPlugin(storage), keysPlugin(storage), openOnPress(storage), pastePlugin(storage), hangPlugin, filesPlugin(() => storage().note)];

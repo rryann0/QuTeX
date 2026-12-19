@@ -5,6 +5,7 @@
 import { Extension } from '@tiptap/core';
 import type { AnyExtension } from '@tiptap/core';
 import { ReactNodeViewRenderer } from '@tiptap/react';
+import type { NodeViewRenderer } from '@tiptap/core';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import type { ComponentType } from 'react';
 import { Gapcursor, Placeholder, TrailingNode, UndoRedo } from '@tiptap/extensions';
@@ -46,6 +47,7 @@ import { SyncFlash } from './sync.ts';
 import { PrintedHeadings } from './printedHeadings.ts';
 import { GitMarks } from './gitMarks.ts';
 import { redrawMath } from './redraw.ts';
+import { FootnoteView, footnotesPlugin, selectFootnoteBeside } from './footnotes.ts';
 
 // A block view's outer element carries what the CSS and the outline need:
 // the block's id, how it joins the block above, and its kind. Tiptap's React
@@ -71,9 +73,10 @@ function blockView(component: ComponentType<ReactNodeViewProps>, className: stri
   });
 }
 
-const VIEWS: Record<string, () => ReturnType<typeof ReactNodeViewRenderer>> = {
+const VIEWS: Record<string, () => NodeViewRenderer> = {
   equation: () => blockView(EquationView, 'b-eqblock', 'equation'),
-  raw: () => blockView(RawView, 'b-raw'),
+  // Drawn again with its decorations: the offer to make a file that isn't there.
+  raw: () => blockView(RawView, 'b-raw', 'redraw'),
   title: () => blockView(TitleView, 'b-title', 'redraw'),
   front: () => blockView(FrontView, 'b-title', 'redraw'),
   circuit: () => blockView(CircuitView, 'b-circuit', 'figure'),
@@ -89,6 +92,7 @@ const VIEWS: Record<string, () => ReturnType<typeof ReactNodeViewRenderer>> = {
   // Both drawn again with their decorations: the numbers and macros in them.
   math: () => ReactNodeViewRenderer(MathView, { as: 'span', className: 'math', update: redrawMath }),
   tex: () => ReactNodeViewRenderer(TexView, { as: 'span', className: 'tex', update: redrawMath }),
+  footnote: () => ({ editor, node, view, getPos, decorations, innerDecorations }) => new FootnoteView(editor, node, view, getPos, decorations, innerDecorations),
 };
 
 const withViews: AnyExtension[] = schemaExtensions.map((ext) =>
@@ -119,9 +123,9 @@ const Keys = Extension.create({
       Escape: () => selectTable(this.editor.view) || selectFigure(this.editor.view),
       Tab: () => tabInTable(this.editor.view, 1) || (inList(this.editor.state) && (indentItem(this.editor.view), true)),
       'Shift-Tab': () => tabInTable(this.editor.view, -1) || (inList(this.editor.state) && (outdentItem(this.editor.view), true)),
-      Backspace: () => deleteAll(this.editor.view) || backspaceInItem(this.editor.view) || selectAtomBeside(this.editor.view, -1),
+      Backspace: () => deleteAll(this.editor.view) || selectFootnoteBeside(this.editor.view, -1) || backspaceInItem(this.editor.view) || selectAtomBeside(this.editor.view, -1),
       'Mod-Backspace': () => deleteLineInCaption(this.editor.view),
-      Delete: () => deleteAll(this.editor.view) || deleteInItem(this.editor.view) || selectAtomBeside(this.editor.view, 1),
+      Delete: () => deleteAll(this.editor.view) || selectFootnoteBeside(this.editor.view, 1) || deleteInItem(this.editor.view) || selectAtomBeside(this.editor.view, 1),
     };
   },
 });
@@ -135,10 +139,13 @@ const Tables = Extension.create({
   addProseMirrorPlugins: () => [texCellsPlugin(), tableEditing(), tableLooks],
 });
 
+const Footnotes = Extension.create({ name: 'qutexFootnotes', addProseMirrorPlugins: () => [footnotesPlugin] });
+
 export const appExtensions: AnyExtension[] = [
   ...withViews,
   Gapcursor, // before ours, which then get the arrow keys first
   QutexPlugins,
+  Footnotes,
   Tables,
   LabelRenames,
   TexErrors,

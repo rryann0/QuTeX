@@ -15,6 +15,7 @@
 // block sits in it; the app gives it the builder (backend.ts) and the file.
 
 import { fileName } from '../file/backend.ts';
+import type { MainFile } from '../file/backend.ts';
 import { unpack } from '../latex/inputs.ts';
 import type { Layout } from '../latex/write.ts';
 import { NO_TEX_INFO } from './backend.ts';
@@ -82,6 +83,10 @@ export function texInfo(builder: Builder, again = false): Promise<TexInfo> {
   return info;
 }
 
+// The file that holds the main document's preamble while a chapter opened by
+// itself is compiled.
+const PREAMBLE = 'qutex-preamble.tex';
+
 const folderOf = (path: string) => path.slice(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))) || '/';
 
 // The last thing latexmk said that isn't blank, for a compile that failed
@@ -118,10 +123,15 @@ export class Compiler {
   private readonly builder: Builder;
   private readonly file: DocumentFile;
   private readonly after: Promise<unknown>;
+  private readonly main: MainFile | null;
 
   // `after`: no compile starts before it settles (the sample shown while
   // the app decides, at start, whether to open a file instead).
-  constructor(builder: Builder, file: DocumentFile, after: Promise<unknown> = Promise.resolve()) {
+  // `main`: the document a chapter opened by itself is part of. Its PDF is
+  // then the chapter's own pages, made with that document's preamble in its
+  // folder; it isn't put next to the chapter's .tex.
+  constructor(builder: Builder, file: DocumentFile, after: Promise<unknown> = Promise.resolve(), main: MainFile | null = null) {
+    this.main = main;
     this.builder = builder;
     this.file = file;
     this.after = after;
@@ -242,12 +252,14 @@ export class Compiler {
     this.update();
     const { main, files: brought } = unpack(snap.text);
     const inputs = brought.filter((f) => f.path.endsWith('.tex'));
+    if (this.main) inputs.push({ path: PREAMBLE, text: this.main.preamble });
     try {
       const done = await this.builder.compile({
         key: path ?? 'sample',
         name: path ? fileName(path) : name,
-        folder: path ? folderOf(path) : null,
-        text: main,
+        folder: path ? folderOf(this.main?.path ?? path) : null,
+        // Before the chapter's first line, on it, so every line keeps its number.
+        text: this.main ? `\\input{${PREAMBLE}}\\begin{document}${main.replace(/^\uFEFF/, '')}\n\\end{document}\n` : main,
         ...(inputs.length > 0 && { files: inputs }),
       });
       if (this.closed) return;
@@ -294,7 +306,7 @@ export class Compiler {
     const good = this.good;
     const pdf = this.pdf;
     const { path } = this.file.getStatus();
-    if (this.closed || !good || !pdf || good.placed || path === null || !this.file.onDisk(good.text)) return;
+    if (this.closed || !good || !pdf || good.placed || path === null || this.main || !this.file.onDisk(good.text)) return;
     good.placed = true;
     try {
       await this.builder.placePdf(pdf.path, path);

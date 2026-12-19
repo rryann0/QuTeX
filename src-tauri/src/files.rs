@@ -76,6 +76,66 @@ pub fn stamp(path: &Path) -> Result<Option<String>, String> {
     }
 }
 
+/// Makes a new, empty `.tex` file, with the folders it is in. Refused when
+/// there is a file already, so none is written over.
+pub fn make_tex(path: &Path) -> Result<(), String> {
+    let fail = |e: std::io::Error| {
+        if e.kind() == ErrorKind::AlreadyExists {
+            return format!("{} is there already.", name(path));
+        }
+        format!("Couldn’t make {}: {e}.", name(path))
+    };
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).map_err(fail)?;
+    }
+    let mut f = File::options().write(true).create_new(true).open(path).map_err(fail)?;
+    f.write_all(b"\n").map_err(fail)
+}
+
+/// A document near a chapter: one of them may bring it in.
+#[derive(serde::Serialize)]
+pub struct Near {
+    pub path: String,
+    pub text: String,
+}
+
+const NEAR_FILES: usize = 200; // .tex files looked at in a folder
+const NEAR_BYTES: u64 = 4_000_000; // a longer one isn't a paper's main file
+
+/// The whole documents (`.tex` files with a `\begin{document}`) in the folder
+/// of the file at `path` and the two above it, the nearest first. Not in the
+/// home folder or one above it, unless the file is right there, nor above a
+/// Git project's own folder.
+pub fn documents_near(path: &Path, home: Option<&Path>) -> Vec<Near> {
+    let mut found = Vec::new();
+    for (up, folder) in path.ancestors().skip(1).take(3).enumerate() {
+        if up > 0 && (folder.parent().is_none() || home.is_some_and(|h| h.starts_with(folder))) {
+            break;
+        }
+        let mut files: Vec<PathBuf> = fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| Some(e.ok()?.path()))
+            .filter(|p| p != path && p.extension().is_some_and(|x| x == "tex"))
+            .take(NEAR_FILES)
+            .collect();
+        files.sort();
+        for p in files {
+            if !fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() < NEAR_BYTES) {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(&p) else { continue };
+            if text.contains("\\begin{document}") {
+                found.push(Near { path: p.display().to_string(), text });
+            }
+        }
+        if folder.join(".git").exists() {
+            break;
+        }
+    }
+    found
+}
+
 fn stamp_of(meta: &Metadata) -> String {
     let changed = meta
         .modified()
@@ -126,6 +186,38 @@ mod tests {
         fs::write(&p, b"Schr\xf6dinger").unwrap(); // ö in Latin-1
         let err = read_tex(&p).err().unwrap();
         assert!(err.contains("latin1.tex isn’t saved as UTF-8"), "{err}");
+    }
+
+    #[test]
+    fn makes_a_new_file_and_its_folder_but_never_over_one() {
+        let dir = scratch();
+        let p = dir.join("sections/new.tex");
+        make_tex(&p).unwrap();
+        assert_eq!(fs::read(&p).unwrap(), b"\n");
+        fs::write(&p, "words").unwrap();
+        assert_eq!(make_tex(&p).unwrap_err(), "new.tex is there already.");
+        assert_eq!(fs::read(&p).unwrap(), b"words");
+    }
+
+    #[test]
+    fn finds_the_documents_near_a_chapter() {
+        let dir = scratch();
+        let whole = "\\documentclass{book}\n\\begin{document}\n\\end{document}\n";
+        fs::create_dir_all(dir.join("book/parts/one")).unwrap();
+        for (p, text) in [("main.tex", whole), ("book/book.tex", whole), ("book/notes.tex", "words"), ("book/parts/one/a.tex", "words"), ("book/parts/one/b.tex", whole)] {
+            fs::write(dir.join(p), text).unwrap();
+        }
+        let names = |home: Option<&Path>| -> Vec<String> {
+            documents_near(&dir.join("book/parts/one/a.tex"), home)
+                .iter()
+                .map(|n| name(Path::new(&n.path)))
+                .collect()
+        };
+        assert_eq!(names(None), ["b.tex", "book.tex"]);
+        // Not in the home folder, nor above a Git project's folder.
+        assert_eq!(names(Some(&dir.join("book"))), ["b.tex"]);
+        fs::create_dir(dir.join("book/parts/.git")).unwrap();
+        assert_eq!(names(None), ["b.tex"]);
     }
 
     #[test]

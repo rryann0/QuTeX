@@ -14,6 +14,8 @@ import { blochLatex } from './bloch.ts';
 import { referencesLatex } from './references.ts';
 import { gapKind } from './read.ts';
 import { headLatex } from './theorem.ts';
+import { placeNotes } from './noteForms.ts';
+import { revtexOf } from './cites.ts';
 
 const HEADING_COMMANDS = ['section', 'subsection', 'subsubsection'] as const;
 
@@ -147,14 +149,17 @@ export interface Layout {
 }
 
 // May an edited block hold letters like ö typed as themselves? Not when the
-// preamble sets an encoding other than UTF-8, nor in a file without one (a
-// chapter another file \input's) that had none when it was read.
+// preamble sets an encoding other than UTF-8 (for a chapter another file
+// \input's, that file's preamble), nor in a chapter whose main file isn't
+// known and that had none when it was read.
 export const typesLetters = (doc: TexDocument): boolean =>
-  doc.preamble === null
-    ? !!doc.letters
-    : !/^[^%\n]*(?:\\UseRawInputEncoding|\\usepackage\s*\[(?!\s*utf8x?\s*\])[^\]]*\]\s*\{inputenc\})/m.test(doc.preamble);
+  (doc.preamble === null && !!doc.letters) ||
+  ((doc.preamble ?? doc.within) !== undefined && !/^[^%\n]*(?:\\UseRawInputEncoding|\\usepackage\s*\[(?!\s*utf8x?\s*\])[^\]]*\]\s*\{inputenc\})/m.test((doc.preamble ?? doc.within)!));
 
 export const emptyLayout = (): Layout => ({ preambleEnd: 0, blocks: [], endLine: 0, inner: [] });
+
+// Where LaTeX needs a footnote written in a form of its own (noteForms.ts).
+const NOTED = new Set<Block['kind']>(['heading', 'circuit', 'histogram', 'image', 'bloch', 'table']);
 
 // The whole file. Opening a file and writing it again without edits gives
 // back the same text. Given `layout`, also fills in where each block is.
@@ -162,7 +167,10 @@ export function writeDocument(doc: TexDocument, layout?: Layout): string {
   let out = (doc.bom ? '﻿' : '') + (doc.preamble ?? '');
   const preambleEnd = out.length;
   const letters = typesLetters(doc);
-  const fresh = (b: Block) => (letters || b.kind === 'raw' || b.kind === 'front' ? blockLatex(b, doc.newline) : asCommands(blockLatex(b, doc.newline)));
+  const fresh = (b: Block) => {
+    const latex = letters || b.kind === 'raw' || b.kind === 'front' ? blockLatex(b, doc.newline) : asCommands(blockLatex(b, doc.newline));
+    return NOTED.has(b.kind) && latex.includes('\\footnote{') ? placeNotes(latex, revtexOf(doc.preamble || doc.within || null) !== null, doc.newline) : latex;
+  };
   const starts: number[] = [];
   const ends: number[] = [];
   doc.blocks.forEach((b, i) => {

@@ -23,6 +23,8 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { Node as PMNode } from '@tiptap/pm/model';
+import { writeInline } from '../latex/inline.ts';
+import { allInline } from './convert.ts';
 import { findBlock } from './sync.ts';
 import { printed } from '../latex/printed.ts';
 import { printedHtml } from './texCells.ts';
@@ -62,6 +64,8 @@ function blockWords(node: PMNode, pos: number): { text: string; from: number; to
       for (const m of child.text!.matchAll(/\S+/g)) out.push({ text: m[0], from: at + m.index, to: at + m.index + m[0].length });
     } else if (child.type.name === 'math') out.push({ text: `$${child.attrs.latex as string}$`, from: at, to: at + child.nodeSize });
     else if (child.type.name === 'tex') out.push({ text: (child.attrs.latex as string).trim(), from: at, to: at + child.nodeSize });
+    else if (child.type.name === 'footnote')
+      for (const text of writeInline([{ type: 'footnote', content: allInline(child), marks: [] }]).split(/\s+/)) out.push({ text, from: at, to: at + child.nodeSize });
   });
   return out;
 }

@@ -26,8 +26,10 @@ export type Inline =
   | { type: 'math'; latex: string; delim: 'dollar' | 'paren'; marks: Mark[] }
   | { type: 'ref'; command: RefCommand; key: string; notes?: string[]; marks: Mark[] }
   // LaTeX the editor has no node for, kept in its place in the text
-  // (\SI{5}{\metre}, \footnote{…}); a comment ends with its line break.
-  | { type: 'tex'; latex: string; marks: Mark[] };
+  // (\SI{5}{\metre}); a comment ends with its line break.
+  | { type: 'tex'; latex: string; marks: Mark[] }
+  // \footnote{…}: a number in the line, its text under the block.
+  | { type: 'footnote'; content: Inline[]; marks: Mark[] };
 
 // \ref, \eqref, cleveref's \cref and \Cref, hyperref's \autoref
 // (src/latex/crossref.ts), and the citations (docs/SPEC.md, "Citations";
@@ -245,6 +247,9 @@ export interface TexDocument {
   end: string; // \end{document} and everything after it; '' when absent
   newline: '\n' | '\r\n'; // used for text written fresh
   letters?: boolean; // a file without a preamble had letters like ö typed in it
+  // A file without a preamble, such as a chapter opened by itself: that of the
+  // document it is part of, its own files' text in it. Never written.
+  within?: string;
   // The document's own files it brings in, as read: those shown in the page
   // (`shown`: all of the file but its blocks, which are in this document's),
   // and the rest, such as a .sty beside it, known for the commands they define.

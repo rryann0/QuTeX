@@ -27,12 +27,10 @@ import { preambleArgument, todayAsLatex } from '../../latex/preamble.ts';
 import { authorForm, frontArgument, journalThanksText, lookOf, readAuthors } from '../../latex/front.ts';
 import type { Author, Look } from '../../latex/front.ts';
 import { mathHtml } from '../katex.ts';
+import { FOOTNOTE_MARKS } from '../../latex/footnotes.ts';
 import { CodeBox } from '../../view/CodeBox.tsx';
 
 export const PreambleContext = createContext<string | null>(null);
-
-// LaTeX's footnote marks for \thanks, in order: \fnsymbol.
-const MARKS = ['∗', '†', '‡', '§', '¶', '‖', '∗∗', '††', '‡‡'];
 
 function styled(marks: TitleMark[], child: ReactNode): ReactNode {
   return marks.reduceRight<ReactNode>((inner, m) => {
@@ -52,7 +50,7 @@ function Field({ nodes, first }: { nodes: TitleNode[]; first: number }) {
     <>
       {nodes.map((n, i) => {
         if (n.type === 'break') return <br key={i} />;
-        if (n.type === 'thanks') return <sup key={i}>{MARKS[mark++ % MARKS.length]}</sup>;
+        if (n.type === 'thanks') return <sup key={i}>{FOOTNOTE_MARKS[mark++ % FOOTNOTE_MARKS.length]}</sup>;
         let body: ReactNode;
         if (n.type === 'text') body = n.text;
         else if (n.type === 'math') {
@@ -174,7 +172,7 @@ function Drawing({ front, editor }: { front: string | null; editor: Editor }) {
                   g.map((a) => (
                     <>
                       {piece(a.name, 'Author, as LaTeX', true)}
-                      {a.email && <sup>{MARKS[mark++ % MARKS.length]}</sup>}
+                      {a.email && <sup>{FOOTNOTE_MARKS[mark++ % FOOTNOTE_MARKS.length]}</sup>}
                     </>
                   )),
                   true,
@@ -194,7 +192,7 @@ function Drawing({ front, editor }: { front: string | null; editor: Editor }) {
         if (a.email)
           footnotes.push(
             <div key={fn}>
-              <sup>{MARKS[fn++ % MARKS.length]}</sup> {piece(a.email, 'Email', true)}
+              <sup>{FOOTNOTE_MARKS[fn++ % FOOTNOTE_MARKS.length]}</sup> {piece(a.email, 'Email', true)}
             </div>,
           );
     } else if (!/\\author\s*\[/.test(where)) {

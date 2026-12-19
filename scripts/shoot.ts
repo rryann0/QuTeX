@@ -4359,7 +4359,7 @@ const pieceOf = (page: Page, text: string) => page.locator('.tex-piece', { hasTe
 const pieces: CompileShot[] = [
   {
     png: 'pieces.png',
-    about: 'What QuTeX can draw reads as the text around it (35 ns, Grover in small capitals, bold by {\\bf}, the file’s own \\todo). What prints nothing in the line, a footnote or a comment, is a small grey tag with its words. A command it can’t draw shows its LaTeX.',
+    about: 'What QuTeX can draw reads as the text around it (35 ns, Grover in small capitals, bold by {\\bf}, the file’s own \\todo). A comment, which prints nothing, is a small grey tag with its words. A command it can’t draw shows its LaTeX.',
     run: openOthers,
   },
   {
@@ -4368,15 +4368,6 @@ const pieces: CompileShot[] = [
     run: async (page) => {
       await openOthers(page);
       await pieceOf(page, '35').click();
-      await page.waitForSelector('.tex-piece .tex-input');
-    },
-  },
-  {
-    png: 'pieces-footnote.png',
-    about: 'A click on the footnote’s tag: its whole text to edit, on more than one line when it is long.',
-    run: async (page) => {
-      await openOthers(page);
-      await pieceOf(page, 'footnote').click();
       await page.waitForSelector('.tex-piece .tex-input');
     },
   },

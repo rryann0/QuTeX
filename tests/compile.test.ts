@@ -218,6 +218,26 @@ describe('when to compile', () => {
     expect(t.calls[0].request).toMatchObject({ key: 'sample', name: 'paper.tex', folder: null });
   });
 
+  it('compiles a chapter with its document’s preamble, in its folder, every line keeping its number', async () => {
+    const b = fakeBuilder();
+    const file = fakeFile('/papers/sections/one.tex');
+    const main = { path: '/papers/paper.tex', preamble: '\\documentclass{article}\n\\input{commands}\n', whole: '' };
+    const compiler = new Compiler(b.builder, file, undefined, main);
+    compiler.attach(() => ({ text: 'One.\n', layout: { preambleEnd: 0, blocks: [{ id: 'b1', line: 1 }], endLine: 9 } }));
+    await flush();
+    expect(b.calls[0].request).toEqual({
+      key: '/papers/sections/one.tex',
+      name: 'one.tex',
+      folder: '/papers',
+      text: '\\input{qutex-preamble.tex}\\begin{document}One.\n\n\\end{document}\n',
+      files: [{ path: 'qutex-preamble.tex', text: main.preamble }],
+    });
+    b.calls[0].finish({});
+    await flush();
+    expect(compiler.getStatus().pdf).not.toBeNull();
+    expect(b.placedPdfs).toEqual([]); // not put next to the chapter
+  });
+
   it('waits, at start, until the app has decided what to show, and never compiles a document it closed meanwhile', async () => {
     const snapshot = (): Snapshot => ({ text: 'One.\n', layout: { preambleEnd: 0, blocks: [{ id: 'b1', line: 1 }], endLine: 9 } });
     let decide = () => {};

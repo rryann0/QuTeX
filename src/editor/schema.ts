@@ -555,7 +555,7 @@ const MathInline = Node.create({
 });
 
 // A piece of LaTeX in a line of text that the editor has no node for
-// (\SI{5}{\metre}, \footnote{…}, a comment at a line's end; v0.5 step 7), kept
+// (\SI{5}{\metre}, a comment at a line's end; v0.5 step 7), kept
 // as it is and drawn as printed where that can be worked out (TexView.tsx).
 const TexInline = Node.create({
   name: 'tex',
@@ -568,6 +568,19 @@ const TexInline = Node.create({
   }),
   parseHTML: () => [{ tag: 'span[data-type="tex"]' }],
   renderHTML: ({ HTMLAttributes }) => ['span', mergeAttributes({ 'data-type': 'tex' }, HTMLAttributes)],
+});
+
+// \footnote{…}: its number in the line, its text under the block (footnotes.ts).
+const Footnote = Node.create({
+  name: 'footnote',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: true,
+  content: '(text | math | tex | ref)*',
+  renderText: () => '',
+  parseHTML: () => [{ tag: 'span[data-type="footnote"]' }],
+  renderHTML: () => ['span', { 'data-type': 'footnote' }, 0],
 });
 
 // \ref, \eqref, \cref, \Cref, \autoref and the citations: \cite, natbib's \citep, \citet and the
@@ -652,6 +665,7 @@ export const schemaExtensions = [
   TableRoles,
   MathInline,
   TexInline,
+  Footnote,
   Ref,
   RunIn, // first, so a run-in title made of several styles is one bold span
   Bold,

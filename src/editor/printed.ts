@@ -11,7 +11,7 @@ import { SCALE } from './views/TexPicture.tsx';
 export interface Printed {
   // The block as compiled: a raw block's LaTeX, a heading's headingKey.
   key: string;
-  // A piece per page it is on, in PDF points; none when it prints nothing.
+  // Its pieces (src/sync/cut.ts, piecesOf), in PDF points; none when it prints nothing.
   parts: Part[];
 }
 

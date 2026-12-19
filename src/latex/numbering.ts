@@ -18,6 +18,9 @@ import { isProof, theoremsOf } from './theorem.ts';
 import { refNames } from './crossref.ts';
 import type { Marked, RefNames } from './crossref.ts';
 import { unnumberedHeadings } from './headingStyle.ts';
+import { footnotesOf, letter } from './footnotes.ts';
+import type { Footnotes } from './footnotes.ts';
+import { roman } from './roman.ts';
 import type { Theorems } from './theorem.ts';
 import type { Look } from './front.ts';
 
@@ -31,6 +34,9 @@ export interface Numbers {
   theorem: Map<string, string>; // a theorem block's number; none for a proof or \newtheorem*
   labels: Map<string, string>; // label -> number, for \ref and \eqref
   counters: Map<string, string>; // label -> the counter its number is from, for \cref and \autoref
+  // Each footnote's count, or its letter in a REVTeX float, in order; those in
+  // raw LaTeX only counted.
+  footnotes: (number | string)[];
 }
 
 // What the preamble says about counting: the theorem-like environments
@@ -52,21 +58,9 @@ export interface Counting {
   thms: Theorems;
   // What \cref and \autoref call things.
   names: RefNames;
+  footnotes: Footnotes;
 }
 
-const ROMAN: [number, string][] = [
-  [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
-  [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
-];
-function roman(n: number): string {
-  let out = '';
-  for (const [v, r] of ROMAN)
-    while (n >= v) {
-      out += r;
-      n -= v;
-    }
-  return out;
-}
 const alph = (n: number) => (n >= 1 && n <= 26 ? String.fromCharCode(64 + n) : String(n));
 
 // A section's number as \ref prints it (\thesection, \thesubsection, …) and
@@ -121,7 +115,7 @@ export function counting(preamble: string | null): Counting {
     if (level) within.set(m[1], level);
   }
   const look = lookOf(preamble);
-  return { theorems, within, sections: look.sections, romanTables: look.cls === 'ieee' || look.cls === 'revtex', thms: theoremsOf(preamble), names: refNames(preamble ?? '', look.cls === 'revtex'), unnumbered: unnumberedHeadings(preamble ?? '') };
+  return { theorems, within, sections: look.sections, romanTables: look.cls === 'ieee' || look.cls === 'revtex', thms: theoremsOf(preamble), names: refNames(preamble ?? '', look.cls === 'revtex'), unnumbered: unnumberedHeadings(preamble ?? ''), footnotes: footnotesOf(preamble) };
 }
 
 const LABEL = /\\label\{([^{}]*)\}/g;
@@ -163,7 +157,7 @@ const ROWS = new Set(['align', 'gather', 'eqnarray', 'flalign', 'alignat']);
 // What raw LaTeX holds that numbering reads, in order. Sections count only
 // at the start of a line, as the reader makes them blocks there.
 const RAW_TOKENS =
-  /\\(?<app>appendix\*?|appendices)(?![A-Za-z])|(?:^|\n)[ \t]*\\(?<sec>section|subsection|subsubsection)(?<secStar>\*?)(?![A-Za-z])|\\begin\{(?<begin>[^{}]+)\}|\\end\{(?<end>[^{}]+)\}|(?<caption>\\caption)(?![A-Za-z@*])|\\label\{(?<label>[^{}]*)\}|(?<!\\)%[^\n]*/g;
+  /\\(?<app>appendix\*?|appendices)(?![A-Za-z])|(?:^|\n)[ \t]*\\(?<sec>section|subsection|subsubsection)(?<secStar>\*?)(?![A-Za-z])|\\begin\{(?<begin>[^{}]+)\}|\\end\{(?<end>[^{}]+)\}|(?<caption>\\caption)(?![A-Za-z@*])|(?<note>\\footnote(?:mark)?)(?![A-Za-z@]|\s*\[)|\\(?<set>set|addto)counter\s*\{footnote\}\s*\{\s*(?<to>-?\d+)\s*\}|\\label\{(?<label>[^{}]*)\}|(?<!\\)%[^\n]*/g;
 
 export function numbering(blocks: Block[], count: Counting = counting(null)): Numbers {
   const heading = new Map<string, string>();
@@ -236,17 +230,32 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
   // A \label kept as a piece of a paragraph takes the number from before it;
   // in a numbered list's item, the item's (another list's isn't worked out,
   // nor one's inside another, nor a \label in an item with its own label).
-  const labelsIn = (nodes: Inline[]) => {
-    for (const n of nodes) if (n.type === 'tex') for (const m of n.latex.matchAll(LABEL)) mark(m[1]);
+  // A footnote steps its own counter wherever it is.
+  const footnotes: (number | string)[] = [];
+  let note = 0;
+  const textOf = (nodes: Inline[], labelled = true, float = false) => {
+    let own = 0;
+    for (const n of nodes) {
+      if (n.type === 'footnote') {
+        const lettered = float && count.footnotes.floats ? letter(++own) : null;
+        footnotes.push(lettered ?? ++note);
+        const before = current;
+        if (lettered || !count.footnotes.inList) current = { n: lettered ?? count.footnotes.print(note), counter: 'footnote' };
+        textOf(n.content);
+        current = before;
+      } else if (n.type === 'tex') {
+        if (/^\\footnote(mark)?(?![A-Za-z@]|\s*\[)/.test(n.latex)) note++;
+        else if (labelled) for (const m of n.latex.matchAll(LABEL)) mark(m[1]);
+      }
+    }
   };
   const listItems = (list: List, outer: boolean) => {
     const before = current;
     let n = 0;
     for (const it of list.items) {
-      if (it.label === undefined && outer && list.style === 'numbered' && !list.options) {
-        current = { n: String(++n), counter: 'item' };
-        labelsIn(it.content);
-      }
+      const own = it.label === undefined && outer && list.style === 'numbered' && !list.options;
+      if (own) current = { n: String(++n), counter: 'item' };
+      textOf(it.content, own);
       walk(it.blocks ?? [], false);
     }
     current = before;
@@ -266,6 +275,7 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
         const shown = b.numbered ? stepSection(b.level) : null;
         if (shown !== null && !count.unnumbered?.has(b.level)) heading.set(b.id, shown);
         if (b.label) mark(b.label);
+        textOf(b.content);
       } else if (b.kind === 'equation') {
         const before = current;
         const rows = b.env === 'align' ? alignRows(b.latex) : [b.latex];
@@ -281,15 +291,17 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
         const before = current;
         if (b.caption?.length) figure.set(b.id, stepTo('figure'));
         if (b.label) mark(b.label);
+        textOf(b.caption ?? [], true, true);
         current = before;
       } else if (b.kind === 'table') {
         // The same for a table, on its own counter.
         const before = current;
         if (b.caption?.length) table.set(b.id, stepTo('table'));
         if (b.label) mark(b.label);
+        textOf(b.caption ?? [], true, true);
         current = before;
-      } else if (b.kind === 'paragraph') labelsIn(b.content);
-      else if (b.kind === 'abstract') b.paragraphs.forEach(labelsIn);
+      } else if (b.kind === 'paragraph') textOf([...(b.runIn ?? []), ...b.content]);
+      else if (b.kind === 'abstract') b.paragraphs.forEach((p) => textOf(p));
       else if (b.kind === 'list') listItems(b.list, outer);
       else if (b.kind === 'raw') {
         // Each environment keeps the number from before it, given back at its
@@ -309,6 +321,10 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
         while ((m = tokens.exec(latex))) {
           const g = m.groups!;
           if (g.app) startAppendix(g.app as Appendix);
+          else if (g.note) {
+            // A minipage letters its own, and so does a REVTeX float.
+            if (!groups.some((x) => x.name === 'minipage' || (count.footnotes.floats && /^(?:figure|table)\*?$/.test(x.name)))) note++;
+          } else if (g.set) note = Number(g.to) + (g.set === 'addto' ? note : 0);
           else if (g.sec) {
             if (!g.secStar) stepSection(LEVELS[g.sec]);
           } else if (g.begin !== undefined) {
@@ -343,5 +359,5 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
     }
   };
   walk(blocks);
-  return { heading, equation, figure, table, theorem, labels, counters: labelCounters };
+  return { heading, equation, figure, table, theorem, labels, counters: labelCounters, footnotes };
 }

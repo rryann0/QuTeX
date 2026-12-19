@@ -38,10 +38,12 @@ function focusAt(v: EditorView | null, from: 'start' | 'end') {
   if (!v) return;
   v.focus();
   v.requestMeasure();
-  v.dispatch({ selection: { anchor: from === 'start' ? 0 : v.state.doc.length }, scrollIntoView: true });
+  // A new \input{} is typed between its braces.
+  const { length } = v.state.doc;
+  v.dispatch({ selection: { anchor: from === 'end' ? length : v.state.doc.toString() === '\\input{}' ? length - 1 : 0 }, scrollIntoView: true });
 }
 
-export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
+export function RawView({ node, editor, getPos, decorations }: ReactNodeViewProps) {
   const wrapper = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const cm = useRef<EditorView | null>(null);
@@ -60,6 +62,8 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
   useLayoutEffect(() => {
     shown.current = print;
   });
+  // An \input line whose file isn't there yet (files.ts); '' names none.
+  const missing = decorations.map((d) => (d.spec as { missing?: string }).missing).find((m) => m !== undefined);
   const want = useRef<'start' | 'end' | null>(null); // where the cursor goes once the LaTeX shows
   useLayoutEffect(() => {
     const from = want.current;
@@ -179,12 +183,22 @@ export function RawView({ node, editor, getPos }: ReactNodeViewProps) {
         >
           {print.parts.length
             ? print.parts.map((p) => (
-                <img key={p.url} src={p.url} alt="" draggable={false} style={pieceStyle(p)} />
+                <img key={p.url} src={p.url} alt="" draggable={false} data-column={p.column || undefined} style={pieceStyle(p)} />
               ))
             : latex}
         </div>
       )}
       <div className="codebox" ref={host} hidden={!!print} />
+      {missing !== undefined && !open && (
+        <div className="file-missing" contentEditable={false}>
+          {missing ? `${missing} isn’t there yet.` : 'Put the file’s name between the braces.'}
+          {missing && (
+            <button type="button" tabIndex={0} className="text-btn bordered" onMouseDown={(e) => e.preventDefault()} onClick={() => storageOf(editor.storage).makeFile?.(id)}>
+              Make this file
+            </button>
+          )}
+        </div>
+      )}
     </NodeViewWrapper>
   );
 }

@@ -3,9 +3,10 @@
 // files whose text changed are written. A document that brings in none is
 // read, saved and looked at exactly as before.
 
-import type { Disk } from './backend.ts';
+import type { Disk, MainFile } from './backend.ts';
 import { fileName } from './backend.ts';
-import { inputsOf, pack, packagesOf, unpack } from '../latex/inputs.ts';
+import { inputPath, inputsOf, pack, packagesOf, preambleIn, rootNamed, unpack, wholePreamble } from '../latex/inputs.ts';
+import type { FileText } from '../latex/inputs.ts';
 
 const MAX_FILES = 300; // a book's worth; more are left as their \input lines
 
@@ -14,35 +15,89 @@ interface Seen {
   // Each file by its path from the document's folder, '' for the document's
   // own. text null: not there, or changed since, so a save writes it.
   files: Map<string, { text: string | null; stamp: string | null }>;
+  // The file whose folder their paths start from, as TeX's do: the document's
+  // own, or for a chapter opened by itself its main one.
+  base: string;
 }
 
 export function withInputs(disk: Disk): Disk {
   const seen = new Map<string, Seen>();
-  const full = (doc: string, rel: string) => (rel ? doc.slice(0, doc.length - fileName(doc).length) + rel : doc);
+  const beside = (doc: string, rel: string) => doc.slice(0, doc.length - fileName(doc).length) + rel;
+  const full = (doc: string, rel: string) => (rel ? beside(seen.get(doc)?.base ?? doc, rel) : doc);
   // One stamp for them all; a document alone keeps its own.
   const joined = (stamps: (string | null)[]) => stamps.map((s) => s ?? '-').join(' ');
 
+  // Reads into `files` those `text` brings in, and those they bring in.
+  const gather = async (path: string, files: Seen['files'], text: string, base = path) => {
+    let next = [text];
+    while (next.length && files.size < MAX_FILES) {
+      const found = await Promise.all(
+        [...new Set(next.flatMap((t) => [...inputsOf(t), ...packagesOf(t)]))]
+          .filter((rel) => !files.has(rel) && beside(base, rel) !== path)
+          .slice(0, MAX_FILES - files.size)
+          .map(async (rel) => [rel, await disk.read(beside(base, rel)).catch(() => null)] as const),
+      );
+      // A .tex that isn't there is looked for again, since it may come; a
+      // package that isn't is TeX's own.
+      for (const [rel, got] of found) if (got || rel.endsWith('.tex')) files.set(rel, got ?? { text: null, stamp: await disk.stamp(beside(base, rel)).catch(() => null) });
+      next = found.flatMap(([, got]) => (got ? [got.text] : []));
+    }
+  };
+
+  const mainOf = async (path: string, text: string): Promise<MainFile | null> => {
+    const root = rootNamed(path, text);
+    const near = await disk.near(path).catch(() => []);
+    for (const main of near.sort((a, b) => Number(b.path === root) - Number(a.path === root))) {
+      const files: Seen['files'] = new Map([['', { text: main.text, stamp: null }]]);
+      await gather(main.path, files, main.text);
+      const folder = beside(main.path, '');
+      if (main.path !== root && !(path.startsWith(folder) && files.get(path.slice(folder.length))?.text != null)) continue;
+      const own = [...files].flatMap(([rel, f]) => (rel && f.text !== null ? [{ path: rel, text: f.text }] : []));
+      const preamble = preambleIn(main.text)!;
+      return { path: main.path, preamble, whole: wholePreamble(preamble, own)! };
+    }
+    return null;
+  };
+
   return {
     ...disk,
+    mainOf,
     async read(path) {
       const main = await disk.read(path);
       const files: Seen['files'] = new Map([['', main]]);
-      let next = [main.text];
-      while (next.length && files.size < MAX_FILES) {
-        const found = await Promise.all(
-          [...new Set(next.flatMap((t) => [...inputsOf(t), ...packagesOf(t)]))]
-            .filter((rel) => !files.has(rel) && rel !== fileName(path))
-            .slice(0, MAX_FILES - files.size)
-            .map(async (rel) => [rel, await disk.read(full(path, rel)).catch(() => null)] as const),
-        );
-        // A .tex that isn't there is looked for again, since it may come; a
-        // package that isn't is TeX's own.
-        for (const [rel, got] of found) if (got || rel.endsWith('.tex')) files.set(rel, got ?? { text: null, stamp: await disk.stamp(full(path, rel)).catch(() => null) });
-        next = found.flatMap(([, got]) => (got ? [got.text] : []));
-      }
+      const base = (preambleIn(main.text) === null && (await mainOf(path, main.text))?.path) || path;
+      await gather(path, files, main.text, base);
       const stamp = joined([...files.values()].map((f) => f.stamp));
-      seen.set(path, { stamp, files });
+      seen.set(path, { stamp, files, base });
       return { text: pack({ main: main.text, files: [...files].flatMap(([rel, f]) => (rel && f.text !== null ? [{ path: rel, text: f.text }] : [])) }), stamp };
+    },
+
+    async bring(path, name) {
+      const was = seen.get(path);
+      const rel = inputPath(name);
+      if (!was || rel === null) return { files: [], stamp: was?.stamp ?? null };
+      if (was.files.get(rel)?.text === null) was.files.delete(rel); // not there before: read again
+      await gather(path, was.files, `\\input{${rel}}`, was.base);
+      const files = new Map<string, FileText>();
+      const take = (p: string) => {
+        const text = was.files.get(p)?.text ?? null;
+        if (text === null || files.has(p)) return;
+        files.set(p, { path: p, text });
+        inputsOf(text).forEach(take);
+      };
+      take(rel);
+      return { files: [...files.values()], stamp: (was.stamp = joined([...was.files.values()].map((f) => f.stamp))) };
+    },
+
+    async missing(path, name) {
+      const rel = inputPath(name);
+      return rel !== null && (await disk.stamp(full(path, rel))) === null;
+    },
+
+    async make(path, name) {
+      const rel = name === undefined ? '' : inputPath(name);
+      if (rel === null) throw `${name} isn’t a .tex file in the document’s folder.`;
+      await disk.make(full(path, rel));
     },
 
     async stamp(path) {
@@ -61,7 +116,7 @@ export function withInputs(disk: Disk): Disk {
 
     async write(path, text) {
       const { main, files } = unpack(text);
-      const was = seen.get(path) ?? { stamp: '', files: new Map() as Seen['files'] };
+      const was = seen.get(path) ?? { stamp: '', files: new Map() as Seen['files'], base: path };
       seen.set(path, was);
       // Kept as each is written: when one can't be, the others don't look
       // changed by another app, and only the rest are written next time.

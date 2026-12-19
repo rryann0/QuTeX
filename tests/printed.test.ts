@@ -171,6 +171,17 @@ describe('math with the paper’s own commands', () => {
     expect(math('\\ev{A}{\\psi}', physics)).toBe('\\left\\langle \\psi | A | \\psi \\right\\rangle');
     expect(math('\\Tr x', `${physics}\\newcommand{\\Tr}{T}`)).toBe('T x');
   });
+  it('complexity’s names, in the fonts asked for, with the paper’s own', () => {
+    const cx = (options = '') => `\\usepackage${options}{complexity}\\newclass{\\QUEEN}{QUEEN}\\newcommand{\\NP}{N}`;
+    expect(math('\\QAC^0', cx())).toBe('{\\mathsf{QAC}}^0');
+    expect(math('\\co\\BQP, \\AMEXP, \\QUEEN', cx())).toBe('{\\mathsf{co} {\\mathsf{BQP}}}, {\\mathsf{AM\\text{-}EXP}}, {\\mathsf{QUEEN}}');
+    expect(math('\\QMA, \\poly', cx('[bold,funcfont=roman]'))).toBe('{\\mathbf{QMA}}, {\\mathrm{poly}}');
+    expect(math('\\NP', cx())).toBe('N');
+    expect(math('\\BQP \\PPAD', cx('[basic]'))).toBe('{\\mathsf{BQP}}\\PPAD');
+    expect(math('\\BQP', '')).toBe('\\BQP');
+    const all = macrosOf(cx());
+    for (const name of all.keys()) expect(() => katex.renderToString(mathSource(`\\${name}{x}`, all), { throwOnError: true, strict: 'ignore' }), name).not.toThrow();
+  });
   it('siunitx’s numbers and units in math', () => {
     expect(math('t=\\SI{20}{\\nano\\second}', '')).toBe('t={20\\,\\text{ns}}');
     expect(math('\\qty{5}{\\metre\\per\\second\\squared}', '\\usepackage{physics}')).toContain('\\text{m}');

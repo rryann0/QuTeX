@@ -17,8 +17,8 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { TexDocument } from './latex/model.ts';
 import type { FieldName } from './latex/preamble.ts';
-import { readAll } from './latex/inputs.ts';
-import type { Dialogs, Disk, Opened, RecentFile, Recovery } from './file/backend.ts';
+import { mainText, preambleIn, readAll } from './latex/inputs.ts';
+import type { Dialogs, Disk, MainFile, Opened, RecentFile, Recovery } from './file/backend.ts';
 import { fileName, tauriDialogs, tauriDisk, textHash } from './file/backend.ts';
 import { setWindowTitle } from './view/title.ts';
 import { makeFake } from './file/fake.ts';
@@ -69,6 +69,7 @@ interface Shown {
   place: Place | null; // where the new editor puts the cursor and scrolls to
   layout: LayoutName;
   panel: FieldName | null; // the Document panel opens at this field (a new document from a template)
+  main: string | null; // a chapter opened by itself: the document that brings it in
 }
 
 // In a plain browser (the checks in scripts/) the disk and the dialogs are
@@ -105,7 +106,7 @@ function newSession(path: string | null, name: string, diskText: string | null, 
     disk,
     dialogs,
     onReload: (text) => {
-      if (latest?.session === session) show({ ...latest, doc: readAll(text), serial: ++serial, place: currentPlace(), panel: null });
+      if (latest?.session === session) show({ ...latest, doc: readAll(text, latest.doc.within), serial: ++serial, place: currentPlace(), panel: null });
     },
   });
   return session;
@@ -132,15 +133,16 @@ function docSync(session: Session): DocSync {
   return s;
 }
 
-const shownFor = (session: Session, text: string, layout: LayoutName, panel: FieldName | null = null): Shown => ({
+const shownFor = (session: Session, text: string, layout: LayoutName, panel: FieldName | null = null, main: MainFile | null = null): Shown => ({
   session,
-  compiler: new Compiler(builder, session),
+  compiler: new Compiler(builder, session, undefined, main),
   sync: docSync(session),
-  doc: readAll(text),
+  doc: readAll(text, main?.whole),
   serial: ++serial,
   place: null,
   layout,
   panel,
+  main: main?.path ?? null,
 });
 
 // The document shown, closed (which may ask about its unsaved changes);
@@ -340,7 +342,8 @@ export function App() {
       else await discard(path);
     } else if (copy) await discard(path);
     const name = fileName(path);
-    show(shownFor(newSession(path, name, opened.text, opened.stamp), text, await layoutFor(path, name), panel));
+    const main = preambleIn(mainText(text)) === null ? await disk.mainOf!(path, mainText(text)).catch(() => null) : null;
+    show(shownFor(newSession(path, name, opened.text, opened.stamp), text, await layoutFor(path, name), panel, main));
   }, []);
 
   // ⌘N: the home screen's window, brought forward or made. The back end
@@ -558,6 +561,7 @@ function DocumentView({ shown, onLayout, onHome }: { shown: Shown; onLayout: (l:
       place={shown.place}
       layout={shown.layout}
       panel={shown.panel}
+      main={shown.main}
       onLayout={onLayout}
       onHome={onHome}
       actions={actions}
@@ -566,6 +570,7 @@ function DocumentView({ shown, onLayout, onHome }: { shown: Shown; onLayout: (l:
 }
 
 const actions: WindowActions = {
+  openFile: (path) => void windows.open(path).catch((e) => dialogs.problem('Couldn’t open the file', String(e))),
   readPdf,
   readSynctex: (pdf) => builder.readSynctex(pdf),
   focusWindow: () => {

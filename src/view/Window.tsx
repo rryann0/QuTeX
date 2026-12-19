@@ -23,7 +23,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { listenHere } from '../file/windows.ts';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { ownBlocks } from '../editor/files.ts';
+import { ownBlocks, watchInputs } from '../editor/files.ts';
 import { mapPosition } from '../editor/place.ts';
 import { editMenu } from '../editor/editMenu.ts';
 import type { EditAction } from '../editor/editMenu.ts';
@@ -156,6 +156,7 @@ export const currentPlace = (): Place | null => placeNow?.() ?? null;
 
 // What the window asks of the app.
 export interface WindowActions {
+  openFile(path: string): void; // in a window of its own
   openPdf(): void; // Page's PDF window
   noTex(): void; // explain, and offer MacTeX's page
   failure(message: string): void; // a compile that failed without TeX's errors
@@ -226,7 +227,7 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
       const handEdited = node.type.name === 'raw' && (node.attrs.circuit != null || node.attrs.histogram != null);
       const offer = node.attrs.histogram != null ? ('histogram' as const) : ('circuit' as const);
       if (!block) return { kind, id, latex: '', circuit: null, handEdited, offer };
-      const alone: TexDocument = { ...doc, bom: false, preamble: '', blocks: [{ ...block, sourceBefore: '' }], trailing: '', end: '' };
+      const alone: TexDocument = { ...doc, bom: false, within: doc.preamble ?? doc.within, preamble: '', blocks: [{ ...block, sourceBefore: '' }], trailing: '', end: '' };
       // Without the blank lines that part it from the block above.
       const latex = writeDocument(alone).replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
       if (node.type.name === 'histogram') {
@@ -339,17 +340,20 @@ export function Window(props: {
   place: Place | null;
   layout: LayoutName;
   panel: FieldName | null; // open the Document panel at this field (a document new from a template)
+  main: string | null; // a chapter opened by itself: the document that brings it in
   onLayout: (l: LayoutName) => void;
   onHome: () => void; // the home screen's window, brought forward or made; this document stays open
   actions: WindowActions;
 }) {
-  const { session, compiler, sync: gitSync, doc, place, layout, actions } = props;
+  const { session, compiler, sync: gitSync, doc, place, layout, main, actions } = props;
   const editor = useEditor({
     extensions: appExtensions,
     content: toEditorContent(doc),
     editorProps: { attributes: { 'aria-label': 'Document', spellcheck: 'true' } },
   });
   const status = useSyncExternalStore(session.subscribe, session.getStatus);
+  // The file whose folder pictures, new figures and .bib files are in.
+  const home = main ?? status.path;
   const compile = useSyncExternalStore(compiler.subscribe, compiler.getStatus);
   // The preamble, as the Document panel and the \usepackage lines added for
   // blocks leave it. It isn't in the editor's document (schema.ts says why).
@@ -481,7 +485,7 @@ export function Window(props: {
     setNotes((list) => keepShown([...list.filter((n) => n.key !== key), note]));
   }, []);
   // Going between the PDF and the text (v0.5 step 3).
-  const sync = useSync({ editor, pdf: compile.pdf, read: actions.readSynctex, readPdf: actions.readPdf, note: showNote, focusWindow: actions.focusWindow });
+  const sync = useSync({ editor, pdf: compile.pdf, read: actions.readSynctex, readPdf: actions.readPdf, mainPreamble: doc.within, note: showNote, focusWindow: actions.focusWindow });
   // A label renamed says in how many refs it was renamed too (labels.ts);
   // each step of typing it replaces the note.
   useEffect(() => {
@@ -525,6 +529,16 @@ export function Window(props: {
     },
     [showNote],
   );
+  // A chapter opened by itself says which document it is drawn by; not again
+  // when it is reloaded.
+  const reloaded = place !== null;
+  useEffect(() => {
+    if (!main || reloaded) return;
+    const whole = fileName(main);
+    showAsk('part-of', `This file is part of ${whole}, and is shown with its commands and style. The PDF here has only this file’s pages.`, [
+      { label: `Open ${whole}`, run: () => actions.openFile(main) },
+    ]);
+  }, [main, reloaded, actions, showAsk]);
   // Round 1 of v0.5 step 6: a scene's notices (src/looks/git.ts).
   useEffect(() => gitLookNotices(showNote, showAsk), [showNote, showAsk]);
   // Git sync (v0.5 step 6, src/git/docSync.ts): what a sync says, and the
@@ -740,6 +754,12 @@ export function Window(props: {
     };
   }, [editor, doc, session, compiler]);
 
+  // \input{…} typed in the page shows its file at once, or offers to make it.
+  useEffect(() => {
+    if (!editor) return;
+    return watchInputs(editor, doc, { bring: (n) => session.bring(n), missing: (n) => session.missing(n), make: (n) => session.make(n) }, () => preambleNow.current);
+  }, [editor, doc, session]);
+
   // Enter or a double click on the title block opens the Document panel;
   // pasting OpenQASM may put up a notice.
   useEffect(() => {
@@ -762,8 +782,8 @@ export function Window(props: {
   // first (the Save dialog), as the image needs a place beside it.
   const folderFor = useCallback(async (): Promise<string | null> => {
     if (session.getStatus().path === null && !(await session.save('user'))) return null;
-    return session.getStatus().path;
-  }, [session]);
+    return main ?? session.getStatus().path;
+  }, [session, main]);
   const copyIn = useCallback(
     async (sources: ImageSource[]): Promise<string[] | null> => {
       const usable = sources.filter((s) => {
@@ -993,8 +1013,8 @@ export function Window(props: {
     equalityFn: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
   const bibPaths = useMemo(
-    () => (status.path !== null && refsBlock?.form === 'bib' ? bibNames(refsBlock.name).map((n) => bibPath(status.path!, n)) : []),
-    [status.path, refsBlock],
+    () => (home !== null && refsBlock?.form === 'bib' ? bibNames(refsBlock.name).map((n) => bibPath(home, n)) : []),
+    [home, refsBlock],
   );
   const bibProblem = useCallback((text: string) => showNote(text, true), [showNote]);
   const [bib, writeBibFile] = useBib(actions.bib, bibPaths, seen, bibProblem);
@@ -1113,7 +1133,8 @@ export function Window(props: {
   // What numbering needs from outside the document: the preamble's
   // theorems and counters, its own files' included, and the .bbl of the last
   // compile.
-  const wholeNow = useMemo(() => wholePreamble(preamble, doc.files), [preamble, doc]);
+  // A chapter opened by itself has its main file's.
+  const wholeNow = useMemo(() => wholePreamble(preamble, doc.files) ?? doc.within ?? null, [preamble, doc]);
   const countingNow = useMemo(() => counting(wholeNow), [wholeNow]);
   // Where the title block is drawn from: a .sty only says how \title prints.
   const titlesNow = useMemo(() => wholePreamble(preamble, doc.files?.filter((f) => f.path.endsWith('.tex'))), [preamble, doc]);
@@ -1379,34 +1400,34 @@ export function Window(props: {
       ? pickMarks(editor.state.doc, doc, preambleNow.current, picking, {
           label: picking.label,
           by: (p) => (p.by ? `by ${p.by.who}, ${agoLine(p.by.when, Date.now())}` : ''),
-          picture: (p) => () => (status.path === null ? Promise.reject(MISSING) : actions.images.read(status.path, p.picture!.theirs!, search)),
+          picture: (p) => () => (home === null ? Promise.reject(MISSING) : actions.images.read(home, p.picture!.theirs!, search)),
           onPick: (p, choice) => void gitSync.pick(p.id, choice),
         }, had)
       : [];
     if (!clashes.length && !had.some((m) => 'clash' in m)) return;
     const onPick = new Set(clashes.map((m) => m.id));
     setGitMarks(editor, [...had.filter((m) => 'came' in m && !onPick.has(m.id)), ...clashes]);
-  }, [editor, picking, doc, gitSync, actions, status.path, search]);
+  }, [editor, picking, doc, gitSync, actions, home, search]);
   const imageActions = useMemo<ImageActions>(
     () => ({
-      read: (path) => (status.path === null ? Promise.reject(MISSING) : actions.images.read(status.path, path, search)),
+      read: (path) => (home === null ? Promise.reject(MISSING) : actions.images.read(home, path, search)),
       pick: () => void pickImage(),
       add: (sources, at) => void addImages(sources, at),
       replace: (id) => void replaceImage(id),
-      saved: status.path !== null,
+      saved: home !== null,
       seen,
     }),
-    [actions, status.path, search, pickImage, addImages, replaceImage, seen],
+    [actions, home, search, pickImage, addImages, replaceImage, seen],
   );
   const blochActions = useMemo<BlochActions>(
     () => ({
       // A sphere drawn makes the last PDF out of date, its file having been
       // missing or old when TeX ran.
-      draw: (path, v) => (status.path === null ? Promise.reject(new Error('Save the document first.')) : python.drawBloch(status.path, path, v).then(() => compiler.filesChanged())),
+      draw: (path, v) => (home === null ? Promise.reject(new Error('Save the document first.')) : python.drawBloch(home, path, v).then(() => compiler.filesChanged())),
       choosePython: () => void choosePython(),
       installPage: () => python.openInstallPage(),
     }),
-    [status.path, choosePython, compiler],
+    [home, choosePython, compiler],
   );
   const preambleStyle = styleIn(preamble);
   const referencesActions = useMemo<ReferencesActions>(
@@ -1614,7 +1635,7 @@ export function Window(props: {
             editor={editor}
             bib={bib}
             sample={status.path === null}
-            newFile={status.path === null ? null : bibFileName(newBibName(status.path))}
+            newFile={home === null ? null : bibFileName(newBibName(home))}
             addEntries={addEntries}
             writeBib={writeBib}
             importBib={() => void importBib()}

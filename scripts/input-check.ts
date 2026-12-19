@@ -171,6 +171,122 @@ try {
   check('the notice names the file', (await page.locator('.notice').allInnerTexts()).join().includes('Reloaded: sections/summary.tex was changed'), (await page.locator('.notice').allInnerTexts()).join());
   check('a change by another app comes in, and nothing is asked', (await page.evaluate(() => (window as unknown as Hooks).qutex.fake.asked)).length === 0);
 
+  // A line typed in the page shows its file once the keyboard leaves it.
+  await page.evaluate(() => {
+    (window as unknown as Hooks).qutex.fake.put('/Users/me/thesis/sections/extra.tex', '\\section{Extra}\n\nOne more   section.\n\n\\input{sections/deeper}\n');
+    (window as unknown as Hooks).qutex.fake.put('/Users/me/thesis/sections/deeper.tex', 'Words of a file in it.\n');
+  });
+  const paper = (await now()).main;
+  const count = (await edges()).length;
+  const typeLine = async (after: string, line: string) => {
+    await typeAfter(after, '');
+    await page.keyboard.press('Meta+Shift+L');
+    await page.waitForSelector('.cm-focused');
+    await page.keyboard.type(line);
+  };
+  await typeLine('New text.', '\\input{sections/extra}');
+  await page.waitForTimeout(1600); // saved meanwhile
+  check('the line stays a line while it is typed', (await edges()).length === count);
+  await page.keyboard.press('Escape');
+  await block('One more').waitFor({ timeout: 5000 });
+  check('left, it shows the file and the one in it', (await edges()).join().includes('start sections/extra.tex,start sections/deeper.tex,end sections/deeper.tex,end sections/extra.tex'), (await edges()).join());
+  check('numbered with the rest', (await page.locator('.outline').innerText()).includes('Extra'));
+  await page.waitForTimeout(1500);
+  check('saved in the file it was typed in, the new files as they were', (await onDisk('sections/summary.tex'))!.includes('\\input{sections/extra}') && (await onDisk('sections/extra.tex'))!.includes('more   section'), await onDisk('sections/summary.tex'));
+  await typeAfter('Words of a file', ' And more.');
+  await page.waitForFunction(() => (window as unknown as Hooks).qutex.fake.files.get('/Users/me/thesis/sections/deeper.tex')!.text.includes('And more.'), null, { timeout: 5000 }).catch(() => {});
+  check('typing in it is saved in it', (await onDisk('sections/deeper.tex')) === 'Words of a file in it. And more.\n', await onDisk('sections/deeper.tex'));
+  await compiled();
+  check('TeX takes it', (await page.locator('.block-error').count()) === 0);
+  await picture('files-typed');
+  check('nothing was asked, and nothing reloaded', (await page.evaluate(() => (window as unknown as Hooks).qutex.fake.asked)).length === 0 && !(await page.locator('.notice').allInnerTexts()).join().includes('extra'));
+  for (let i = 0; i < 12 && (await edges()).length > count; i++) await page.keyboard.press('Meta+z');
+  check('⌘Z gives the line back', (await edges()).length === count && (await page.evaluate(() => (window as unknown as Hooks).qutexEditor.state.doc.children.some((n) => n.type.name === 'raw' && n.attrs.latex === '\\input{sections/extra}'))), (await edges()).join());
+  for (let i = 0; i < 12 && (await now()).files.find((f) => f.path === 'sections/summary.tex')!.text.includes('extra'); i++) await page.keyboard.press('Meta+z');
+  check('and then the text before it', (await now()).main === paper && !(await onDisk('sections/extra.tex'))!.includes('undefined'));
+
+  // One that isn't there yet: shown when it comes.
+  await typeLine('New text.', '\\input{sections/later}');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => (window as unknown as Hooks).qutex.fake.files.get('/Users/me/thesis/sections/summary.tex')!.text.includes('later'), null, { timeout: 5000 });
+  check('a file that isn’t there leaves the line, and says so', (await edges()).length === count && (await page.locator('.file-missing').innerText()).startsWith('sections/later.tex isn’t there yet.'), (await page.locator('.file-missing').allInnerTexts()).join());
+  await page.evaluate(() => (window as unknown as Hooks).qutex.fake.put('/Users/me/thesis/sections/later.tex', 'It came later.\n'));
+  await block('It came later').waitFor({ timeout: 5000 }).catch(() => {});
+  check('and shows once it is', (await edges()).join().includes('start sections/later.tex'), (await edges()).join());
+
+  // The same file again: a line that says so.
+  await typeLine('It came later', '\\input{sections/intro}');
+  await page.keyboard.press('Escape');
+  await compiled();
+  const again = page.locator('.b-raw[data-again]');
+  await again.locator('.raw-quiet').waitFor({ timeout: 5000 }).catch(() => {});
+  check('a file used twice is named where it comes again', (await again.locator('.raw-quiet').evaluate((e) => getComputedStyle(e, '::before').content).catch(() => '')).includes('sections/intro.tex'), await again.count().then(String));
+  await again.scrollIntoViewIfNeeded().catch(() => {});
+  await picture('files-again');
+
+  // A new file, from the insert list: its name typed, then made by the button.
+  await typeAfter('It came later', '');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/file');
+  await page.locator('.slash [data-kind="file"]').click();
+  await page.waitForSelector('.cm-focused');
+  await page.keyboard.type('sections/made');
+  await page.keyboard.press('Escape');
+  const offer = page.locator('.file-missing');
+  await offer.waitFor({ timeout: 5000 }).catch(() => {});
+  check('“Another file” takes a name, and offers to make the file', (await offer.innerText()).startsWith('sections/made.tex isn’t there yet.'), (await offer.allInnerTexts()).join());
+  await offer.scrollIntoViewIfNeeded();
+  await picture('files-make');
+  await offer.locator('button').click();
+  await lineOf('start', 'sections/made.tex').waitFor({ timeout: 5000 }).catch(() => {});
+  await page.keyboard.type('Typed in a new file.');
+  await page.waitForFunction(() => (window as unknown as Hooks).qutex.fake.files.get('/Users/me/thesis/sections/made.tex')?.text.includes('Typed'), null, { timeout: 5000 }).catch(() => {});
+  check('made, it is there to type in, and saved as its own file', (await onDisk('sections/made.tex')) === 'Typed in a new file.\n' && (await onDisk('sections/later.tex'))!.includes('\\input{sections/made}'), `${await onDisk('sections/made.tex')} ${await onDisk('sections/later.tex')}`);
+  check('the offer goes with it', (await offer.count()) === 0);
+  await picture('files-made');
+
+  // Two lines in one block.
+  await page.evaluate(() => {
+    for (const n of ['one', 'two']) (window as unknown as Hooks).qutex.fake.put(`/Users/me/thesis/${n}.tex`, `File ${n}.\n`);
+  });
+  await typeLine('Typed in a new file', '\\input{one}\n\\input{two}');
+  await page.keyboard.press('Escape');
+  await block('File two.').waitFor({ timeout: 5000 }).catch(() => {});
+  check('two lines in one block bring in both', (await edges()).join().includes('start one.tex,end one.tex,start two.tex,end two.tex'), (await edges()).join());
+  await compiled();
+  check('TeX takes them all', (await page.locator('.block-error').count()) === 0);
+
+  // In Panes the same is a row of the insert list.
+  await page.evaluate(() => (window as unknown as Hooks).qutex.setLayout('panes'));
+  check('Panes lists it too', await page.locator('.insert [data-kind="file"]').waitFor({ timeout: 5000 }).then(() => true, () => false));
+  await page.evaluate(() => (window as unknown as Hooks).qutex.setLayout('page'));
+
+  // A chapter opened by itself, in the samples' own folder: its files are
+  // found, and it compiles, from its document's.
+  const real = fileURLToPath(folder);
+  await page.evaluate(([at, all]) => {
+    for (const [path, text] of all) (window as unknown as Hooks).qutex.fake.put(at + path, text);
+  }, [real, [...files]] as const);
+  await page.evaluate((p) => (window as unknown as Hooks).qutex.open(p), `${real}sections/algorithm.tex`);
+  await page.waitForFunction(() => (window as unknown as Hooks).currentTex().includes('two reflections') && !(window as unknown as Hooks).currentTex().includes('documentclass'));
+  const part = page.locator('.notice', { hasText: 'part of paper.tex' });
+  await part.waitFor({ timeout: 5000 }).catch(() => {});
+  check('a chapter by itself is drawn with its main file’s commands', (await page.locator('.ProseMirror .katex-error').count()) === 0 && (await page.locator('.ProseMirror .math .katex').count()) > 2 && (await page.locator('.ProseMirror > .b-thm').innerText()).startsWith('Lemma 1'), await page.locator('.ProseMirror').innerText());
+  check('the files it brings in are found from that file’s folder', (await edges()).join() === 'start sections/oracle.tex,end sections/oracle.tex' && (await page.locator('.file-missing').count()) === 0, (await edges()).join());
+  await compiled();
+  const made = await page.evaluate(() => {
+    const { errors, failure, pdf } = (window as unknown as Hooks).qutex.compiler().getStatus();
+    return { errors: errors.map((e) => e.message), failure, pdf: !!pdf };
+  });
+  check('and it compiles to a PDF of its own pages', made.pdf && !made.failure && made.errors.length === 0, JSON.stringify(made));
+  check('none of it written beside the chapter', !readdirSync(new URL('sections/', folder)).some((f) => f.endsWith('.pdf')));
+  await picture('files-chapter');
+  await part.getByRole('button', { name: 'Open paper.tex' }).click();
+  check('its notice opens that file', (await page.evaluate(() => (window as unknown as Hooks).qutex.fake.windows)).includes(`open ${real}paper.tex`), (await page.evaluate(() => (window as unknown as Hooks).qutex.fake.windows)).join());
+  await page.evaluate(() => (window as unknown as Hooks).qutex.open('/Users/me/thesis/paper.tex'));
+  await page.waitForFunction(() => (window as unknown as Hooks).currentTex().includes('documentclass'));
+  await page.waitForSelector('.b-file');
+
   // A narrow window.
   await page.setViewportSize({ width: 735, height: 900 });
   await page.waitForTimeout(400);

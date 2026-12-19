@@ -1,0 +1,43 @@
+\documentclass[aps,pra,reprint]{revtex4-2}
+\usepackage{graphicx}
+\begin{document}
+\title{Footnotes in headings and captions}
+\author{Sample content}
+\affiliation{[Affiliation]}
+\maketitle
+
+One of $N$ items is marked.\footnote{Checking them one at a time is slow.}
+
+\section{The search\protect\NoCaseChange{\protect\footnote{In a heading, with $N = 2^n$.}}}
+Words of the first section.\footnote{In its text.}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.5\linewidth]{figures/grover-success.pdf}
+  \caption{The probability\protect\footnotemark[1] after each step, whose words run on past the end of the first line, so that LaTeX sets them twice to see how long they are.\protect\footnotemark[2]}
+  \label{fig:p}
+  \footnotetext[1]{Of measuring the marked item.}
+  \footnotetext[2]{The second note of one caption.}
+\end{figure}
+
+\subsection*{The oracle\protect\NoCaseChange{\protect\footnote{In one without a number.}}}
+Words of the second, see Figure~\ref{fig:p} and Table~\ref{tab:gates}.
+
+\begin{table}[ht]
+  \centering
+  \caption{Two gates.\protect\footnotemark[1]}
+  \label{tab:gates}
+  \begin{tabular}{ll}
+    \hline
+    Gate & Qubits \\
+    \hline
+    $H$ & 1 \\
+    CNOT & 2 \\
+    \hline
+  \end{tabular}
+  \footnotetext[1]{A caption of one line.}
+\end{table}
+
+The last words.\footnote{Counted after all the others.}
+
+\end{document}

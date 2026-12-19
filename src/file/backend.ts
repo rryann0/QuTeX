@@ -7,6 +7,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { message, open, save } from '@tauri-apps/plugin-dialog';
 import { NO_TEX } from '../compile/status.ts';
+import type { FileText } from '../latex/inputs.ts';
 import { pickImageFile } from './images.ts';
 import { pickPythonFile } from './python.ts';
 import { pickBibFile } from './bib.ts';
@@ -32,10 +33,31 @@ export interface RecentFile {
   modified: number | null; // when the file last changed, in milliseconds since 1970
 }
 
+// The document a chapter opened by itself is part of: its preamble as it is
+// written, and with its own files' text in it (`whole`).
+export interface MainFile {
+  path: string;
+  preamble: string;
+  whole: string;
+}
+
 export interface Disk {
   read(path: string): Promise<Opened>;
   write(path: string, text: string): Promise<string>; // the saved file's stamp
   stamp(path: string): Promise<string | null>; // null: there is no file
+  // The file a line typed in the document at `path` brings in, with those it
+  // brings in itself, and the stamp of them all (src/file/inputs.ts).
+  bring?(path: string, name: string): Promise<{ files: FileText[]; stamp: string | null }>;
+  // Is there no file yet where a line in the document at `path` looks for one?
+  missing?(path: string, name: string): Promise<boolean>;
+  // Makes that file, empty (with `name`), or the new file at `path`; throws
+  // when there is one.
+  make(path: string, name?: string): Promise<void>;
+  // The whole documents in a file's folder and the two above it.
+  near(path: string): Promise<{ path: string; text: string }[]>;
+  // The document that brings in the file at `path`, a chapter holding `text`
+  // (src/file/inputs.ts).
+  mainOf?(path: string, text: string): Promise<MainFile | null>;
   keepRecovery(copy: Omit<Recovery, 'saved'>): Promise<void>;
   discardRecovery(path: string): Promise<void>;
   recoveries(): Promise<Recovery[]>; // newest first
@@ -129,6 +151,8 @@ export const tauriDisk: Disk = {
   read: (path) => invoke<Opened>('read_tex', { path }),
   write: (path, text) => invoke<string>('write_tex', { path, contents: text }),
   stamp: (path) => invoke<string | null>('file_stamp', { path }),
+  make: (path) => invoke('make_tex', { path }),
+  near: (path) => invoke<{ path: string; text: string }[]>('documents_near', { path }),
   keepRecovery: (copy) => invoke('keep_recovery', { ...copy }),
   discardRecovery: (path) => invoke('discard_recovery', { path }),
   recoveries: () => invoke<Recovery[]>('recoveries'),

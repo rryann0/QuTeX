@@ -6,7 +6,8 @@
 // /build/<name>.tex, so no folder of this Mac is stored. Run it again when a
 // sample file or the TeX changes:
 //
-//   node scripts/sync-fixtures.ts
+//   node scripts/sync-fixtures.ts               (all of them)
+//   node scripts/sync-fixtures.ts two-columns   (one)
 
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,7 +18,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { binaryPath as tectonic, devCache, prepareCache } from './tectonic.ts';
 
-export const SYNC_FILES = ['grover-sample', 'theorems-amsthm', 'theorems-ieee', 'revtex-prl-numbers', 'hand-written', 'circuits'];
+export const SYNC_FILES = ['grover-sample', 'theorems-amsthm', 'theorems-ieee', 'revtex-prl-numbers', 'hand-written', 'circuits', 'two-columns'];
 
 const latexmk = '/Library/TeX/texbin/latexmk';
 const fixtures = new URL('../tests/fixtures/', import.meta.url);
@@ -72,7 +73,7 @@ function neutral(record: Buffer, name: string): Buffer {
 }
 
 let failed = false;
-for (const name of SYNC_FILES) {
+for (const name of SYNC_FILES.filter((f) => f === (process.argv[2] ?? f))) {
   writeFileSync(join(work, `${name}.tex`), readFileSync(new URL(`${name}.tex`, fixtures)));
   for (const engine of ['pdflatex', 'tectonic'] as const) {
     const dir = engine === 'pdflatex' ? work : join(work, 'tectonic');

@@ -13,13 +13,14 @@ import { placeErrors } from '../src/compile/place.ts';
 import { deleteBlock, moveBlock } from '../src/editor/blockMenu.ts';
 import { fromEditor, toEditorContent } from '../src/editor/convert.ts';
 import { copiedSlice } from '../src/editor/copies.ts';
-import { filesPlugin, outerFiles, ownBlocks } from '../src/editor/files.ts';
+import { againLines, filesPlugin, outerFiles, ownBlocks } from '../src/editor/files.ts';
 import { schemaExtensions } from '../src/editor/schema.ts';
 import { makeFake } from '../src/file/fake.ts';
 import { withInputs } from '../src/file/inputs.ts';
 import { blockChanges } from '../src/git/changes.ts';
 import { docFiles } from '../src/git/files.ts';
-import { inputPath, lineIn, mainText, pack, readAll, unpack, wholePreamble, writeAll } from '../src/latex/inputs.ts';
+import { bringIn, inputPath, lineIn, mainText, namesOn, pack, readAll, rootNamed, saved, unpack, wholePreamble, writeAll } from '../src/latex/inputs.ts';
+import type { FileText } from '../src/latex/inputs.ts';
 import type { TexDocument } from '../src/latex/model.ts';
 import { counting } from '../src/latex/numbering.ts';
 import { macrosOf } from '../src/latex/printed.ts';
@@ -65,12 +66,38 @@ describe('reading and writing', () => {
 
   test('a file stays an \\input line when it can’t be shown', () => {
     const kindsOf = (body: string, a: string) => kinds(readAll(pack({ main: `\\begin{document}\n${body}\n\\end{document}\n`, files: [{ path: 'a.tex', text: a }] })));
-    expect(kindsOf('\\input{a}', '')).toEqual(['raw']); // empty
     expect(kindsOf('\\input{a}', '\\documentclass{article}\\begin{document}x\\end{document}')).toEqual(['raw']);
     expect(kindsOf('\\input{a}\n\n\\input{a}', 'Text.')).toEqual(['< a.tex', 'paragraph', '> a.tex', 'raw']); // twice
     expect(kindsOf('\\begin{center}\n\\input{a}\n\\end{center}', 'Text.')).toEqual(['raw']);
     expect(kindsOf('\\input{a}', '\\input{a}')).toEqual(['< a.tex', 'raw', '> a.tex']); // itself
     expect(kindsOf('\\input{b}', 'Text.')).toEqual(['raw']); // not there
+  });
+
+  test('an empty file has a line to type on, which is not written', () => {
+    for (const text of ['', '\n']) {
+      const packed = pack({ main: '\\begin{document}\n\\input{a}\n\nAfter.\n\\end{document}\n', files: [{ path: 'a.tex', text }] });
+      const doc = readAll(packed);
+      expect(kinds(doc)).toEqual(['< a.tex', 'paragraph', '> a.tex', 'paragraph']);
+      expect(writeAll(doc)).toBe(packed);
+      doc.blocks[1] = { ...doc.blocks[1], source: undefined, content: [{ type: 'text', text: 'Typed.', marks: [] }] } as TexDocument['blocks'][number];
+      expect(unpack(writeAll(doc))).toEqual({ main: unpack(packed).main, files: [{ path: 'a.tex', text: `Typed.${text}` }] });
+    }
+  });
+
+  test('a chapter opened by itself is read by its document’s preamble', () => {
+    const text = '\\begin{claimlike}\nWords of $\\half$.\n\\end{claimlike}\n';
+    const within = '\\documentclass{article}\n\\newtheorem{claimlike}{Lemma}\n';
+    expect(kinds(readAll(text))).toEqual(['raw']);
+    const doc = readAll(text, within);
+    expect(kinds(doc)).toEqual(['theorem']);
+    expect(writeAll(doc)).toBe(text);
+    expect(readAll(`${within}\\begin{document}\nA.\n\\end{document}`, 'other').within).toBeUndefined();
+  });
+
+  test('a comment can name a chapter’s main file', () => {
+    expect(rootNamed('/a/b/c.tex', '% !TEX root = ../main.tex\nWords')).toBe('/a/main.tex');
+    expect(rootNamed('/a/b/c.tex', 'x\r\n%!TeX root=./main.tex \r\n')).toBe('/a/b/main.tex');
+    expect(rootNamed('/a/b/c.tex', 'The TEX root = none')).toBeNull();
   });
 
   test('which names mean a file below the document’s folder', () => {
@@ -130,6 +157,63 @@ describe('lines, errors and the PDF', () => {
   });
 });
 
+describe('a line typed in the page', () => {
+  const body = (text: string) => `\\documentclass{article}\n\\begin{document}\n\n${text}\n\n\\end{document}\n`;
+  const at = (doc: TexDocument) => doc.blocks.findIndex((b) => b.kind === 'raw');
+  const bring = (doc: TexDocument, files: FileText[], shown: string[] = []) => {
+    const i = at(doc);
+    const blocks = bringIn(doc, doc.blocks[i], files, new Set(shown), doc.preamble);
+    return blocks && { ...doc, blocks: doc.blocks.flatMap((b, j) => (j === i ? blocks : b)) };
+  };
+  const files = [
+    { path: 'new.tex', text: '  New   text.\n\n\\input{deeper}\n' },
+    { path: 'deeper.tex', text: '\\section{Deeper}\n' },
+  ];
+
+  test('brings in the file and those it brings in, all saved as they were', () => {
+    const doc = readAll(body('One.\n\n\\input{new} % here\n\nTwo.'));
+    const now = bring(doc, files)!;
+    expect(now.blocks.map((b) => (b.kind === 'file' ? `${b.edge} ${b.path}` : b.kind))).toEqual(['paragraph', 'start new.tex', 'paragraph', 'start deeper.tex', 'heading', 'end deeper.tex', 'end new.tex', 'paragraph']);
+    expect(unpack(writeAll(now))).toEqual({ main: body('One.\n\n\\input{new} % here\n\nTwo.'), files: [files[1], files[0]] });
+  });
+
+  test('stays a line when the file is in the page already, is missing, or is a document of its own', () => {
+    expect(bring(readAll(body('\\input{new}')), [])).toBeNull();
+    expect(bring(readAll(body('\\input{new}')), [{ path: 'new.tex', text: body('x') }])).toBeNull();
+    const doc = readAll(pack({ main: body('\\input{new}\n\n\\input{new}'), files }));
+    expect(bring(doc, files, ['new.tex', 'deeper.tex'])).toBeNull();
+  });
+
+  test('several in one block each bring theirs, the rest of it as blocks', () => {
+    const typed = '% two of them\n\\input{new}\n\\input{gone}\n\nWords.\n\\input{deeper}';
+    const doc = readAll(body('One.\n\n\\input{x}\n\nTwo.'));
+    const i = at(doc);
+    doc.blocks[i] = { ...doc.blocks[i], source: undefined, latex: typed } as TexDocument['blocks'][number];
+    const now = bring(doc, [{ path: 'new.tex', text: 'New.\n' }, files[1]])!;
+    expect(now.blocks.map((b) => (b.kind === 'file' ? `${b.edge} ${b.path}` : b.kind))).toEqual(
+      ['paragraph', 'raw', 'start new.tex', 'paragraph', 'end new.tex', 'raw', 'paragraph', 'start deeper.tex', 'heading', 'end deeper.tex', 'paragraph'],
+    );
+    expect(unpack(writeAll(now)).main).toBe(body(`One.\n\n${typed}\n\nTwo.`));
+  });
+
+  test('which lines name files', () => {
+    expect(namesOn('\\input{a} % here')).toEqual(['a']);
+    expect(namesOn('\\input{}')).toEqual(['']);
+    expect(namesOn('\\input{a}\n\\include{b}\n')).toEqual(['a', 'b']);
+    expect(namesOn('\\begin{center}\n\\input{a}\n\\end{center}')).toEqual([]);
+    expect(namesOn('See \\input{a} here')).toEqual([]);
+  });
+
+  test('an undone one is no change to save, one typed in is', () => {
+    const disk = pack({ main: 'a', files });
+    expect(saved('a', disk)).toBe(true);
+    expect(saved('b', disk)).toBe(false);
+    expect(saved(pack({ main: 'a', files: [files[0], { ...files[1], text: 'x' }] }), disk)).toBe(false);
+    expect(saved(pack({ main: 'a', files }), 'a')).toBe(false);
+    expect(saved('a', null)).toBe(false);
+  });
+});
+
 describe('the disk', () => {
   const open = async () => {
     const fake = makeFake();
@@ -177,6 +261,68 @@ describe('the disk', () => {
     expect(fake.files.get('/p/paper.tex')!.text).toBe(main);
   });
 
+  test('a file a typed line brings in is read with its own, and watched and saved with the rest', async () => {
+    const { fake, disk, opened } = await open();
+    fake.put('/p/new.tex', 'New.\n\n\\input{deeper}\n');
+    fake.put('/p/deeper.tex', 'Deeper.\n');
+    const { files: got, stamp } = await disk.bring!('/p/paper.tex', 'new');
+    expect(got.map((f) => f.path)).toEqual(['new.tex', 'deeper.tex']);
+    expect(stamp).not.toBe(opened.stamp);
+    expect(await disk.stamp('/p/paper.tex')).toBe(stamp);
+    const before = stamps(fake);
+    await disk.write('/p/paper.tex', pack({ main: `${main}\\input{new}\n`, files: [...files, ...got] }));
+    const after = stamps(fake);
+    expect(Object.keys(after).filter((p) => after[p] !== before[p])).toEqual(['/p/paper.tex']);
+    const now = await disk.stamp('/p/paper.tex');
+    fake.put('/p/deeper.tex', 'Changed.\n');
+    expect(await disk.stamp('/p/paper.tex')).not.toBe(now);
+  });
+
+  test('one that isn’t there yet is looked for', async () => {
+    const { fake, disk } = await open();
+    const { files: got, stamp } = await disk.bring!('/p/paper.tex', 'later');
+    expect(got).toEqual([]);
+    expect(await disk.stamp('/p/paper.tex')).toBe(stamp);
+    fake.put('/p/later.tex', 'Here.\n');
+    expect(await disk.stamp('/p/paper.tex')).not.toBe(stamp);
+    expect((await disk.bring!('/p/paper.tex', 'later')).files).toEqual([{ path: 'later.tex', text: 'Here.\n' }]);
+  });
+
+  test('a new one is made empty, never over another, and then brought in', async () => {
+    const { fake, disk } = await open();
+    expect(await disk.missing!('/p/paper.tex', 'parts/new')).toBe(true);
+    await disk.make('/p/paper.tex', 'parts/new');
+    expect(await disk.missing!('/p/paper.tex', 'parts/new')).toBe(false);
+    expect((await disk.bring!('/p/paper.tex', 'parts/new')).files).toEqual([{ path: 'parts/new.tex', text: '\n' }]);
+    await expect(disk.make('/p/paper.tex', 'sections/intro')).rejects.toContain('there already');
+    await expect(disk.make('/p/paper.tex', '../out')).rejects.toContain('document’s folder');
+    expect(fake.files.has('/out.tex')).toBe(false);
+  });
+
+  test('a chapter’s document is found by what it brings in, or as the chapter names it', async () => {
+    const { fake, disk } = await open();
+    fake.put('/p/another.tex', '\\begin{document}\n\\end{document}');
+    const found = await disk.mainOf!('/p/sections/oracle.tex', textOf(paper, 'sections/oracle.tex')!); // in a file it brings in
+    expect(found?.path).toBe('/p/paper.tex');
+    expect(macrosOf(found!.whole).size).toBeGreaterThan(0);
+    fake.put('/p/sections/loose.tex', 'Words.');
+    expect(await disk.mainOf!('/p/sections/loose.tex', 'Words.')).toBeNull();
+    expect((await disk.mainOf!('/p/sections/loose.tex', '% !TEX root = ../another.tex\nWords.'))?.path).toBe('/p/another.tex');
+  });
+
+  test('a chapter opened by itself finds its files from its document’s folder', async () => {
+    const { fake, disk } = await open();
+    const { text } = await disk.read('/p/sections/algorithm.tex');
+    expect(unpack(text).files.map((f) => f.path)).toEqual(['sections/oracle.tex']);
+    expect(await disk.missing!('/p/sections/algorithm.tex', 'sections/oracle')).toBe(false);
+    await disk.make!('/p/sections/algorithm.tex', 'sections/new');
+    expect(fake.files.has('/p/sections/new.tex')).toBe(true);
+    const { main, files: own } = unpack(text);
+    await disk.write('/p/sections/algorithm.tex', pack({ main, files: own.map((f) => ({ ...f, text: `${f.text}More.\n` })) }));
+    expect(fake.files.get('/p/sections/oracle.tex')!.text).toMatch(/More\.\n$/);
+    expect(fake.files.has('/p/sections/sections/oracle.tex')).toBe(false);
+  });
+
   test('one that can’t be saved doesn’t make the others look changed elsewhere', async () => {
     const { fake, disk, opened } = await open();
     const next = pack({ main: `${main}% end\n`, files: files.map((f) => ({ ...f, text: `${f.text}% x\n` })) });
@@ -217,6 +363,11 @@ describe('in the editor', () => {
       files: [['a', 'One.\n\n\\input{b}\n'], ['b', 'Two.\n\n\\input{c}\n'], ['c', 'Three.\n']].map(([p, text]) => ({ path: `${p}.tex`, text })),
     });
     expect(outerFiles(open(deep).view.state.doc).map((f) => f.text)).toEqual(['a.tex', 'a.tex › b.tex', 'b.tex', 'a.tex']);
+  });
+
+  test('a line that brings in a file again names it', () => {
+    const twice = pack({ main: '\\documentclass{article}\n\\begin{document}\n\\input{a}\n\n\\input{a}\n\n\\input{gone}\n\\end{document}\n', files: [{ path: 'a.tex', text: 'One.\n' }] });
+    expect(againLines(open(twice).view.state.doc).map((l) => l.path)).toEqual(['a.tex']);
   });
 
   test('a change that cuts into a file is refused, and said', () => {

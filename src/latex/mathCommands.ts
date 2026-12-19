@@ -3,6 +3,7 @@
 // physics, and the double-struck 1 of dsfont and bbm. A paper's own
 // \newcommand of the same name comes after and wins (macrosOf).
 
+import { complexityCommands } from './complexity.ts';
 import type { Args, Macro, Macros } from './printed.ts';
 
 const run = (f: (a: Args) => string | null): Macro => ({ args: 0, body: '', run: f });
@@ -111,8 +112,10 @@ PHYSICS.anticommutator = PHYSICS.acomm;
 
 // The commands of the packages a preamble (its comments taken out) loads.
 export function packageCommands(preamble: string): Macros {
-  const loaded = new Set([...preamble.matchAll(/\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/g)].flatMap((m) => m[1].split(',').map((p) => p.trim())));
+  const loaded = new Map([...preamble.matchAll(/\\(?:usepackage|RequirePackage)\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}/g)].flatMap((m) => m[2].split(',').map((p) => [p.trim(), m[1] ?? ''])));
   const out: Macros = new Map();
+  const options = loaded.get('complexity');
+  if (options !== undefined) for (const [name, macro] of complexityCommands(preamble, options)) out.set(name, macro);
   if (loaded.has('physics')) for (const name in PHYSICS) out.set(name, PHYSICS[name]);
   return out;
 }

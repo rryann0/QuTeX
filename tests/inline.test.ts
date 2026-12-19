@@ -65,7 +65,7 @@ describe('pieces of LaTeX in text', () => {
   const tex = (latex: string, ...marks: ('bold' | 'italic' | 'emph')[]): Inline => ({ type: 'tex', latex, marks });
 
   it.each<[string, Inline[]]>([
-    ['a \\footnote{An \\emph{x}.} b', [text('a '), tex('\\footnote{An \\emph{x}.}'), text(' b')]],
+    ['a \\footnote{An \\emph{x}.} b', [text('a '), { type: 'footnote', content: [text('An '), text('x', 'emph'), text('.')], marks: [] }, text(' b')]],
     ['of \\SI[a=b]{5}{\\micro\\second}.', [text('of '), tex('\\SI[a=b]{5}{\\micro\\second}'), text('.')]],
     ['\\LaTeX{} and \\foo bar', [tex('\\LaTeX{}'), text(' and '), tex('\\foo '), text('bar')]],
     ['e.g.\\ this \\\\ b', [text('e.g.'), tex('\\ '), text('this '), tex('\\\\ '), text('b')]],
@@ -100,7 +100,7 @@ describe('pieces of LaTeX in text', () => {
   });
 
   it('keeps every argument a command may have, past spaces and a comment too', () => {
-    for (const latex of ['a\\footnote {abc} b', '\\SI{5} {\\m} x', '\\foo [opt]{x} y', '\\foo{a}%\n{b c}', '\\foo\\bar {b c}', '\\S{atom} x', '\\\\ [2pt] x', '\\noindent * x']) expect(writeInline(parseInline(latex)!)).toBe(latex);
+    for (const latex of ['\\SI{5} {\\m} x', '\\foo [opt]{x} y', '\\foo{a}%\n{b c}', '\\foo\\bar {b c}', '\\S{atom} x', '\\\\ [2pt] x', '\\noindent * x']) expect(writeInline(parseInline(latex)!)).toBe(latex);
     expect(parseInline('\\vspace {1cm}')).toEqual([tex('\\vspace {1cm}')]);
     // A bracket typed after a piece stays text when the file is read again.
     const typed = [tex('\\foo{a}'), text('[0, 1) and [b]')];
@@ -253,4 +253,18 @@ describe('writing a new document', () => {
     );
     expect(blockLatex(doc.blocks[0])).toContain('\n  c &= d');
   });
+});
+
+it('reads \\P and \\S as signs, but as the complexity package’s classes where it is loaded', () => {
+  const first = (pre: string) => {
+    const b = readDocument(`\\documentclass{article}\n${pre}\n\\begin{document}\n\nIn \\P now.\n\n\\end{document}\n`).blocks[0];
+    return b.kind === 'paragraph' ? b.content.map((n) => (n.type === 'text' ? n.text : n.type)) : b.kind;
+  };
+  expect(first('')).toEqual(['In ¶now.']);
+  expect(first('\\usepackage{complexity}')).toEqual(['In ', 'tex', 'now.']);
+  expect(first('\\usepackage[disableredefinitions]{complexity}')).toEqual(['In ¶now.']);
+});
+
+it('writes an accent before a quote without a {}, and two quotes after a line break with one', () => {
+  for (const text of ["x \\``a\\'' y", "x \\\\`{}`a"]) expect(writeInline(parseInline(text)!)).toBe(text);
 });

@@ -48,6 +48,18 @@ fn file_stamp(path: String) -> Result<Option<String>, String> {
     files::stamp(Path::new(&path))
 }
 
+/// A new, empty file that the document brings in with `\input`.
+#[tauri::command]
+fn make_tex(path: String) -> Result<(), String> {
+    files::make_tex(Path::new(&path))
+}
+
+/// The documents near a chapter opened by itself, to find the one it is in.
+#[tauri::command]
+async fn documents_near<R: Runtime>(app: AppHandle<R>, path: String) -> Vec<files::Near> {
+    files::documents_near(Path::new(&path), app.path().home_dir().ok().as_deref())
+}
+
 fn recovery_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("recovery"))
 }
@@ -1174,6 +1186,8 @@ pub fn run() {
             read_tex,
             write_tex,
             file_stamp,
+            make_tex,
+            documents_near,
             keep_recovery,
             discard_recovery,
             recoveries,

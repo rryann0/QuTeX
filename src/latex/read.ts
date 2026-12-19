@@ -41,6 +41,7 @@ import { readTable } from './table.ts';
 import { readBloch } from './bloch.ts';
 import { readBibLines, readList } from './references.ts';
 import { frontRunEnd } from './front.ts';
+import { plainNotes } from './noteForms.ts';
 import { INSIDE, isTheoremEnv, readHead, theoremsOf } from './theorem.ts';
 import type { Theorems } from './theorem.ts';
 import {
@@ -342,8 +343,22 @@ class BodyReader {
 
   // The block starting at line `i`, if one of rules 1 to 5 starts there.
   recognize(i: number): Found | null {
-    if (!this.memo.has(i)) this.memo.set(i, this.tryRules(i));
+    if (!this.memo.has(i)) this.memo.set(i, this.withNotes(i, this.tryRules(i)));
     return this.memo.get(i)!;
+  }
+
+  // A heading, figure or table whose footnotes are written as LaTeX needs
+  // them there (noteForms.ts) is read from its plain form.
+  private withNotes(i: number, found: Found | null): Found | null {
+    if (!found) return found;
+    const from = this.lines[i].start;
+    const to = this.lines[found.last].contentEnd;
+    if (!/^\s*(?:\\(?:sub)*section|\\begin\{(?:figure|table)|%\s*begin )/.test(this.text(i)) || !/\\footnote(?:mark)?\b/.test(this.s.slice(from, to))) return found;
+    const plain = plainNotes(this.s, from, to);
+    const blocks = plain ? readBody(plain.latex, true, this.thms).blocks : [];
+    if (blocks.length !== 1 || blocks[0].kind === 'raw') return found;
+    const { id: _id, before: _before, source: _source, sourceBefore: _sourceBefore, ...data } = blocks[0];
+    return { last: this.lineAt(plain!.to, i), data: data as BlockData };
   }
 
   private tryRules(i: number): Found | null {

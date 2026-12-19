@@ -35,7 +35,7 @@ export function currentStyle(state: EditorState): Style | null {
 // Is the cursor in text that can be made bold or italic (and not in an
 // equation or raw LaTeX block that has the keyboard)?
 export function inText(state: EditorState): boolean {
-  return state.selection.$from.parent.isTextblock && !currentKey.getState(state)?.focusId;
+  return state.selection.$from.parent.inlineContent && !currentKey.getState(state)?.focusId;
 }
 
 // Inline math at the cursor, as `$` typed makes it: the toolbar's Inline
@@ -81,13 +81,14 @@ export function setStyle(editor: Editor, style: Style) {
 // A theorem by the name it prints ('thm:Lemma'), in the document's own
 // environment for that name when it has one; 'proof' as the document's
 // proof is written.
-export type InsertKind = 'paragraph' | 'equation' | 'list' | 'raw' | 'circuit' | 'image' | 'bloch' | 'table' | 'references' | 'proof' | `thm:${string}` | 1 | 2 | 3;
+export type InsertKind = 'paragraph' | 'equation' | 'list' | 'raw' | 'circuit' | 'image' | 'bloch' | 'table' | 'references' | 'proof' | 'file' | `thm:${string}` | 1 | 2 | 3;
 
 // Inserts a new block after the block holding the cursor, or in place of an
 // empty paragraph, and puts the cursor in it. An equation opens for typing
 // (holding `latex`, from the |ψ⟩ menu); a circuit opens the circuit editor;
 // an image asks which first (the window's Image…); a Bloch sphere opens its
-// State panel (the window finds it a file in figures/ first).
+// State panel (the window finds it a file in figures/ first); another file
+// is an \input line to type its name in (files.ts).
 export function insertBlock(editor: Editor, kind: InsertKind, latex = '') {
   if (kind === 'circuit') return insertCircuit(editor.view);
   if (kind === 'table') return insertTable(editor);
@@ -125,7 +126,7 @@ export function insertBlock(editor: Editor, kind: InsertKind, latex = '') {
       numbered: numberedLike(state.doc, from, 'equation'),
       latex,
     });
-  } else if (kind === 'raw') node = schema.nodes.raw.create({ id });
+  } else if (kind === 'raw' || kind === 'file') node = schema.nodes.raw.create({ id, ...(kind === 'file' && { latex: '\\input{}' }) });
   else if (kind === 'paragraph') node = schema.nodes.paragraph.create({ id });
   else if (kind === 'list')
     node = schema.nodes.list.create({ id }, schema.nodes.listItem.create(null, schema.nodes.paragraph.create()));

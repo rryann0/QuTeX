@@ -6,6 +6,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Block } from '../src/latex/model.ts';
 import { readDocument } from '../src/latex/read.ts';
+import { placeNotes } from '../src/latex/noteForms.ts';
 import { blockLatex, writeDocument } from '../src/latex/write.ts';
 import { allEdited, bare as data } from '../scripts/blocks.ts';
 
@@ -55,7 +56,7 @@ describe.each(files)('%s', (file) => {
     doc.blocks.forEach((b, i) => {
       offset += b.sourceBefore!.length;
       const edited = { ...doc, blocks: doc.blocks.map((x, k) => (k === i ? { ...x, source: undefined } : x)) };
-      const expected = original.slice(0, offset) + blockLatex(b, doc.newline) + original.slice(offset + b.source!.length);
+      const expected = original.slice(0, offset) + placeNotes(blockLatex(b, doc.newline), file.includes('revtex'), doc.newline) + original.slice(offset + b.source!.length);
       expect(writeDocument(edited)).toBe(expected);
       offset += b.source!.length;
     });

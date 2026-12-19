@@ -16,12 +16,13 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
-import { Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, House, Italic, List, PanelLeft, PanelRight, Play, Quote, Radical, Sigma, Table } from 'lucide-react';
+import { Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, House, Italic, List, PanelLeft, PanelRight, Play, Quote, Radical, Sigma, Superscript, Table } from 'lucide-react';
 import { currentStyle, inText, insertBlock, insertInlineMath, isItalic, setStyle, toggleItalic } from '../editor/commands.ts';
 import type { InsertKind, Style } from '../editor/commands.ts';
 import { currentTopPos } from '../editor/plugins.ts';
 import { kindLabel } from '../editor/schema.ts';
 import { KetButton } from './KetMenu.tsx';
+import { canFootnote, insertFootnote } from '../editor/footnotes.ts';
 import { startCite } from './CitePicker.tsx';
 import { CircuitButtons, FigureMenu } from './InsertMenus.tsx';
 import { kindsOffered, makeTheorem, theoremHere, theoremsIn, unmakeTheorem } from '../editor/theorems.ts';
@@ -294,12 +295,13 @@ export function TitleBar(props: {
   const { editor, documentButton } = props;
   const header = useRef<HTMLElement>(null);
   const tight = useTight(header);
-  const { bold, italic, text } = useEditorState({
+  const { bold, italic, text, footnote } = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
       bold: e.isActive('bold'),
       italic: isItalic(e),
       text: inText(e.state),
+      footnote: inText(e.state) && canFootnote(e.state),
     }),
   });
   const rows = tight >= ROWS;
@@ -318,6 +320,9 @@ export function TitleBar(props: {
         </IconButton>
         <IconButton label="Cite" keys="[@" disabled={!text} onClick={() => startCite(editor)}>
           <Quote size={16} aria-hidden />
+        </IconButton>
+        <IconButton label="Footnote" disabled={!footnote} onClick={() => insertFootnote(editor)}>
+          <Superscript size={16} aria-hidden />
         </IconButton>
       </div>
       <div className="tb-group" role="toolbar" aria-label="Insert">

@@ -3,7 +3,7 @@
 
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
-import { Atom, BookMarked, Braces, Heading, Image, List, Orbit, Pilcrow, Plus, ScrollText, Sigma, Square, Table } from 'lucide-react';
+import { Atom, BookMarked, Braces, FilePlus, Heading, Image, List, Orbit, Pilcrow, Plus, ScrollText, Sigma, Square, Table } from 'lucide-react';
 import { insertBlock } from '../editor/commands.ts';
 import type { InsertKind } from '../editor/commands.ts';
 
@@ -21,6 +21,7 @@ const ITEMS: { kind: InsertKind; label: string; icon: ReactNode }[] = [
   // Its kind is changed on the block (Lemma, Definition, …).
   { kind: 'thm:Theorem', label: 'Theorem', icon: <ScrollText size={15} /> },
   { kind: 'proof', label: 'Proof', icon: <Square size={15} /> },
+  { kind: 'file', label: 'Another file', icon: <FilePlus size={15} /> },
 ];
 
 export function InsertList({ editor }: { editor: Editor }) {

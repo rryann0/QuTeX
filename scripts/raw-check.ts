@@ -320,6 +320,18 @@ const printed = '.raw-print:not(.raw-quiet)';
   await page.close();
 }
 
+// ---- A page of two columns ----
+{
+  const page = await context.newPage();
+  await page.goto(`http://localhost:${PORT}/`);
+  await open(page, '~/Documents/Papers/two-columns.tex', fixture('two-columns.tex'));
+  await compiled(page);
+  await shown(page, `${printed} img`, 8);
+  const pieces = await page.locator(printed).evaluateAll((all) => all.map((d) => [...d.querySelectorAll('img')].map((i) => Math.round(i.getBoundingClientRect().width))));
+  check('each raw block shows its own column only: a footnote’s text and the next column’s part are pieces of their own', pieces.map((p) => p.length).join() === '2,2,1,3' && pieces.flat().every((w) => w < 400), JSON.stringify(pieces));
+  await page.close();
+}
+
 console.log(`${passed} passed, ${failed} failed`);
 await browser.close();
 await server.close();

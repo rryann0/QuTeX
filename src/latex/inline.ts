@@ -1,7 +1,7 @@
 // Inline content: reading a stretch of LaTeX into text, math and reference
 // nodes, and writing them back. A command beyond the inline markup of
 // docs/SPEC.md ("Reading a .tex back into blocks") is kept as a piece of
-// LaTeX in its place ('tex': \SI{5}{\micro\second}, \footnote{…}, a comment
+// LaTeX in its place ('tex': \SI{5}{\micro\second}, a comment
 // at a line's end), so the text around it stays text (v0.5 step 7). A stretch
 // that can't be cut that way (a display, a definition, a loose &) is refused
 // (parseInline returns null), and its block is kept as raw LaTeX.
@@ -13,6 +13,8 @@
 import type { Inline, Mark, RefCommand } from './model.ts';
 import { bracesBalanced, hasComment } from './scan.ts';
 import { citeNotes, isCite } from './cites.ts';
+import { LETTERS } from './complexity.ts';
+import { packageCommands } from './mathCommands.ts';
 import { ACCENTS, WORDS, accented, printedText } from './printed.ts';
 
 // What a title field may hold besides the inline markup: typewriter type,
@@ -44,14 +46,14 @@ export function withNames<T>(names: Iterable<string>, read: () => T): T {
     own = was;
   }
 }
-export const namesIn = (preamble: string): string[] =>
-  [
-    ...preamble
-      .replace(/(^|[^\\])%.*$/gm, '$1')
-      .matchAll(/\\(?:def|let|(?:re)?newcommand\*?|DeclareRobustCommand\*?|DeclareMathOperator\*?|(?:New|Renew|Declare)DocumentCommand)\s*\{?\s*\\([A-Za-z]+|['`^"~=.])/g),
-  ].map((m) => m[1]);
+export const namesIn = (preamble: string): string[] => {
+  const text = preamble.replace(/(^|[^\\])%.*$/gm, '$1');
+  const defined = [...text.matchAll(/\\(?:def|let|(?:re)?newcommand\*?|DeclareRobustCommand\*?|DeclareMathOperator\*?|(?:New|Renew|Declare)DocumentCommand)\s*\{?\s*\\([A-Za-z]+|['`^"~=.])/g)].map((m) => m[1]);
+  const packages = packageCommands(text);
+  return [...defined, ...LETTERS.filter((n) => packages.has(n))];
+};
 
-type AnyNode = TitleNode | { type: 'tex'; latex: string; marks: TitleMark[] };
+type AnyNode = TitleNode | { type: 'tex'; latex: string; marks: TitleMark[] } | { type: 'footnote'; content: Inline[]; marks: TitleMark[] };
 
 const MARK_COMMANDS: Record<string, Mark> = { textbf: 'bold', textit: 'italic', emph: 'emph' };
 const COMMAND_OF: Record<Mark, string> = { bold: 'textbf', italic: 'textit', emph: 'emph' };
@@ -84,13 +86,19 @@ function skipSpaces(s: string, i: number, to: number): number {
   return i;
 }
 
-// The "}" closing the "{" at `open`, or null. Refuses comments.
-function closeBrace(s: string, open: number, to: number): number | null {
+// The "}" closing the "{" at `open`, or null. Refuses comments, or with
+// `past` goes on after them.
+function closeBrace(s: string, open: number, to: number, past = false): number | null {
   let depth = 0;
   for (let i = open; i < to; i++) {
     const c = s[i];
     if (c === '\\') i++;
-    else if (c === '%') return null;
+    else if (c === '%') {
+      if (!past) return null;
+      const nl = s.indexOf('\n', i);
+      if (nl < 0) return null;
+      i = nl;
+    }
     else if (c === '{') depth++;
     else if (c === '}' && --depth === 0) return i;
   }
@@ -172,7 +180,7 @@ function parseSeq(s: string, from: number, to: number, marks: TitleMark[], out: 
   let i = from;
   // The command or group at `i` kept as a piece; where to go on from.
   const piece = (end: number | null): boolean => {
-    if (!pieces || end === null) return false;
+    if (!pieces || end === null || hasComment(s.slice(i, end))) return false;
     flush();
     out.push({ type: 'tex', latex: pieceLatex(s.slice(i, end)), marks: cur });
     i = end;
@@ -288,7 +296,7 @@ function parseSeq(s: string, from: number, to: number, marks: TitleMark[], out: 
         notes.push(s.slice(j + 1, end));
         j = skipSpaces(s, end + 1, to);
       }
-      const close = s[j] === '{' ? closeBrace(s, j, to) : null;
+      const close = s[j] === '{' ? closeBrace(s, j, to, pieces) : null;
       if (close === null) {
         // Another optional argument, or a command without one.
         if (piece(pieceEnd(s, i, to))) continue;
@@ -319,6 +327,15 @@ function parseSeq(s: string, from: number, to: number, marks: TitleMark[], out: 
         flush();
         out.push({ type: 'ref', command: command as RefCommand, key, ...(notes.length ? { notes } : {}), marks: cur });
       } else {
+        // \footnote{…} is text of its own, in its own type; one inside
+        // another stays a piece, and so does \footnote[3]{…}.
+        const note: AnyNode[] = [];
+        if (pieces && name === 'footnote' && !own.has(name) && !notes.length && parseSeq(s, j + 1, close, [], note, mode) && !note.some((n) => n.type === 'footnote')) {
+          flush();
+          out.push({ type: 'footnote', content: normalize(note) as Inline[], marks: cur });
+          i = close + 1;
+          continue;
+        }
         if (piece(pieceEnd(s, i, to))) continue;
         return false;
       }
@@ -331,7 +348,7 @@ function parseSeq(s: string, from: number, to: number, marks: TitleMark[], out: 
         continue;
       }
       // In a title field, a group: {\small …} keeps its size inside.
-      const close = mode === 'strict' ? null : closeBrace(s, i, to);
+      const close = mode === 'strict' ? null : closeBrace(s, i, to, pieces);
       if (close === null) return false;
       const inside: AnyNode[] = [];
       if (!parseSeq(s, i + 1, close, cur, inside, mode)) return false;
@@ -340,7 +357,7 @@ function parseSeq(s: string, from: number, to: number, marks: TitleMark[], out: 
       // be (\textcolor{red}% on the line before); any other only held its
       // text together.
       if (pieces && (inside.some((n) => n.type === 'tex') || (!buf.trim() && out.at(-1)?.type === 'tex'))) {
-        piece(close + 1);
+        if (!piece(close + 1)) return false;
         continue;
       }
       flush();
@@ -474,7 +491,8 @@ export const asCommands = (latex: string): string =>
 const LIGATURE = new Set(['-', '`', "'"]);
 
 function append(out: string, piece: string): string {
-  if (piece && LIGATURE.has(piece[0]) && out.endsWith(piece[0])) return out + '{}' + piece;
+  // The one in an accent (\`) is no quote: a {} would be the accent's argument.
+  if (piece && LIGATURE.has(piece[0]) && out.endsWith(piece[0]) && !/(?<!\\)(?:\\\\)*\\$/.test(out.slice(0, -1))) return out + '{}' + piece;
   return out + piece;
 }
 
@@ -493,6 +511,8 @@ function nodeLatex(out: string, n: Inline): string {
       return out + `\\${n.command}${(n.notes ?? []).map((t) => `[${t}]`).join('')}{${n.key}}`;
     case 'tex':
       return out + n.latex;
+    case 'footnote':
+      return `${out}\\footnote{${writeInline(n.content)}}`;
   }
 }
 
@@ -537,6 +557,6 @@ export function writeInline(nodes: Inline[], nl = '\n'): string {
 
 // The text of inline nodes, as plain characters (for outlines and titles).
 export function plainText(nodes: Inline[]): string {
-  return nodes.map((n) => (n.type === 'text' ? n.text : n.type === 'math' ? n.latex : n.type === 'tex' ? printedText(n.latex) : n.key)).join('');
+  return nodes.map((n) => (n.type === 'text' ? n.text : n.type === 'math' ? n.latex : n.type === 'tex' ? printedText(n.latex) : n.type === 'footnote' ? '' : n.key)).join('');
 }
 

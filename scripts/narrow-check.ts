@@ -91,6 +91,8 @@ const CONTROLS: [string, string][] = [
   ['button', 'Bold'],
   ['button', 'Italic'],
   ['button', 'Inline math'],
+  ['button', 'Cite'],
+  ['button', 'Footnote'],
   ['button', 'Equation'],
   ['button', 'List'],
   ['button', 'Raw LaTeX'],
@@ -123,7 +125,7 @@ try {
   // ---- The toolbar's steps, with the sample (its tag and Save… make it widest) ----------
   await openSample(page);
   const steps: string[] = [];
-  for (const w of [1470, 1280, 1130, 1000, 900, 800, 735, 720]) {
+  for (const w of [1470, 1280, 1130, 1000, 920, 900, 800, 795, 735, 720]) {
     await width(page, w);
     const b = await bar(page);
     steps.push(`${w}:${b.step}`);

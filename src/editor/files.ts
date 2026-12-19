@@ -4,9 +4,17 @@
 // without the other, or run two files into each other, isn't made, since
 // blocks would then be saved in the wrong file.
 
-import { Plugin } from '@tiptap/pm/state';
+import type { Editor } from '@tiptap/core';
+import { closeHistory } from '@tiptap/pm/history';
+import { NodeSelection, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import type { Node as PMNode } from '@tiptap/pm/model';
+import { Node as PMNode } from '@tiptap/pm/model';
+import { bringIn, inputPath, namesOn } from '../latex/inputs.ts';
+import type { FileText } from '../latex/inputs.ts';
+import type { TexDocument } from '../latex/model.ts';
+import { INPUT_LINE } from '../latex/read.ts';
+import { adoptBlocks, blockJSON, fromEditor } from './convert.ts';
+import { storageOf } from './plugins.ts';
 
 const isEdge = (n: PMNode | null | undefined) => n?.type.name === 'file';
 
@@ -62,8 +70,37 @@ export function outerFiles(doc: PMNode): { pos: number; size: number; text: stri
   return out;
 }
 
+// The lines that bring in a file the page shows already, above or below.
+export function againLines(doc: PMNode): { pos: number; size: number; path: string }[] {
+  const shown = new Set(edges(doc).map((n) => n.attrs.path as string));
+  const out: { pos: number; size: number; path: string }[] = [];
+  if (shown.size)
+    doc.forEach((node, pos) => {
+      const path = node.type.name === 'raw' ? inputPath(INPUT_LINE.exec(node.attrs.latex as string)?.[1] ?? '') : null;
+      if (path && shown.has(path)) out.push({ pos, size: node.nodeSize, path });
+    });
+  return out;
+}
+
+// The lines that bring in one file that isn't there (`missing`: its path), or
+// name none yet ('').
+function missingLines(doc: PMNode, gone: Set<string>): { pos: number; size: number; missing: string }[] {
+  const out: { pos: number; size: number; missing: string }[] = [];
+  doc.forEach((node, pos) => {
+    const name = node.type.name === 'raw' ? INPUT_LINE.exec(node.attrs.latex as string)?.[1] : undefined;
+    const path = name === undefined ? null : name.trim() ? inputPath(name) : '';
+    if (path === '' || (path && gone.has(path))) out.push({ pos, size: node.nodeSize, missing: path });
+  });
+  return out;
+}
+
+// The paths of the files lines bring in that aren't there yet.
+const filesKey = new PluginKey<Set<string>>('files');
+
 export const filesPlugin = (note: () => ((text: string) => void) | null) =>
-  new Plugin({
+  new Plugin<Set<string>>({
+    key: filesKey,
+    state: { init: () => new Set(), apply: (tr, was) => (tr.getMeta(filesKey) as Set<string> | undefined) ?? was },
     filterTransaction(tr) {
       if (!tr.docChanged || edges(tr.doc).length + edges(tr.before).length === 0) return true;
       const path = brokenFile(tr.doc);
@@ -72,6 +109,91 @@ export const filesPlugin = (note: () => ((text: string) => void) | null) =>
       return false;
     },
     props: {
-      decorations: ({ doc }) => DecorationSet.create(doc, outerFiles(doc).map((f) => Decoration.node(f.pos, f.pos + f.size, { 'data-in': f.text }))),
+      decorations: (state) => {
+        const { doc } = state;
+        return DecorationSet.create(doc, [
+          ...outerFiles(doc).map((f) => Decoration.node(f.pos, f.pos + f.size, { 'data-in': f.text })),
+          ...againLines(doc).map((f) => Decoration.node(f.pos, f.pos + f.size, { 'data-again': '', style: `--again: "${f.path}"` })),
+          ...missingLines(doc, filesKey.getState(state)!).map((f) => Decoration.node(f.pos, f.pos + f.size, {}, { missing: f.missing })),
+        ]);
+      },
     },
   });
+
+// What the window does for the lines that bring files in.
+export interface InputFiles {
+  bring: (name: string) => Promise<FileText[]>; // a file, with those it brings in
+  missing: (name: string) => Promise<boolean>; // is there none by that name yet?
+  make: (name: string) => Promise<FileText[]>; // a new, empty one, as `bring` gives it
+}
+
+// Lines typed or pasted in the page that bring files in show their blocks
+// once the keyboard has left them: one step, so ⌘Z gives the lines back. One
+// whose file isn't there yet offers to make it (RawView). Returns what ends it.
+export function watchInputs(editor: Editor, doc: TexDocument, files: InputFiles, preamble: () => string | null): () => void {
+  const lines = () => {
+    const out: { pos: number; node: PMNode; key: string; names: string[] }[] = [];
+    editor.state.doc.forEach((node, pos) => {
+      const names = node.type.name === 'raw' ? namesOn(node.attrs.latex as string) : [];
+      if (names.length) out.push({ pos, node, key: `${node.attrs.id} ${node.attrs.latex}`, names });
+    });
+    return out;
+  };
+  const isShown = (name: string) => edges(editor.state.doc).some((n) => n.attrs.path === inputPath(name));
+  const asked = new Set(lines().map((l) => l.key)); // those left as lines when it was opened
+
+  const offer = async () => {
+    const names = lines().flatMap((l) => (l.names.length === 1 && inputPath(l.names[0]) && !isShown(l.names[0]) ? l.names : []));
+    const gone = (await Promise.all(names.map(async (n) => ((await files.missing(n)) ? [inputPath(n)!] : [])))).flat();
+    if (editor.isDestroyed || gone.join() === [...filesKey.getState(editor.state)!].join()) return;
+    editor.view.dispatch(editor.state.tr.setMeta(filesKey, new Set(gone)).setMeta('addToHistory', false));
+  };
+  // The files' blocks in the place of their line; `enter`: with the cursor in
+  // the first, a new file's empty line.
+  const show = (key: string, got: FileText[], enter = false) => {
+    const at = editor.isDestroyed ? undefined : lines().find((l) => l.key === key);
+    const line = at && fromEditor(editor.state.doc, doc, preamble()).blocks.find((b) => b.id === at.node.attrs.id);
+    const blocks = line && bringIn(doc, line, got, new Set(edges(editor.state.doc).map((n) => n.attrs.path as string)), preamble());
+    if (at && blocks) {
+      adoptBlocks(doc, blocks);
+      const { state } = editor;
+      const nodes = blocks.map((b) => PMNode.fromJSON(state.schema, blockJSON(b)));
+      const tr = state.tr.replaceWith(at.pos, at.pos + at.node.nodeSize, nodes);
+      if (enter) tr.setSelection(TextSelection.create(tr.doc, at.pos + nodes[0].nodeSize + 1)).scrollIntoView();
+      else if (state.selection instanceof NodeSelection && state.selection.from === at.pos) tr.setSelection(NodeSelection.create(tr.doc, at.pos));
+      editor.view.dispatch(closeHistory(tr));
+      if (enter) editor.view.focus();
+    }
+    void offer();
+  };
+  const look = () => {
+    if (editor.isDestroyed) return;
+    for (const { pos, key, names } of lines()) {
+      if (asked.has(key) || editor.view.nodeDOM(pos)?.contains(document.activeElement)) continue;
+      asked.add(key);
+      // One shown already isn't read again: what another app did to it is the
+      // session's to ask about.
+      const wanted = names.filter((n) => !isShown(n));
+      if (wanted.length || names.length > 1) void Promise.all(wanted.map(files.bring)).then((got) => show(key, got.flat()));
+    }
+  };
+  storageOf(editor.storage).makeFile = (id) => {
+    const line = lines().find((l) => l.node.attrs.id === id);
+    if (line)
+      files.make(line.names[0]).then(
+        (got) => got.length && show(line.key, got, true),
+        (why: unknown) => (storageOf(editor.storage).note?.(String(why), true), offer()),
+      );
+  };
+  void offer();
+  // Once the new place has the keyboard.
+  const soon = () => void setTimeout(look);
+  const { dom } = editor.view;
+  editor.on('update', look);
+  dom.addEventListener('focusout', soon);
+  return () => {
+    editor.off('update', look);
+    dom.removeEventListener('focusout', soon);
+    storageOf(editor.storage).makeFile = null;
+  };
+}

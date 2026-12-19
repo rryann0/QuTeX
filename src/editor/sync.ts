@@ -59,7 +59,7 @@ export function blockLetters(node: PMNode, pos: number): Letters {
     if (child.isText) addLetters(out, child.text ?? '', (i) => at + i);
     else if (child.type.name === 'math') addLetters(out, mathLetters(String(child.attrs.latex)), () => at);
     else if (child.type.name === 'tex') addLetters(out, printedText(String(child.attrs.latex)), () => at);
-    return true;
+    return child.type.name !== 'footnote'; // its text prints elsewhere
   });
   return out;
 }
@@ -84,6 +84,17 @@ export function selectionFor(state: EditorState, id: string, spot?: TextSpot): {
   if (spot) {
     const letters = blockLetters(node, pos);
     const i = findSpot(letters, spot.before, spot.after, spot.near);
+    // In one of its footnotes' text, at the page's foot.
+    let inNote: number | null = null;
+    if (i === null)
+      node.descendants((n, offset) => {
+        if (n.type.name !== 'footnote' || inNote !== null) return inNote === null;
+        const text = blockLetters(n, pos + 1 + offset);
+        const k = findSpot(text, spot.before, spot.after, spot.near);
+        if (k !== null) inNote = text.at[k] ?? pos + offset + n.nodeSize;
+        return false;
+      });
+    if (inNote !== null) return { selection: TextSelection.create(state.doc, inNote), pos };
     if (i !== null && letters.at.length) {
       // Past the block's last letter: its end, after the closing full stop.
       const at = i < letters.at.length ? letters.at[i] : pos + node.nodeSize - 1;

@@ -27,7 +27,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Inline, TexDocument } from '../src/latex/model.ts';
+import type { Block, Inline, List, TexDocument } from '../src/latex/model.ts';
 import { readDocument } from '../src/latex/read.ts';
 import { writeDocument } from '../src/latex/write.ts';
 import { CIRCUIT_PACKAGES } from '../src/latex/circuit.ts';
@@ -40,6 +40,7 @@ import { refText } from '../src/editor/plugins.ts';
 import { printing, styleIn } from '../src/latex/references.ts';
 import type { Printing } from '../src/latex/references.ts';
 import { citeStyle, citeText, isCite, natbibSetup } from '../src/latex/cites.ts';
+import { footnoteShown } from '../src/latex/footnotes.ts';
 import { bibPlain } from '../src/latex/bibtext.ts';
 import { existsSync, mkdirSync } from 'node:fs';
 import { binaryPath as tectonic, devCache, prepareCache } from './tectonic.ts';
@@ -110,18 +111,42 @@ const unhyphenate = (s: string) => s.replace(/-(?=[a-z])/g, '');
 // Each line of text a block holds, as inline nodes.
 function inlineRuns(doc: TexDocument): Inline[][] {
   const runs: Inline[][] = [];
-  const list = (l: { items: { content: Inline[]; children?: unknown }[] }) => {
+  const list = (l: List) => {
     for (const it of l.items) {
       runs.push(it.content);
-      if (it.children) list(it.children as typeof l);
+      walk(it.blocks ?? []);
     }
   };
-  for (const b of doc.blocks) {
+  const walk = (blocks: Block[]) => blocks.forEach((b) => {
     if (b.kind === 'paragraph' || b.kind === 'heading') runs.push(b.content);
     else if (b.kind === 'abstract') runs.push(...b.paragraphs);
     else if (b.kind === 'list') list(b.list);
-  }
+    else if (b.kind === 'theorem') walk(b.blocks);
+    else if ('caption' in b && b.caption) runs.push(b.caption);
+  });
+  walk(doc.blocks);
   return runs;
+}
+
+// Each footnote's number as the app shows it, with the text either side of
+// it, and before its own text.
+function footnotesInText(doc: TexDocument, printed: Printing | null): { cite: string; text: string }[] {
+  const refs = doc.blocks.find((b) => b.kind === 'references') ?? null;
+  const style = printed?.style ?? citeStyle(natbibSetup(doc.preamble), null, null);
+  const count = counting(doc.preamble);
+  const numbers = numbering(doc.blocks, count).footnotes;
+  const textOf = (n: Inline | undefined) => (n?.type === 'text' ? n.text : '');
+  const out: { cite: string; text: string }[] = [];
+  let nth = 0;
+  for (const run of inlineRuns(doc))
+    run.forEach((n, i) => {
+      if (n.type !== 'footnote') return;
+      const { num, known } = footnoteShown(numbers[nth++], count.footnotes, refs, printed, style);
+      if (!known) return;
+      out.push({ cite: `footnote ${nth}`, text: textOf(run[i - 1]).slice(-12) + num + textOf(run[i + 1]).slice(0, 12) });
+      out.push({ cite: `footnote ${nth}'s text`, text: num + textOf(n.content.find((c) => c.type === 'text')).slice(0, 12) });
+    });
+  return out;
 }
 
 // What each cite chip, \cref and \autoref shows, with up to 12 characters of the text either
@@ -166,13 +191,15 @@ function numberProblems(doc: TexDocument, main: string, text: string, dir = work
   const bbl = join(dir, `${main}.bbl`);
   const natbib = natbibSetup(doc.preamble);
   const printed = refs && printing(refs, existsSync(bbl) ? readFileSync(bbl, 'utf8') : null, natbib, refs.style ?? styleIn(doc.preamble));
+  const style = printed?.style ?? citeStyle(natbib, null, null);
   for (const [key, got] of tex.cites) {
     // natbib's \bibcite holds {number}{year}{{names}}{{full names}}.
     const n = natbib ? (/^\{([^{}]*)\}/.exec(got)?.[1] ?? got) : got;
-    const mine = printed?.cites.get(key)?.num;
+    const note = /^Note(\d+)$/.exec(key);
+    const mine = note ? footnoteShown(Number(note[1]), counting(doc.preamble).footnotes, refs, printed, { ...style, punct: { ...style.punct, open: '', close: '' } }).num : printed?.cites.get(key)?.num;
     if (mine !== n) problems.push(`\\cite{${key}}: pdfLaTeX ${n}, QuTeX ${mine ?? 'its key'}`);
   }
-  const chips = chipsInText(doc, printed);
+  const chips = [...chipsInText(doc, printed), ...footnotesInText(doc, printed)];
   const entries = printed?.entries ?? [];
   if (!chips.length && !entries.length) return problems;
   // A page's number is a line of its own, which may fall inside an entry
@@ -182,7 +209,9 @@ function numberProblems(doc: TexDocument, main: string, text: string, dir = work
   compared.chips += chips.length;
   for (const c of chips) {
     const want = squash(c.text);
-    if (!pdf.includes(want) && !unhyphenated.includes(want)) problems.push(`${c.cite}: QuTeX shows “${c.text}”, not in the PDF`);
+    // REVTeX prints its section headings in capitals.
+    const capitals = c.cite.startsWith('footnote') && pdf.toLowerCase().includes(want.toLowerCase());
+    if (!pdf.includes(want) && !unhyphenated.includes(want) && !capitals) problems.push(`${c.cite}: QuTeX shows “${c.text}”, not in the PDF`);
   }
   compared.entries += entries.length;
   for (const e of entries) {

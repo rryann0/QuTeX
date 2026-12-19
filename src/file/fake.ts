@@ -57,6 +57,18 @@ export function makeFake(): Fake {
     async stamp(path) {
       return files.get(path)?.stamp ?? null;
     },
+    async make(path) {
+      if (files.has(path)) throw `${fileName(path)} is there already.`;
+      await disk.write(path, '\n');
+    },
+    async near(path) {
+      const folders = [1, 2, 3].map((up) => path.split('/').slice(0, -up).join('/'));
+      const at = (p: string) => folders.indexOf(p.slice(0, p.lastIndexOf('/')));
+      return [...files]
+        .filter(([p, f]) => p !== path && p.endsWith('.tex') && at(p) >= 0 && f.text.includes('\\begin{document}'))
+        .map(([p, f]) => ({ path: p, text: f.text }))
+        .sort((a, b) => at(a.path) - at(b.path) || (a.path < b.path ? -1 : 1));
+    },
     async keepRecovery(copy) {
       kept.set(copy.path, { ...copy, saved: Date.now() + n++ });
     },

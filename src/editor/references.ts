@@ -104,7 +104,7 @@ export function referencesAt(state: EditorState): { data: ReferencesData; pos: n
 // Can a cite go at the cursor: in text, not a run-in title or a figure's caption?
 export function canCite(state: EditorState): boolean {
   const { $from } = state.selection;
-  return $from.parent.isTextblock && !!state.schema.nodes.ref && $from.parent.type.contentMatch.matchType(state.schema.nodes.ref) !== null;
+  return $from.parent.inlineContent && !!state.schema.nodes.ref && $from.parent.type.contentMatch.matchType(state.schema.nodes.ref) !== null;
 }
 
 // \cite{key} in place of from–to (the text typed for the picker, or the

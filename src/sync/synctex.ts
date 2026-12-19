@@ -273,15 +273,20 @@ export function lineAt(sync: Synctex, page: number, x: number, y: number, keep: 
 // Where lines `from` to `to` of the file tagged `tag` are in the PDF
 // (forward search): every box that belongs to one of them, leaving out
 // boxes inside one already counted. Empty when TeX printed nothing from them.
+// A box around a column with lines of text from elsewhere in the file isn't
+// theirs: TeX files the one around a page's two columns under the line it
+// was reading when the page was full.
 export function rectsFor(sync: Synctex, tag: number, from: number, to: number): PageRect[] {
   const rects: PageRect[] = [];
+  const mixed = (box: SyncNode, wide = box.w / 4): boolean =>
+    !!box.kids?.some((k) => (k.type === '(' && k.parent?.type === '[' && k.ownerTag === tag && (k.owner < from || k.owner > to) && k.w > wide) || mixed(k, wide));
   for (const p of [...sync.pages.values()].sort((a, b) => a.page - b.page)) {
     const taken = new Set<SyncNode>();
     for (const b of p.boxes) {
       if (b.ownerTag !== tag || b.owner < from || b.owner > to || b.w <= 0 || b.h + b.d <= 0 || b.scaled) continue;
       let within = false;
       for (let a = b.parent; a && !within; a = a.parent) within = taken.has(a);
-      if (within) continue;
+      if (within || mixed(b)) continue;
       taken.add(b);
       rects.push({ page: p.page, x: b.x, y: b.y - b.h, w: b.w, h: b.h + b.d });
     }

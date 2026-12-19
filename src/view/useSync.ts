@@ -25,8 +25,8 @@ import type { PageRect, Synctex } from '../sync/synctex.ts';
 import { loadPdf } from './PdfView.tsx';
 import { headingKey, setPrinted } from '../editor/printed.ts';
 import { restyledHeadings } from '../latex/headingStyle.ts';
-import { unpack, wholePreamble } from '../latex/inputs.ts';
-import { cutOut, lineSpan, textArea } from '../sync/cut.ts';
+import { preambleIn, unpack, wholePreamble } from '../latex/inputs.ts';
+import { cutOut } from '../sync/cut.ts';
 import type { ReadPdf } from './PdfView.tsx';
 
 interface Loaded {
@@ -50,10 +50,11 @@ export function useSync(opts: {
   pdf: ShownPdf | null;
   read: (pdf: string) => Promise<Uint8Array>; // the SyncTeX record of a PDF
   readPdf: ReadPdf;
+  mainPreamble?: string; // for a chapter opened by itself: its main file's
   note: (text: string) => void;
   focusWindow: () => void; // a pick from Page's PDF window brings the document's window forward
 }): PaneSync {
-  const { editor, pdf, read, readPdf, note, focusWindow } = opts;
+  const { editor, pdf, read, readPdf, mainPreamble, note, focusWindow } = opts;
   const [mark, setMark] = useState<PdfMark | null>(null);
   const [hover, setHover] = useState<PdfMark | null>(null);
   // Follow cursor, kept for every document (his pick of 2026-12-09); no bar
@@ -133,7 +134,7 @@ export function useSync(opts: {
     if (!editor || !pdf?.layout || !(pdf.doc instanceof PMNode)) return;
     const { layout, doc: compiled } = pdf;
     const { main, files } = unpack(pdf.text ?? '');
-    const restyled = restyledHeadings(wholePreamble(main.split('\\begin{document}')[0], files)!);
+    const restyled = restyledHeadings(wholePreamble(preambleIn(main), files) ?? mainPreamble ?? '');
     const keys = new Map<string, string>();
     for (const { id } of [...layout.blocks, ...(layout.inner ?? [])]) {
       const node = findBlock(compiled, id)?.node;
@@ -149,18 +150,13 @@ export function useSync(opts: {
       for (const id of keys.keys()) rects.set(id, await boxesOf(p, id));
       const file = await loadPdf(pdf, readPdf);
       if (!live) return;
-      const parts = await cutOut(
-        file,
-        rects,
-        (n) => lineSpan(got.sync, got.tag, n),
-        (n) => textArea(got.sync, n),
-      );
+      const parts = await cutOut(file, rects, got.sync, got.tag);
       if (live) setPrinted(editor, new Map([...keys].map(([id, key]) => [id, { key, parts: parts.get(id) ?? [] }])));
     })().catch(() => {});
     return () => {
       live = false;
     };
-  }, [editor, pdf, load, placing, readPdf]);
+  }, [editor, pdf, load, placing, readPdf, mainPreamble]);
 
   // Where block `id` is in the PDF. A block put in since the PDF was made
   // isn't in it: the block before it that is stands in.

@@ -20,7 +20,8 @@
 
 import type { Dialogs, Disk } from './backend.ts';
 import { fileName, textHash } from './backend.ts';
-import { changedFiles } from '../latex/inputs.ts';
+import { changedFiles, pack, saved, unpack } from '../latex/inputs.ts';
+import type { FileText } from '../latex/inputs.ts';
 
 export const DELAYS = { autosave: 1000, recovery: 2000, look: 1000, reloadedNote: 6000 };
 
@@ -104,7 +105,7 @@ export class Session {
   // Is `text` what the file holds now (as last read or saved)? The PDF goes
   // next to the file only when it was made from the file's text.
   onDisk(text: string): boolean {
-    return this.diskText === text;
+    return saved(text, this.diskText);
   }
 
   // ---- From the window ------------------------------------------------------
@@ -161,7 +162,7 @@ export class Session {
       if (seen === 'reloaded') return true;
       if ((seen === 'missing' || seen === 'unreadable') && reason !== 'user') return false;
       const text = this.text();
-      if (text === this.diskText && seen !== 'missing' && seen !== 'unreadable') {
+      if (saved(text, this.diskText) && seen !== 'missing' && seen !== 'unreadable') {
         if (this.problem?.kind === 'save-failed') this.problem = null;
         await this.discardRecovery();
         this.update();
@@ -183,6 +184,35 @@ export class Session {
       this.name = fileName(to);
       this.update();
     });
+  }
+
+  // The file a line typed in the page brings in (`name`, as in its \input),
+  // and those it brings in, as they are on disk: watched and saved from now
+  // on as the others are.
+  bring(name: string): Promise<FileText[]> {
+    return this.run(async () => {
+      if (this.closed || this.path === null || !this.o.disk.bring) return [];
+      const { files, stamp } = await this.o.disk.bring(this.path, name);
+      this.stamp = stamp;
+      const { main, files: known } = unpack(this.diskText ?? '');
+      this.diskText = pack({ main, files: [...known.filter((k) => !files.some((f) => f.path === k.path)), ...files] });
+      this.update();
+      return files;
+    });
+  }
+
+  // Is there no file yet for a line that brings one in? So for a document
+  // saved nowhere, which has no folder.
+  missing(name: string): Promise<boolean> {
+    return this.run(async () => this.path === null || !!(await this.o.disk.missing?.(this.path, name)));
+  }
+
+  // Makes that file, empty, and brings it in; a document saved nowhere asks
+  // where to save it first. Rejects with why it couldn't.
+  async make(name: string): Promise<FileText[]> {
+    if (this.path === null && !(await this.save('user'))) return [];
+    await this.run(() => this.o.disk.make(this.path!, name));
+    return this.bring(name);
   }
 
   // Sync (v0.5 step 6): saves first (asking where for a document saved
@@ -305,7 +335,7 @@ export class Session {
       name: this.name,
       path: this.path,
       autosave: this.autosave,
-      dirty: this.text() !== this.diskText,
+      dirty: !saved(this.text(), this.diskText),
       problem: this.problem,
       reloaded: this.reloaded,
     };
@@ -377,7 +407,7 @@ export class Session {
 
     // Another app changed the file.
     const mine = this.text();
-    const unsaved = mine !== this.diskText && mine !== text;
+    const unsaved = !saved(mine, this.diskText) && mine !== text;
     // Named when it is one the document brings in.
     const which = changedFiles(this.diskText ?? '', text)[0] ?? this.name;
     const choice = unsaved ? await this.o.dialogs.changedElsewhere(which) : 'reload';
@@ -414,7 +444,7 @@ export class Session {
   private async keepRecovery() {
     if (this.path === null || this.closed) return;
     const text = this.text();
-    if (text === this.diskText) return;
+    if (saved(text, this.diskText)) return;
     try {
       await this.o.disk.keepRecovery({ path: this.path, base: textHash(this.diskText ?? ''), text });
       this.recoveryKept = true;

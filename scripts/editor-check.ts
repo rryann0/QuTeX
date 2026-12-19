@@ -5,6 +5,7 @@
 //
 //   node scripts/editor-check.ts
 
+import type { Editor } from '@tiptap/core';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
@@ -1205,9 +1206,19 @@ try {
     check('pieces: the file comes back byte for byte', (await tex(page)) === PIECES, firstDiff(await tex(page), PIECES));
     check('pieces: \\SI{24.0}{\\micro\\second} is drawn', (await piece('24.0').getAttribute('data-look')) === 'drawn' && /^24\.0[µμ]s$/.test((await piece('24.0').innerText()).replace(/\s/g, '')), await piece('24.0').innerText());
     check('pieces: the file’s own \\qpu{A} is drawn', (await piece('qpu-A').locator('.p-sc').count()) === 1);
-    check('pieces: a footnote and a comment are tags', (await page.locator('.tex-piece[data-look="tag"]', { hasText: /footnote|% a comment/ }).count()) === 2);
+    check('pieces: a comment is a tag, a footnote a raised number', (await page.locator('.tex-piece[data-look="tag"]', { hasText: /footnote|% a comment/ }).count()) === 1 && (await page.locator('.fn-mark.raised').allInnerTexts()).join() === '1', (await page.locator('.fn-mark').allInnerTexts()).join());
     const nums = await page.locator('.ref').evaluateAll((els) => els.map((e) => e.getAttribute('data-num')));
     check('pieces: \\cref, \\Cref and \\autoref show their names', ['section\u00a01', 'eqs.\u00a0(1) and\u00a0(2)', 'fig.\u00a01', 'Theorem\u00a01', 'Equation\u00a0(2)', 'Figure\u00a01', 'section\u00a02'].join() === nums.join(), nums.join());
+    await page.evaluate(() => {
+      const { qutexEditor: e } = window as unknown as { qutexEditor: Editor };
+      let at = 0;
+      e.state.doc.forEach((n, pos) => void (!at && n.type.name === 'heading' && (at = pos + 1)));
+      e.view.dispatch(e.state.tr.insert(at, e.schema.nodes.tex.create({ latex: '\\texorpdfstring{$x^2$}{x2}' })));
+    });
+    const row = page.locator('.outline .katex', { hasText: 'x^2' });
+    await row.waitFor({ timeout: 5000 }).catch(() => {});
+    check('pieces: math in a heading’s piece is drawn in the outline too', (await row.count()) === 1);
+    await page.evaluate(() => void (window as unknown as { qutexEditor: Editor }).qutexEditor.commands.undo());
     await piece('24.0').click();
     check('pieces: a click opens its LaTeX', (await field.inputValue()) === '\\SI{24.0}{\\micro\\second}' && (await active(page)).includes('tex-input'));
     await field.fill('\\SI{36.0}{\\micro\\second}');

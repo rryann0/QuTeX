@@ -13,6 +13,7 @@ import { citeNotes, citeText, isCite } from '../latex/cites.ts';
 import type { CiteEntry, CiteStyle } from '../latex/cites.ts';
 import type { EntryShown } from '../latex/bib.ts';
 import { storageOf } from '../editor/plugins.ts';
+import { domAt } from '../editor/footnotes.ts';
 import { cursorAfter, keysOf, noteField, noteLatex, notesFor, removeCite, removeCiteKey, selectedCite, setCiteCommand, setCiteNotes } from '../editor/citePopup.ts';
 import type { SelectedCite } from '../editor/citePopup.ts';
 import { startCite } from './CitePicker.tsx';
@@ -108,7 +109,7 @@ export function CitePopup(props: {
   const opened = moreOpen;
   useLayoutEffect(() => {
     if (!show || !box.current || !cite || !sheet) return;
-    const chipNow = editor.view.nodeDOM(cite.pos);
+    const chipNow = domAt(editor.view, cite.pos);
     if (!(chipNow instanceof HTMLElement)) return;
     const c = chipNow.getBoundingClientRect();
     const view = sheet.closest('.editor-scroll')?.getBoundingClientRect();
@@ -126,7 +127,7 @@ export function CitePopup(props: {
   }, [show, lastPos, opened, cite, sheet, editor, place]);
 
   if (!show || !cite || !sheet) return null;
-  const chip = editor.view.nodeDOM(cite.pos) as HTMLElement | null;
+  const chip = domAt(editor.view, cite.pos) as HTMLElement | null;
   if (!chip) return null;
   const c = chip.getBoundingClientRect();
   const s = sheet.getBoundingClientRect();

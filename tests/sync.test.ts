@@ -3,7 +3,7 @@
 // turned into a block and a block into boxes on the PDF, the letters around
 // a click found in the block's text, and the editor's selection there.
 //
-// The records are real ones, stored by scripts/sync-fixtures.ts from six
+// The records are real ones, stored by scripts/sync-fixtures.ts from seven
 // sample files (two columns, theorems, wide circuits shrunk to fit, a file
 // written by hand) compiled with pdfLaTeX and with Tectonic, with where
 // pdf.js found each word of their PDFs. The test for both ways: each word,
@@ -30,7 +30,7 @@ import { blockAtLine, keepFor, linesOf } from '../src/sync/lines.ts';
 import { endOfBefore, findSpot, fold, foldText, mathLetters } from '../src/sync/match.ts';
 import { textAround, textIn } from '../src/sync/pdfText.ts';
 import { gunzip, lineAt, readSynctex, rectsFor, tagOf } from '../src/sync/synctex.ts';
-import { SIDES, lineSpan, textArea } from '../src/sync/cut.ts';
+import { SIDES, lineSpan, piecesOf, textArea } from '../src/sync/cut.ts';
 import type { PageRect, Synctex } from '../src/sync/synctex.ts';
 
 const fixture = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
@@ -97,10 +97,10 @@ function placing({ doc, layout, sync, tag, words, lines }: Awaited<ReturnType<ty
 // Every block id the layout has, a theorem's own blocks included.
 const allIds = (layout: Layout) => [...layout.blocks.map((b) => b.id), ...(layout.inner ?? []).map((b) => b.id)];
 
-const FILES = ['grover-sample', 'theorems-amsthm', 'theorems-ieee', 'revtex-prl-numbers', 'hand-written', 'circuits'];
+const FILES = ['grover-sample', 'theorems-amsthm', 'theorems-ieee', 'revtex-prl-numbers', 'hand-written', 'circuits', 'two-columns'];
 // How many words of each PDF the test tries at least (of 133, 94, 58, 57,
-// 159 and 81 on 2026-12-09), so a change that skips most of them shows.
-const WORDS_TRIED: Record<string, number> = { 'grover-sample': 120, 'theorems-amsthm': 85, 'theorems-ieee': 50, 'revtex-prl-numbers': 50, 'hand-written': 140, circuits: 70 };
+// 159 and 81 on 2026-12-09, and 436 in two-columns on 2026-12-18), so a change that skips most of them shows.
+const WORDS_TRIED: Record<string, number> = { 'grover-sample': 120, 'theorems-amsthm': 85, 'theorems-ieee': 50, 'revtex-prl-numbers': 50, 'hand-written': 140, circuits: 70, 'two-columns': 420 };
 const ENGINES = ['pdflatex', 'tectonic'] as const;
 
 describe.each(FILES.flatMap((f) => ENGINES.map((e) => [f, e] as const)))('%s with %s', (name, engine) => {
@@ -543,5 +543,36 @@ describe.each(FILES.flatMap((f) => ENGINES.map((e) => [f, e] as const)))('the te
       expect(outside.every((w) => w === String(n))).toBe(true);
       expect(on.filter((w) => w.x < span.x - SIDES.left || w.x > span.x + span.w + SIDES.right - 8)).toEqual([]); // a sign's start, so a character's width short of the edge
     }
+  });
+});
+
+// The words in each piece of raw block `nth` of a two-column page: its own
+// and no other's.
+describe.each(ENGINES)('pieces on a page of two columns, with %s', (engine) => {
+  const read = async (nth: number) => {
+    const all = await compiled('two-columns', engine);
+    const raw = all.doc.blocks.filter((b) => b.kind === 'raw')[nth];
+    const pieces = piecesOf(all.sync, all.tag, await boxesOf(placing(all), raw.id));
+    return pieces.map((p) => ({ column: p.column, text: all.words.filter((w) => w.page === p.page && w.x > p.x && w.x < p.x + p.w && w.y > p.y && w.y < p.y + p.h).map((w) => w.w).join(' ') }));
+  };
+  it('hold one column, a footnote’s text a piece of its own', async () => {
+    expect(await read(0)).toEqual([
+      { column: true, text: 'Raw in the first column 1' },
+      { column: true, text: '1 Its footnote, at the foot of the column.' },
+    ]);
+    expect(await read(2)).toEqual([{ column: true, text: 'Raw in the second column' }]);
+  });
+  it('give a block that runs into the next column two pieces', async () => {
+    const pieces = await read(1);
+    expect(pieces.map((p) => p.column)).toEqual([true, true]);
+    const sentences = pieces.map((p) => p.text).join(' ').match(/\b\d+\.\d+/g)!;
+    expect(sentences).toEqual(Array.from({ length: 18 }, (_, i) => `3.${i + 1}`));
+  });
+  it('give a block that runs onto the next page its own lines of both', async () => {
+    // TeX files the box around the first page's columns under this block.
+    const pieces = await read(3);
+    expect(pieces.every((p) => p.column)).toBe(true);
+    const sentences = pieces.map((p) => p.text).join(' ').match(/\b\d+\.\d+/g)!;
+    expect(sentences).toEqual(Array.from({ length: 70 }, (_, i) => `6.${i + 1}`));
   });
 });

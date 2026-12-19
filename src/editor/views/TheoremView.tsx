@@ -16,7 +16,6 @@ import { NodeViewContent, NodeViewWrapper } from '@tiptap/react';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import type { Editor } from '@tiptap/core';
 import { parseInline } from '../../latex/inline.ts';
-import { printedText } from '../../latex/printed.ts';
 import type { Inline } from '../../latex/model.ts';
 import { noteFits } from '../../latex/theorem.ts';
 import { mathHtml } from '../katex.ts';
@@ -24,6 +23,7 @@ import type { TheoremHeading } from '../plugins.ts';
 import { labelProblemIn } from '../circuits.ts';
 import { withKets } from '../notation.ts';
 import { changeTheorem, kindsOffered, theoremsIn } from '../theorems.ts';
+import { pieceLook } from './TexView.tsx';
 import { TextField } from '../../view/CircuitFields.tsx';
 
 // A note's LaTeX as the PDF prints it: text, its styles and math, and a \ref
@@ -41,7 +41,10 @@ function inline(n: Inline, key: number, refs: Record<string, string>): ReactNode
   else if (n.type === 'math') {
     const html = mathHtml(n.latex, false);
     out = html ? <span className="math" dangerouslySetInnerHTML={{ __html: html }} /> : <code>{n.latex}</code>;
-  } else if (n.type === 'tex') out = printedText(n.latex) || null;
+  } else if (n.type === 'tex') {
+    const { html } = pieceLook(n.latex, refs);
+    out = html ? <span dangerouslySetInnerHTML={{ __html: html }} /> : null;
+  } else if (n.type === 'footnote') return null;
   else out = <span className="thm-note-ref" title={n.key}>{refs[`${n.command}:${n.key}`] ?? '??'}</span>;
   for (const m of n.marks) out = m === 'bold' ? <b>{out}</b> : <i>{out}</i>;
   return <span key={key}>{out}</span>;

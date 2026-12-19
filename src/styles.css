@@ -1261,8 +1261,13 @@ button.compile-state:hover {
     margin-left: -1px;
   }
 }
+/* Footnote (v0.5 step 7) took 23px more: the toolbar's parts sit 2px closer,
+   and its groups have 1px less at each end. */
+.titlebar.tight {
+  gap: 4px;
+}
 .titlebar.tight .tb-group {
-  padding: 0 5px;
+  padding: 0 4px;
 }
 /* The Cite button (v0.3 step 5): with icons only, the buttons in the text
    and insert groups are 26px wide, not 28 and 30, which takes back the room
@@ -2924,15 +2929,14 @@ kbd {
 }
 /* The second row near the window's narrowest: its buttons and groups sit
    closer, and the menus' chevrons too, so they keep their words while they
-   fit (with Figure ▾, Circuit's chevron, Cite and Table the row needs about
-   780px so; it needed 720 before Table, v0.5 step 4). */
-@container (max-width: 820px) {
+   fit (with Footnote, v0.5 step 7, the row needs 898px, and 776 so). */
+@container (max-width: 899px) {
   .toolrow .text-btn {
     padding: 0 4px;
     gap: 4px;
   }
   .toolrow .icon-btn {
-    width: 26px;
+    width: 23px;
   }
   .toolrow .tb-group {
     padding: 0 5px;
@@ -2947,7 +2951,7 @@ kbd {
     width: 14px;
   }
 }
-@container (max-width: 769px) {
+@container (max-width: 777px) {
   .toolrow .text-btn .lbl {
     display: none;
   }
@@ -5044,10 +5048,6 @@ canvas.clash-picture {
   max-height: 160px;
 }
 
-/* ---- Raw LaTeX shown as printed (round 1, 2026-12-17: ?raw=a, ?raw=b) ------
-   The block's piece of the PDF, cut as wide as the page's text. A keeps the
-   raw block's warm box around it; B shows it bare, the box's edge coming
-   back under the pointer. */
 /* Raw LaTeX and restyled headings shown as printed (src/editor/printed.ts):
    the piece bare on the page, its edge drawn under the pointer. */
 .raw-print {
@@ -5064,6 +5064,13 @@ canvas.clash-picture {
   width: var(--w);
   max-width: 100%;
   aspect-ratio: var(--ratio);
+}
+/* One of the PDF's two columns is narrower than the page here. */
+.raw-print img[data-column] {
+  margin-inline: auto;
+}
+.raw-print img + img {
+  margin-top: 6px;
 }
 .layout-panes :is(.raw-print, .printed-pieces) img {
   max-width: none;
@@ -5277,10 +5284,122 @@ canvas.clash-picture {
   order: 1;
   margin: 0 0 0 -10px;
 }
+/* A second line that brings in the same file (data-again, files.ts). */
+.b-raw[data-again] .raw-quiet {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0;
+}
+.b-raw[data-again] .raw-quiet::before {
+  content: var(--again) ' again, the same text';
+  font: 500 12px/1.4 var(--ui);
+}
+.b-raw[data-again] .raw-quiet::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line-strong);
+}
+/* An \input line whose file isn't there yet. */
+.file-missing {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  font: 12px/1.4 var(--ui);
+  color: var(--muted);
+}
 /* A file that ends where another starts or the outer one ends: that one's
    line says enough. */
 .ProseMirror > .b-file[data-edge='end']:not(.selected):has(+ .b-file) {
   height: 0;
   margin-top: 0;
   overflow: hidden;
+}
+
+/* ---- Footnotes (footnotes.ts) ---- */
+/* The number in the line as the PDF prints it, and the texts under the block
+   in LaTeX's \footnotesize, after its short rule. */
+.fn-mark {
+  cursor: text;
+  border-radius: 3px;
+}
+.fn-mark.raised,
+.fn-num.raised {
+  font-size: 0.72em;
+  font-style: normal;
+  font-weight: 400;
+  vertical-align: super;
+  line-height: 0;
+}
+.fn-mark.unknown,
+.fn-num.unknown {
+  color: var(--muted);
+}
+.fn-mark:hover,
+.fn-mark.on,
+.fn-mark.ProseMirror-selectednode {
+  background: var(--accent-soft);
+}
+.fn-list {
+  margin-top: 10px;
+  font-size: 13.5px;
+  font-weight: 400;
+  font-style: normal;
+  font-variant: normal;
+  text-align: left;
+  text-indent: 0;
+  text-transform: none;
+  line-height: 1.4;
+  color: var(--text);
+  user-select: none;
+}
+:is(h1, h2, h3, h4, h5) > .fn-list {
+  margin-bottom: 12px; /* the paragraph after a heading stands close under it */
+}
+.fn-list::before {
+  content: '';
+  display: block;
+  width: min(40%, 160px);
+  margin-bottom: 6px;
+  border-top: 1px solid var(--line-strong);
+}
+/* ProseMirror's line break after the last text: the list ends the block. */
+.fn-list ~ .ProseMirror-trailingBreak,
+.fn-list ~ img.ProseMirror-separator {
+  display: none !important; /* Tiptap's own rule has it too */
+}
+.fn-item {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.fn-item + .fn-item {
+  margin-top: 4px;
+}
+/* vertical-align does nothing to a flex item. */
+.fn-num.raised {
+  position: relative;
+  top: -0.45em;
+}
+.fn-num {
+  flex: none;
+  min-width: 10px;
+  text-align: right;
+}
+.fn-text {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.fn-text.empty::before {
+  content: 'Footnote text';
+  float: left;
+  height: 0;
+  color: var(--faint);
+  pointer-events: none;
 }

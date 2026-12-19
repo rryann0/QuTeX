@@ -11,7 +11,8 @@ import type { EditorState } from '@tiptap/pm/state';
 import { BookMarked, Quote } from 'lucide-react';
 import { matches } from '../latex/bib.ts';
 import type { EntryShown } from '../latex/bib.ts';
-import { storageOf } from '../editor/plugins.ts';
+import { lineBefore, storageOf } from '../editor/plugins.ts';
+import { coordsAt } from '../editor/footnotes.ts';
 import { insertCite } from '../editor/references.ts';
 
 const QUERY = /\[@([^\s[\]{}\\%,]{0,40})$/;
@@ -20,9 +21,8 @@ const PICKER_WIDTH = 400;
 // "[@" and what follows it, typed just before the cursor, in text.
 export function citeAt(state: EditorState): { query: string; from: number; to: number } | null {
   const { selection } = state;
-  if (!selection.empty || !selection.$from.parent.isTextblock) return null;
-  const before = selection.$from.parent.textBetween(0, selection.$from.parentOffset, undefined, '￼');
-  const m = QUERY.exec(before);
+  if (!selection.empty || !selection.$from.parent.inlineContent) return null;
+  const m = QUERY.exec(lineBefore(selection.$from));
   return m ? { query: m[1], from: selection.from - m[0].length, to: selection.from } : null;
 }
 
@@ -88,7 +88,7 @@ export function CitePicker(props: {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [index, open]);
   if (!open || !at || !sheet) return null;
-  const c = editor.view.coordsAtPos(at.from);
+  const c = coordsAt(editor.view, at.from);
   const box = sheet.getBoundingClientRect();
   const none = entries.length === 0;
   // At the [@, moved left when it would run past the window's edge (found in

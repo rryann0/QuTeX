@@ -29,6 +29,7 @@
     "test:raw": "node scripts/raw-check.ts",
     "test:lists": "node scripts/list-check.ts",
     "test:inputs": "node scripts/input-check.ts",
+    "test:footnotes": "node scripts/footnote-check.ts",
     "test:sim-speed": "node scripts/sim-speed.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

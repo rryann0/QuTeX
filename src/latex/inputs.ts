@@ -60,6 +60,14 @@ export function inputPath(name: string): string | null {
   return /\.[A-Za-z][A-Za-z0-9]{0,4}$/.test(n) ? null : `${n}.tex`;
 }
 
+// Does the page hold nothing the disk doesn't? Files it no longer shows
+// aren't a change of their own: the line that brought one in says that.
+export function saved(page: string, disk: string | null): boolean {
+  if (page === disk || disk === null) return page === disk;
+  const [a, b] = [unpack(page), unpack(disk)];
+  return a.main === b.main && a.files.every((f) => b.files.some((x) => x.path === f.path && x.text === f.text));
+}
+
 const COMMENT_OR = String.raw`(?<!\\)(?:\\\\)*%.*|`;
 const INPUTS = new RegExp(`${COMMENT_OR}\\\\(?:input|include)\\s*\\{([^{}]*)\\}`, 'g');
 const PACKAGES = new RegExp(`${COMMENT_OR}\\\\(?:usepackage|RequirePackage)\\s*(?:\\[[^\\]]*\\])?\\s*\\{([^{}]*)\\}`, 'g');
@@ -95,29 +103,82 @@ export function wholePreamble(preamble: string | null, files: FileText[] = []): 
 
 const beginDocument = /^[^%\n]*\\begin\{document\}/m;
 
+// A whole document's preamble; null for a chapter.
+export function preambleIn(text: string): string | null {
+  const begin = beginDocument.exec(text);
+  return begin && text.slice(0, begin.index);
+}
+
+// The file a chapter at `path` names as its main one, as TeXShop and others
+// read it: a comment "% !TEX root = ../main.tex" in its first lines.
+export function rootNamed(path: string, text: string): string | null {
+  const name = /^[ \t]*%+[ \t]*![ \t]*T[eE]X[ \t]+root[ \t]*=[ \t]*(.+?)[ \t]*$/m.exec(text.split('\n', 20).join('\n').replaceAll('\r', ''))?.[1];
+  if (!name) return null;
+  const at = name.startsWith('/') ? [] : path.split('/').slice(0, -1);
+  for (const part of name.split('/')) {
+    if (part === '..') at.pop();
+    else if (part !== '.') at.push(part);
+  }
+  return at.join('/');
+}
+
+type Known = Map<string, NonNullable<TexDocument['files']>[number]>;
+
+// `blocks` with each line that brings in one of the `known` files turned into
+// that file's blocks between its edges. `whole`: what the preamble defines.
+function spread(blocks: Block[], known: Known, whole: string | undefined): Block[] {
+  return blocks.flatMap((b) => {
+    const name = b.kind === 'raw' ? INPUT_LINE.exec(b.latex)?.[1] : undefined;
+    const path = name === undefined ? null : inputPath(name);
+    const file = path === null ? undefined : known.get(path);
+    // One brought in twice is shown the first time only: an edit in one
+    // place would have to change the other.
+    if (b.kind !== 'raw' || !file || file.shown) return b;
+    const doc = readDocument(file.text, whole);
+    if (doc.preamble !== null) return b;
+    file.shown = { ...doc, blocks: [] };
+    const edge = { kind: 'file', path: file.path } as const;
+    // An empty one has a line to type on, which isn't written.
+    const inside: Block[] = doc.blocks.length ? spread(doc.blocks, known, whole) : [{ id: newId(), before: 'paragraph', kind: 'paragraph', content: [], source: '', sourceBefore: '' }];
+    return [{ ...b, ...edge, edge: 'start' }, ...inside, { id: newId(), before: 'join', ...edge, edge: 'end', latex: '' }] as Block[];
+  });
+}
+
+// The names of the files raw LaTeX brings in: on a line of its own, or on
+// several of a block, the rest of which reads as blocks around them.
+export function namesOn(latex: string): string[] {
+  const one = INPUT_LINE.exec(latex);
+  if (one && !latex.trim().includes('\n')) return [one[1]];
+  if (!/\\(?:input|include)\b/.test(latex)) return [];
+  return readDocument(latex).blocks.flatMap((b) => (b.kind === 'raw' ? (INPUT_LINE.exec(b.latex)?.[1] ?? []) : []));
+}
+
+// What raw LaTeX typed in the page brings in: each file's blocks between its
+// edges, the document taking the files in, and a block for each other part of
+// it, as opening the document again would read it. `files`: those files and
+// the ones they bring in; `shown`: the paths in the page now. null when it
+// stays as it is.
+export function bringIn(doc: TexDocument, line: Block, files: FileText[], shown: Set<string>, preamble: string | null): Block[] | null {
+  const known: Known = new Map((doc.files ?? []).map((f) => [f.path, f]));
+  for (const f of files) if (!shown.has(f.path)) known.set(f.path, { ...f });
+  const whole = wholePreamble(preamble, [...known.values()]) ?? doc.within;
+  const parts = line.kind === 'raw' ? readDocument(line.latex, whole).blocks : [];
+  const blocks = spread(parts.length > 1 ? [{ ...parts[0], id: line.id, before: line.before, sourceBefore: undefined } as Block, ...parts.slice(1)] : [line], known, whole);
+  if (blocks.length < 2) return null;
+  doc.files = [...known.values()];
+  return blocks;
+}
+
 // Reads a packed text into one document, each file's blocks in its place.
-export function readAll(text: string): TexDocument {
+// `within`: for a chapter opened by itself, its document's preamble.
+export function readAll(text: string, within?: string): TexDocument {
   const { main, files } = unpack(text);
-  if (!files.length) return readDocument(main);
-  const begin = beginDocument.exec(main);
-  const whole = begin ? wholePreamble(main.slice(0, begin.index), files)! : undefined;
-  const known = new Map<string, NonNullable<TexDocument['files']>[number]>(files.map((f) => [f.path, { ...f }]));
-  const spread = (blocks: Block[]): Block[] =>
-    blocks.flatMap((b) => {
-      const name = b.kind === 'raw' ? INPUT_LINE.exec(b.latex)?.[1] : undefined;
-      const path = name === undefined ? null : inputPath(name);
-      const file = path === null ? undefined : known.get(path);
-      // One brought in twice is shown the first time only: an edit in one
-      // place would have to change the other.
-      if (b.kind !== 'raw' || !file || file.shown) return b;
-      const doc = readDocument(file.text, whole);
-      if (doc.preamble !== null || !doc.blocks.length) return b;
-      file.shown = { ...doc, blocks: [] };
-      const edge = { kind: 'file', path: file.path } as const;
-      return [{ ...b, ...edge, edge: 'start' }, ...spread(doc.blocks), { id: newId(), before: 'join', ...edge, edge: 'end', latex: '' }] as Block[];
-    });
-  const doc = readDocument(main, whole);
-  return { ...doc, blocks: spread(doc.blocks), files: [...known.values()] };
+  const begin = preambleIn(main);
+  const whole = begin === null ? within : files.length ? wholePreamble(begin, files)! : undefined;
+  const doc = { ...readDocument(main, whole), ...(begin === null && within !== undefined && { within }) };
+  if (!files.length) return doc;
+  const known: Known = new Map(files.map((f) => [f.path, { ...f }]));
+  return { ...doc, blocks: spread(doc.blocks, known, whole), files: [...known.values()] };
 }
 
 interface Cut {
@@ -159,6 +220,7 @@ export function writeAll(doc: TexDocument, layout?: Layout): string {
   const runs: NonNullable<Layout['runs']> = [];
   // Writes one file; `start` is the count of lines above it. Returns its text,
   // and how many lines it takes with the files in it.
+  const within = doc.preamble ?? doc.within;
   const write = (part: TexDocument, file: string | undefined, start: number): { text: string; lines: number } => {
     const own = layout && emptyLayout();
     const text = writeDocument(part, own);
@@ -175,7 +237,7 @@ export function writeAll(doc: TexDocument, layout?: Layout): string {
       const shown = cut && doc.files!.find((f) => f.path === cut.path)?.shown;
       if (!cut || !shown) return;
       runs.push({ ...where, from, to: at, add });
-      const done = write({ ...shown, letters: letters || shown.letters, blocks: cut.blocks }, cut.path, at + add);
+      const done = write({ ...shown, letters: letters || shown.letters, within, blocks: cut.blocks }, cut.path, at + add);
       texts.push({ path: cut.path, text: done.text });
       // Its last line, then one for its end edge.
       add += done.lines + 1;

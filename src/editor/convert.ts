@@ -35,6 +35,8 @@ export function inlineJSON(nodes: Inline[], extra: string[] = []): JSONContent[]
         return { type: 'ref', attrs: { command: n.command, key: n.key, notes: n.notes ?? [] }, ...m };
       case 'tex':
         return { type: 'tex', attrs: { latex: n.latex }, ...m };
+      case 'footnote':
+        return { type: 'footnote', content: inlineJSON(n.content), ...m };
     }
   });
 }
@@ -262,12 +264,12 @@ function inlineFrom(textblock: PMNode, runInAllowed: boolean): { runIn: Inline[]
       into.push({ type: 'ref', command: child.attrs.command, key: child.attrs.key, ...(notes.length ? { notes } : {}), marks });
     } else if (child.type.name === 'tex') {
       if ((child.attrs.latex as string).trim() !== '') into.push({ type: 'tex', latex: child.attrs.latex, marks });
-    }
+    } else if (child.type.name === 'footnote') into.push({ type: 'footnote', content: allInline(child), marks });
   });
   return { runIn: normalize(runIn), content: normalize(content) };
 }
 
-const allInline = (textblock: PMNode) => inlineFrom(textblock, false).content;
+export const allInline = (textblock: PMNode) => inlineFrom(textblock, false).content;
 
 // The blocks a theorem or a list's item holds, each with its id (to find its
 // source again).
@@ -466,6 +468,7 @@ function canonInline(nodes: Inline[]): unknown[] {
       else out.push({ t: 'text', m, x: n.text });
     } else if (n.type === 'math') out.push({ t: 'math', m, x: n.latex, o: n.delim });
     else if (n.type === 'tex') out.push({ t: 'tex', m, x: n.latex });
+    else if (n.type === 'footnote') out.push({ t: 'footnote', m, x: JSON.stringify(canonInline(n.content)) });
     else out.push({ t: 'ref', m, x: n.key, o: `${n.command}${(n.notes ?? []).map((t) => `[${t}]`).join('')}` });
   }
   for (const o of out) if (o.t === 'text') o.x = o.x.replace(/ {2,}/g, ' ');
