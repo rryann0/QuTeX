@@ -359,14 +359,27 @@ pub fn sign_out(settings_dir: &Path) -> Result<(), String> {
 // ---- Repositories ------------------------------------------------------------------------
 
 /// The person's repositories, the most recently changed first: their own,
-/// those they work on, and their organizations'.
-/// shortcut: the first 100 only (one page); fetch further pages if someone has more.
+/// those they work on, and their organizations'. GitHub gives a hundred at a
+/// time.
 pub fn repos() -> Result<Vec<Repo>, Problem> {
-    let a = api("GET", "/user/repos?per_page=100&sort=pushed", Body::None)?;
-    if a.status != 200 {
-        return Err(Problem::Other { message: format!("GitHub didn’t list the repositories: {}.", said(&a)) });
+    let mut found: Vec<Repo> = Vec::new();
+    for page in 1.. {
+        let a = api("GET", &format!("/user/repos?per_page=100&sort=pushed&page={page}"), Body::None)?;
+        if a.status != 200 {
+            return Err(Problem::Other { message: format!("GitHub didn’t list the repositories: {}.", said(&a)) });
+        }
+        let all = a.body.as_array().map(Vec::as_slice).unwrap_or_default();
+        // One pushed to meanwhile moves the rest along, so it can come twice.
+        for r in all.iter().filter_map(repo_of) {
+            if !found.iter().any(|f| f.url == r.url) {
+                found.push(r);
+            }
+        }
+        if all.len() < 100 {
+            break;
+        }
     }
-    Ok(a.body.as_array().map(|all| all.iter().filter_map(repo_of).collect()).unwrap_or_default())
+    Ok(found)
 }
 
 /// A new repository of the person's, with nothing in it. One of that name

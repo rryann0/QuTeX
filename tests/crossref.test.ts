@@ -27,9 +27,9 @@ const BODY = String.raw`\begin{document}
 const THEOREMS = String.raw`\newtheorem{theorem}{Theorem}\newtheorem{lemma}[theorem]{Lemma}\newtheorem{claim}{Claim}`;
 
 // Every \cref of `keys` as the document with this preamble shows it.
-function shown(cls: string, load: string, command: string, keys: string): string {
+function shown(cls: string, load: string, command: string, keys: string, ownTex = false): string {
   const doc = readDocument(`\\documentclass{${cls}}\n\\usepackage{amsthm,hyperref}\n${load}\n${THEOREMS}\n${BODY}`);
-  const ctx = { counting: counting(doc.preamble) } as Parameters<typeof refText>[0]['ctx'];
+  const ctx = { counting: counting(doc.preamble), ownTex } as Parameters<typeof refText>[0]['ctx'];
   const numbers = numbering(doc.blocks, ctx.counting);
   return keys
     .split(' ')
@@ -72,6 +72,31 @@ describe('cleveref and hyperref', () => {
     expect(shown('article', '', 'autoref', `${EACH} a11`)).toBe('section 1; subsection 1.1; Equation 1; Figure 1; Table 1; Theorem 1; Theorem 2; 1; Appendix A; subsection A.1');
     expect(shown('article', String.raw`\renewcommand{\sectionautorefname}{Section}`, 'autoref', 's1 s11')).toBe('Section 1; subsection 1.1');
     expect(shown('article', '', 'autoref', 'nope')).toBe('??');
+  });
+
+  it('QuTeX’s own TeX names an appendix and a kind on another’s counter by what they are', () => {
+    const own = (cls: string, load: string, command: string, keys: string) => shown(cls, load, command, keys, true);
+    expect(own('article', plain, 'cref', `${EACH} a11 th1,l2 s1,a1 a1,a11`)).toBe(
+      'section 1; section 1.1; eq. (1); fig. 1; table 1; theorem 1; lemma 2; claim 1; appendix A; appendix A.1; theorem 1 and lemma 2; section 1 and appendix A; appendices A and A.1',
+    );
+    expect(own('article', String.raw`\usepackage[capitalise]{cleveref}`, 'cref', 'l2 a1 th1,l2')).toBe('Lemma 2; Appendix A; Theorem 1 and Lemma 2');
+    expect(own('article', String.raw`\usepackage{cleveref}\crefname{lemma}{lem.}{lems.}\crefname{appendix}{app.}{apps.}`, 'Cref', 'l2 th1,l2 a1 a1,a11 s1,a1')).toBe('Lem. 2; Theorem 1 and lem. 2; App. A; Apps. A and A.1; Section 1 and app. A');
+    expect(own('article', '', 'autoref', 'l2 a1 a11')).toBe('Theorem 2; Appendix A; subsection A.1');
+    expect(own('revtex4-2', plain, 'cref', 'a11 l2')).toBe('appendix A 1; lemma 2');
+  });
+
+  it('thmtools and keytheorems do so in any TeX, and an item is an item', () => {
+    const text = (load: string, command: string, keys: string) => {
+      const doc = readDocument(`\\documentclass{article}\n${load}\n\\begin{document}\n\\begin{theorem}\\label{t}a\\end{theorem}\n\n\\begin{lemma}\\label{l}a\\end{lemma}\n\n\\begin{lemma}\\label{m}a\\end{lemma}\n\n\\begin{enumerate}\\item\\label{i} x\\end{enumerate}\n\\end{document}\n`);
+      const ctx = { counting: counting(doc.preamble) } as Parameters<typeof refText>[0]['ctx'];
+      const numbers = numbering(doc.blocks, ctx.counting);
+      return keys.split(' ').map((k) => refText({ numbers, printing: null, ctx }, command, k).replace(/\u00a0/g, ' ')).join('; ');
+    };
+    const kv = String.raw`\usepackage{amsthm,thmtools,hyperref,cleveref}\declaretheorem{theorem}\declaretheorem[sibling=theorem]{lemma}`;
+    const key = String.raw`\usepackage{keytheorems,hyperref,cleveref}\newkeytheorem{theorem}\newkeytheorem{lemma}[sibling=theorem]`;
+    for (const load of [kv, key]) expect(text(load, 'cref', 't l l,m t,l i')).toBe('theorem 1; lemma 2; lemmas 2 and 3; theorem 1 and lemma 2; item 1');
+    expect(text(kv, 'autoref', 'l t i')).toBe('Lemma 2; Theorem 1; item 1');
+    expect(text(key, 'autoref', 'l t')).toBe('lemma 2; theorem 1');
   });
 
   it('REVTeX’s numbers and names', () => {

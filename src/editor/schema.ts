@@ -236,7 +236,8 @@ const Equation = Node.create({
   ],
 });
 
-// Lists: <ul> for bullets, <ol> for numbers and letters. An item holds a
+// Lists: <ul> for bullets, <ol> for numbers and letters, a <div> for a
+// description (so its bullets and numbers inside start at their first). An item holds a
 // paragraph and what comes after it (more paragraphs, equations, a list of
 // its own, raw LaTeX), and may have its own label, \item[(i)].
 const List = Node.create({
@@ -252,10 +253,10 @@ const List = Node.create({
     },
     options: { default: null, parseHTML: data('options'), renderHTML: (a) => (a.options != null ? { 'data-options': a.options } : {}) },
   }),
-  parseHTML: () => [{ tag: 'ul' }, { tag: 'ol' }],
+  parseHTML: () => [{ tag: 'ul' }, { tag: 'ol' }, { tag: 'div[data-style="described"]' }],
   renderHTML: ({ node, HTMLAttributes }) => [
-    node.attrs.style === 'bullet' ? 'ul' : 'ol',
-    mergeAttributes({ class: 'block b-list', 'data-kind': 'List' }, HTMLAttributes),
+    { bullet: 'ul', described: 'div' }[node.attrs.style as string] ?? 'ol',
+    mergeAttributes({ class: 'block b-list', 'data-kind': 'List', ...(node.attrs.style === 'described' && { role: 'list' }) }, HTMLAttributes),
     0,
   ],
 });

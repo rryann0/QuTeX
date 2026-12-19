@@ -28,8 +28,8 @@ import { mapPosition } from '../editor/place.ts';
 import { editMenu } from '../editor/editMenu.ts';
 import type { EditAction } from '../editor/editMenu.ts';
 import type { TexDocument } from '../latex/model.ts';
-import { unpack, wholePreamble, writeAll } from '../latex/inputs.ts';
-import { emptyLayout, writeDocument } from '../latex/write.ts';
+import { definedBy, unpack, wholePreamble, writeAll } from '../latex/inputs.ts';
+import { emptyLayout, preambleOf, writeDocument } from '../latex/write.ts';
 import type { Session } from '../file/session.ts';
 import type { Compiler } from '../compile/compiler.ts';
 import { FIRST_FETCH, compileState, placeLine } from '../compile/status.ts';
@@ -54,11 +54,11 @@ import { CodeBox } from './CodeBox.tsx';
 import { PdfNote } from './PdfNote.tsx';
 import { DocumentPanel } from './DocumentPanel.tsx';
 import { openSettings } from '../settings.ts';
-import type { FieldName } from '../latex/preamble.ts';
+import type { FieldName, Package } from '../latex/preamble.ts';
 import { storageOf } from '../editor/plugins.ts';
 import { missingAfter } from '../editor/packages.ts';
 import { addPackages, packageLine, provides, twoColumn } from '../latex/preamble.ts';
-import { addTheoremLines } from '../latex/theorem.ts';
+import { addTheoremLines, noteIn } from '../latex/theorem.ts';
 import { theoremEnvsAfter, theoremsIn, titleOf } from '../editor/theorems.ts';
 import { TheoremInspector } from './TheoremInspector.tsx';
 import type { TheoremShown } from './TheoremInspector.tsx';
@@ -92,6 +92,7 @@ import { CaptionField, CopySave, EditCircuitButton, HandEditOffer, LabelField, P
 import { CircuitEditor } from './CircuitEditor.tsx';
 import type { CircuitAttrs } from './CircuitFields.tsx';
 import { fileName } from '../file/backend.ts';
+import type { MainFile } from '../file/backend.ts';
 import { saveLine } from '../file/status.ts';
 import { Notices } from './Notices.tsx';
 import { ReferencesPanel } from './ReferencesPanel.tsx';
@@ -138,6 +139,19 @@ const NOTICE_GAP = 12; // between the line being typed and the notices over the 
 const FOLLOW_MS = 15_000; // how long the cursor is kept in view as pictures draw after an edit
 const NARROW_PANES = 1000; // below this window width, Three panes starts with the sidebar hidden
 
+// A preamble with the lines blocks need in it, and those lines in order.
+// `whole`: what it has with its own files in it. A theorem of a kind it
+// doesn't define gets its \newtheorem line, and amsthm when it needs it.
+function withNeeds(preamble: string, whole: string, packages: Package[], envs: string[]): { next: string; lines: string[] } {
+  const thm = addTheoremLines(preamble, envs);
+  const missing = [...new Set<Package>([...packages, ...(thm.amsthm ? (['amsthm'] as const) : [])])].filter((p) => !provides(whole, p) && !provides(preamble, p));
+  const next = addPackages(thm.preamble, missing);
+  // pgfplots by its \usepackage line, not the compat line that follows it.
+  const added = next.split(/\r?\n/).filter((l) => missing.some((p) => l === packageLine(p).split('\n')[0]));
+  return { next, lines: [...added, ...thm.added] };
+}
+const MAIN_NEEDS = 'main-needs';
+
 // "A, B and C"
 const listed = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 
@@ -157,6 +171,9 @@ export const currentPlace = (): Place | null => placeNow?.() ?? null;
 // What the window asks of the app.
 export interface WindowActions {
   openFile(path: string): void; // in a window of its own
+  // Changes the preamble of the document a chapter shown by itself is part
+  // of, as it is on disk now; false when it couldn't.
+  changeMain(change: (preamble: string) => string): Promise<boolean>;
   openPdf(): void; // Page's PDF window
   noTex(): void; // explain, and offer MacTeX's page
   failure(message: string): void; // a compile that failed without TeX's errors
@@ -227,7 +244,7 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
       const handEdited = node.type.name === 'raw' && (node.attrs.circuit != null || node.attrs.histogram != null);
       const offer = node.attrs.histogram != null ? ('histogram' as const) : ('circuit' as const);
       if (!block) return { kind, id, latex: '', circuit: null, handEdited, offer };
-      const alone: TexDocument = { ...doc, bom: false, within: doc.preamble ?? doc.within, preamble: '', blocks: [{ ...block, sourceBefore: '' }], trailing: '', end: '' };
+      const alone: TexDocument = { ...doc, bom: false, within: preambleOf(doc), preamble: '', blocks: [{ ...block, sourceBefore: '' }], trailing: '', end: '' };
       // Without the blank lines that part it from the block above.
       const latex = writeDocument(alone).replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
       if (node.type.name === 'histogram') {
@@ -252,7 +269,7 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
       if (node.type.name === 'theorem') {
         const env = node.attrs.env as string;
         const number = numbersKey.getState(e.state)?.numbers.theorem.get(id) ?? '';
-        const theorem: TheoremShown = { env, title: titleOf(theoremsIn(e.state), env), number, note: node.attrs.note, label: node.attrs.label };
+        const theorem: TheoremShown = { env, title: titleOf(theoremsIn(e.state), env), number, note: noteIn(node.attrs.note, theoremsIn(e.state)).note, label: node.attrs.label };
         return { kind, id, latex, circuit: null, handEdited, offer, theorem };
       }
       return { kind, id, latex, circuit: null, handEdited, offer };
@@ -340,7 +357,7 @@ export function Window(props: {
   place: Place | null;
   layout: LayoutName;
   panel: FieldName | null; // open the Document panel at this field (a document new from a template)
-  main: string | null; // a chapter opened by itself: the document that brings it in
+  main: MainFile | null; // a chapter or subfile opened by itself: the document it is part of
   onLayout: (l: LayoutName) => void;
   onHome: () => void; // the home screen's window, brought forward or made; this document stays open
   actions: WindowActions;
@@ -353,7 +370,8 @@ export function Window(props: {
   });
   const status = useSyncExternalStore(session.subscribe, session.getStatus);
   // The file whose folder pictures, new figures and .bib files are in.
-  const home = main ?? status.path;
+  const lead = main && !main.subfile ? main.path : null; // a chapter's are by its main document
+  const home = lead ?? status.path;
   const compile = useSyncExternalStore(compiler.subscribe, compiler.getStatus);
   // The preamble, as the Document panel and the \usepackage lines added for
   // blocks leave it. It isn't in the editor's document (schema.ts says why).
@@ -532,13 +550,14 @@ export function Window(props: {
   // A chapter opened by itself says which document it is drawn by; not again
   // when it is reloaded.
   const reloaded = place !== null;
+  const mainPath = main?.path ?? null;
   useEffect(() => {
-    if (!main || reloaded) return;
-    const whole = fileName(main);
+    if (!mainPath || reloaded) return;
+    const whole = fileName(mainPath);
     showAsk('part-of', `This file is part of ${whole}, and is shown with its commands and style. The PDF here has only this file’s pages.`, [
-      { label: `Open ${whole}`, run: () => actions.openFile(main) },
+      { label: `Open ${whole}`, run: () => actions.openFile(mainPath) },
     ]);
-  }, [main, reloaded, actions, showAsk]);
+  }, [mainPath, reloaded, actions, showAsk]);
   // Round 1 of v0.5 step 6: a scene's notices (src/looks/git.ts).
   useEffect(() => gitLookNotices(showNote, showAsk), [showNote, showAsk]);
   // Git sync (v0.5 step 6, src/git/docSync.ts): what a sync says, and the
@@ -782,8 +801,8 @@ export function Window(props: {
   // first (the Save dialog), as the image needs a place beside it.
   const folderFor = useCallback(async (): Promise<string | null> => {
     if (session.getStatus().path === null && !(await session.save('user'))) return null;
-    return main ?? session.getStatus().path;
-  }, [session, main]);
+    return lead ?? session.getStatus().path;
+  }, [session, lead]);
   const copyIn = useCallback(
     async (sources: ImageSource[]): Promise<string[] | null> => {
       const usable = sources.filter((s) => {
@@ -1133,8 +1152,8 @@ export function Window(props: {
   // What numbering needs from outside the document: the preamble's
   // theorems and counters, its own files' included, and the .bbl of the last
   // compile.
-  // A chapter opened by itself has its main file's.
-  const wholeNow = useMemo(() => wholePreamble(preamble, doc.files) ?? doc.within ?? null, [preamble, doc]);
+  const within = doc.within; // changes with the main document's preamble (App.tsx)
+  const wholeNow = useMemo(() => definedBy({ within, files: doc.files }, preamble), [preamble, doc, within]);
   const countingNow = useMemo(() => counting(wholeNow), [wholeNow]);
   // Where the title block is drawn from: a .sty only says how \title prints.
   const titlesNow = useMemo(() => wholePreamble(preamble, doc.files?.filter((f) => f.path.endsWith('.tex'))), [preamble, doc]);
@@ -1155,9 +1174,10 @@ export function Window(props: {
   const natbibNow = useMemo(() => natbibSetup(wholeNow), [wholeNow]);
   const bstNow = styleIn(wholeNow);
   const macrosNow = useMemo(() => macrosOf(wholeNow ?? ''), [wholeNow]);
+  const ownTex = compile.tex?.engine === 'tectonic';
   useEffect(() => {
-    if (editor && !editor.isDestroyed) setNumbering(editor.view, { counting: countingNow, bbl: compile.bbl, natbib: natbibNow, bst: bstNow, macros: macrosNow });
-  }, [editor, countingNow, compile.bbl, natbibNow, bstNow, macrosNow]);
+    if (editor && !editor.isDestroyed) setNumbering(editor.view, { counting: countingNow, bbl: compile.bbl, natbib: natbibNow, bst: bstNow, macros: macrosNow, ownTex });
+  }, [editor, countingNow, compile.bbl, natbibNow, bstNow, macrosNow, ownTex]);
   const printingNow = useEditorState({ editor, selector: ({ editor: e }) => (e ? (numbersKey.getState(e.state)?.printing ?? null) : null) });
   const refsForm = refsBlock?.form ?? null;
   const listItems = useEditorState({
@@ -1189,15 +1209,21 @@ export function Window(props: {
   const addNatbib = useCallback(() => {
     const pre = preambleNow.current;
     const at = editor ? referencesAt(editor.state) : null;
-    if (!editor || pre === null || at?.data.form !== 'bib') return;
-    const was = at.data.style ?? styleIn(pre);
+    if (!editor || at?.data.form !== 'bib') return;
+    const own = at.data.style;
+    const was = own ?? bstNow;
     const twin = natbibTwin(was);
     if (!twin) return;
-    const next = addPackages(pre, ['natbib']);
-    setPreamble(at.data.style === null ? setStyleIn(next, twin) : next);
-    if (at.data.style !== null) changeReferences(editor.view, { style: twin });
-    showNote(`Added ${packageLine('natbib')} to the preamble and changed the list’s style from ${was} to ${twin}, natbib’s version of it`);
-  }, [editor, setPreamble, showNote]);
+    const change = (p: string) => (own === null ? setStyleIn(addPackages(p, ['natbib']), twin) : addPackages(p, ['natbib']));
+    const done = (where: string) => {
+      if (own !== null) changeReferences(editor.view, { style: twin });
+      showNote(`Added ${packageLine('natbib')} to ${where} and changed the list’s style from ${was} to ${twin}, natbib’s version of it`);
+    };
+    if (main) return void actions.changeMain(change).then((ok) => ok && done(fileName(main.path)));
+    if (pre === null) return;
+    setPreamble(change(pre));
+    done('the preamble');
+  }, [editor, main, actions, bstNow, setPreamble, showNote]);
 
   // Dropping image files from Finder (his pick of 2026-12-06): a line shows
   // the gap between blocks where they will go. The app hears the drop from
@@ -1258,30 +1284,60 @@ export function Window(props: {
     };
   }, [editor, addImages]);
 
+  // What blocks typed in a chapter opened by itself need and its main document
+  // doesn't have: a notice offers to add it there. It goes once it's there.
+  const wanted = useRef<{ packages: Package[]; envs: string[] }>({ packages: [], envs: [] });
+  const askMain = useCallback(() => {
+    const { packages, envs } = wanted.current;
+    const gone = () => setNotes((list) => list.filter((n) => n.key !== MAIN_NEEDS));
+    if (!main || !(packages.length || envs.length)) return;
+    const { lines } = withNeeds(main.preamble, main.whole, packages, envs);
+    if (!lines.length) {
+      wanted.current = { packages: [], envs: [] };
+      return gone();
+    }
+    const name = fileName(main.path);
+    const run = async () => {
+      // Its preamble as it is on disk now.
+      let added: string[] = [];
+      const done = await actions.changeMain((preamble) => {
+        const got = withNeeds(preamble, main.whole, packages, envs);
+        added = got.lines;
+        return got.next;
+      });
+      if (!done) return; // the notice stays, to try again
+      wanted.current = { packages: [], envs: [] };
+      gone();
+      if (added.length) showNote(`Added ${listed(added)} to ${name}`);
+    };
+    showAsk(MAIN_NEEDS, `This needs ${listed(lines)}, which ${name} doesn’t have.`, [{ label: `Add to ${name}`, run: () => void run() }]);
+  }, [main, actions, showAsk, showNote]);
+  useEffect(() => askMain(), [askMain]);
+
   // A block typed or changed that needs a package the preamble doesn't
   // load: the \usepackage line is added, and a notice says so.
   useEffect(() => {
     if (!editor) return;
     const heard = ({ editor: e, transaction }: { editor: Editor; transaction: Transaction }) => {
-      if (preambleNow.current === null || !transaction.docChanged) return;
+      if (!transaction.docChanged) return;
       // What a file the preamble brings in loads or defines is there too.
-      const whole = wholePreamble(preambleNow.current, doc.files)!;
+      const whole = definedBy(doc, preambleNow.current);
       const missing = missingAfter(transaction, e.state.doc, whole);
-      // A theorem of a kind the preamble doesn't define gets its \newtheorem
-      // line, and amsthm when it needs it (theorem.ts).
-      const thm = addTheoremLines(preambleNow.current, theoremEnvsAfter(transaction, e.state.doc, whole));
-      if (thm.amsthm && !provides(whole, 'amsthm')) missing.push('amsthm');
-      if (!missing.length && !thm.added.length) return;
-      const next = addPackages(thm.preamble, missing);
+      const envs = theoremEnvsAfter(transaction, e.state.doc, whole);
+      if (main) {
+        if (!missing.length && !envs.length) return;
+        wanted.current = { packages: [...wanted.current.packages, ...missing], envs: [...wanted.current.envs, ...envs] };
+        return askMain();
+      }
+      if (preambleNow.current === null) return;
+      const { next, lines } = withNeeds(preambleNow.current, whole!, missing, envs);
+      if (!lines.length) return;
       setPreamble(next);
-      // In the order they were added; pgfplots by its \usepackage line, not
-      // the compat line that follows it.
-      const lines = next.split(/\r?\n/).filter((l) => missing.some((p) => l === packageLine(p).split('\n')[0]));
-      showNote(`Added ${listed([...lines, ...thm.added])} to the preamble`);
+      showNote(`Added ${listed(lines)} to the preamble`);
     };
     editor.on('transaction', heard);
     return () => void editor.off('transaction', heard);
-  }, [editor, doc, setPreamble, showNote]);
+  }, [editor, doc, main, askMain, setPreamble, showNote]);
 
   // The last compile's errors, on their blocks.
   useEffect(() => {
@@ -1424,10 +1480,12 @@ export function Window(props: {
       // A sphere drawn makes the last PDF out of date, its file having been
       // missing or old when TeX ran.
       draw: (path, v) => (home === null ? Promise.reject(new Error('Save the document first.')) : python.drawBloch(home, path, v).then(() => compiler.filesChanged())),
+      free: (path) =>
+        home === null || !editor ? Promise.resolve(path) : python.freeFigure(home, /^figures\/([a-z0-9-]+?)(?:-\d+)?\.pdf$/.exec(path)?.[1] ?? 'bloch', takenFigures(editor.state)),
       choosePython: () => void choosePython(),
       installPage: () => python.openInstallPage(),
     }),
-    [home, choosePython, compiler],
+    [home, editor, choosePython, compiler],
   );
   const preambleStyle = styleIn(preamble);
   const referencesActions = useMemo<ReferencesActions>(

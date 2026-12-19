@@ -1,5 +1,6 @@
 // Theorem blocks (docs/SPEC.md, "Theorem"): every environment the preamble's
-// \newtheorem lines make (theorem, lemma, a paper's own "conj"), and proof.
+// \newtheorem lines make (theorem, lemma, a paper's own "conj"), thmtools'
+// \declaretheorem and keytheorems' \newkeytheorem lines too, and proof.
 // This file reads what the preamble says about them (each kind's printed
 // name, its amsthm style and its counter), how the document prints them
 // (amsthm's look, plain LaTeX's, or IEEEtran's own), and an environment's
@@ -12,6 +13,7 @@
 
 import type { Block } from './model.ts';
 import { documentClass } from './front.ts';
+import { parts } from './listLabel.ts';
 
 // amsthm's three styles: plain (bold name, italic body), definition (bold
 // name, upright body) and remark (italic name, upright body).
@@ -32,10 +34,20 @@ export interface TheoremKind {
   // The counter it steps: its own name, the one it shares
   // (\newtheorem{lemma}[theorem]{Lemma}), or null for \newtheorem*.
   counter: string | null;
+  within?: string; // the sectioning its counter starts again at: "section"
+  made?: keyof typeof OPTIONS; // the package whose line makes it: \cref calls it by its own name
 }
+
+// The packages whose theorems take options in their brackets
+// ([name=…, restate=…]), and the options that say so.
+const OPTIONS = {
+  thmtools: /^(?:name|label|restate\*?|continues|listhack)$/,
+  keytheorems: /^(?:note|name|label|store\*?|restate\*?|restate-keys|continues\*?|short-note|short-name|ignore|listhack|manual-num|seq|tcb-append)$/,
+};
 
 export interface Theorems {
   look: TheoremLook;
+  options?: keyof typeof OPTIONS; // the one the document loads
   kinds: Map<string, TheoremKind>; // by environment
 }
 
@@ -99,24 +111,49 @@ export function theoremsOf(preamble: string | null): Theorems {
   if (preamble === null) return { look: 'amsthm', kinds };
   const text = uncommented(preamble);
   const cls = documentClass(preamble);
-  const ams = usesPackage(text, 'amsthm') || usesPackage(text, 'thmtools') || /^ams(art|book|proc)$/.test(cls.name);
+  const options = usesPackage(text, 'keytheorems') ? 'keytheorems' : usesPackage(text, 'thmtools') || usesPackage(text, 'thm-restate') ? 'thmtools' : undefined;
+  const ams = usesPackage(text, 'amsthm') || options !== undefined || /^ams(art|book|proc)$/.test(cls.name);
   const look: TheoremLook = ams ? 'amsthm' : cls.kind === 'ieee' ? 'ieee' : 'latex';
   let style: TheoremStyle = 'plain';
   const DEF =
-    /\\theoremstyle\s*\{(\w+)\}|\\newtheorem(\*?)\s*\{([^{}]+)\}\s*(?:\[([^\]]+)\])?\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g;
+    /\\theoremstyle\s*\{(\w+)\}|\\newtheorem(\*?)\s*\{([^{}]+)\}\s*(?:\[([^\]]+)\])?\s*\{((?:[^{}]|\{[^{}]*\})*)\}(?:\s*\[(\w+)\])?|\\(?:declaretheorem\s*(?:\[([^\]]*)\])?|newkeytheorem)\s*\{([^{}]+)\}(?:\s*\[([^\]]*)\])?/g;
   for (const m of text.matchAll(DEF)) {
     if (m[1] !== undefined) {
       // Styles a package makes (thmtools, a paper's own) print as plain.
       style = m[1] === 'definition' || m[1] === 'remark' ? m[1] : 'plain';
       continue;
     }
-    const env = m[3].trim();
-    const shared = m[4]?.trim();
-    const counter = m[2] ? null : shared ? (kinds.get(shared)?.counter ?? shared) : env;
-    kinds.set(env, { env, title: plainTitle(m[5]), style: ams ? style : 'plain', counter });
+    const add = (env: string, title: string, look: TheoremStyle, numbered: boolean, shared?: string, within?: string, made?: TheoremKind['made']) => {
+      const counter = !numbered ? null : shared ? (kinds.get(shared)?.counter ?? shared) : env;
+      kinds.set(env, { env, title: plainTitle(title), style: ams ? look : 'plain', counter, ...(counter === env && within && { within }), ...(made && { made }) });
+    };
+    if (m[8] !== undefined) {
+      const o = keyed(m[7] ?? m[9] ?? '');
+      const own = o.get('style');
+      for (const env of m[8].split(',').map((e) => e.trim()))
+        add(
+          env,
+          o.get('name') ?? o.get('title') ?? o.get('heading') ?? env.charAt(0).toUpperCase() + env.slice(1),
+          own === 'definition' || own === 'remark' ? own : 'plain',
+          !/^(?:no|false)$/.test(o.get('numbered') ?? '') && !o.has('unnumbered'),
+          o.get('sibling') ?? o.get('numberlike') ?? o.get('sharenumber'),
+          o.get('parent') ?? o.get('numberwithin') ?? o.get('within'),
+          options,
+        );
+    } else add(m[3].trim(), m[5], style, !m[2], m[4]?.trim(), m[6]);
   }
-  return { look, kinds };
+  return { look, kinds, ...(options && { options }) };
 }
+
+// key=value options, a value's braces off.
+const keyed = (options: string): Map<string, string> =>
+  new Map(
+    parts(options).map((p) => {
+      const at = p.indexOf('=');
+      const key = (at < 0 ? p : p.slice(0, at)).trim();
+      return [key, at < 0 ? '' : p.slice(at + 1).trim().replace(/^\{([^]*)\}$/, '$1')];
+    }),
+  );
 
 // The kind an environment is, when it is a theorem-like one: from the
 // preamble, else a common name; null for anything else. Proof isn't one.
@@ -175,6 +212,34 @@ export function readHead(inner: string): Head | null {
     i += lab[0].length;
   }
   return { ...(note !== undefined && { note }), ...(label !== undefined && { label }), bodyStart: i };
+}
+
+// What the brackets hold where they can hold options (thmtools, keytheorems;
+// checked against both, 2026-12-19): the note, and a label given as one.
+// Anything without an option in it is the note, "The case $A=B$" too.
+const optionsIn = (brackets: string, thms: Theorems): Map<string, string> | null => {
+  const known = thms.options && OPTIONS[thms.options];
+  const o = known ? keyed(brackets) : null;
+  return o && parts(brackets).some((p) => p.includes('=') && known!.test(p.split('=')[0].trim())) ? o : null;
+};
+export function noteIn(brackets: string | null, thms: Theorems): { note: string | null; label?: string } {
+  const o = brackets === null ? null : optionsIn(brackets, thms);
+  if (!o) return { note: brackets };
+  const label = o.get('label');
+  return { note: o.get('name') ?? (thms.options === 'keytheorems' ? o.get('note') : undefined) ?? null, ...(label && { label }) };
+}
+
+// The brackets with another note in them, their other options as they are.
+export function withNote(brackets: string | null, note: string | null, thms: Theorems): string | null {
+  if (brackets === null || !optionsIn(brackets, thms)) return note;
+  const isNote = (p: string) => /^\s*(?:name|note)\s*=/.test(p) && (thms.options === 'keytheorems' || /^\s*name/.test(p));
+  const all = parts(brackets);
+  const value = note !== null && /[,=[\]]/.test(note) ? `{${note}}` : note;
+  const at = all.findIndex(isNote);
+  if (at < 0) return value === null ? brackets : `${thms.options === 'keytheorems' ? 'note' : 'name'}=${value}, ${brackets.trimStart()}`;
+  if (value === null) return all.filter((_, i) => i !== at).join(',').trim() || null;
+  all[at] = all[at].replace(/(=\s*)[^]*$/, (_, eq: string) => eq + (all[at].includes('{') ? `{${note}}` : value));
+  return all.join(',');
 }
 
 // The \begin line the app writes.

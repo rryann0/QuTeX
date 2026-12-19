@@ -5,7 +5,7 @@
 
 import type { Disk, MainFile } from './backend.ts';
 import { fileName } from './backend.ts';
-import { inputPath, inputsOf, pack, packagesOf, preambleIn, rootNamed, unpack, wholePreamble } from '../latex/inputs.ts';
+import { inputPath, inputsOf, isSubfile, pack, packagesOf, preambleIn, rootNamed, unpack, wholePreamble } from '../latex/inputs.ts';
 import type { FileText } from '../latex/inputs.ts';
 
 const MAX_FILES = 300; // a book's worth; more are left as their \input lines
@@ -45,16 +45,26 @@ export function withInputs(disk: Disk): Disk {
   };
 
   const mainOf = async (path: string, text: string): Promise<MainFile | null> => {
+    const subfile = isSubfile(text);
+    if (!subfile && preambleIn(text) !== null) return null; // a document of its own
     const root = rootNamed(path, text);
     const near = await disk.near(path).catch(() => []);
     for (const main of near.sort((a, b) => Number(b.path === root) - Number(a.path === root))) {
-      const files: Seen['files'] = new Map([['', { text: main.text, stamp: null }]]);
-      await gather(main.path, files, main.text);
-      const folder = beside(main.path, '');
-      if (main.path !== root && !(path.startsWith(folder) && files.get(path.slice(folder.length))?.text != null)) continue;
-      const own = [...files].flatMap(([rel, f]) => (rel && f.text !== null ? [{ path: rel, text: f.text }] : []));
-      const preamble = preambleIn(main.text)!;
-      return { path: main.path, preamble, whole: wholePreamble(preamble, own)! };
+      if (main.path !== root) {
+        if (subfile) continue;
+        const files: Seen['files'] = new Map();
+        await gather(main.path, files, main.text);
+        const folder = beside(main.path, '');
+        if (!path.startsWith(folder) || files.get(path.slice(folder.length))?.text == null) continue;
+      }
+      const now = await disk.read(main.path).catch(() => null);
+      const preamble = now && preambleIn(now.text);
+      if (!now || preamble === null) continue;
+      const files: Seen['files'] = new Map();
+      await gather(main.path, files, preamble);
+      const own = [...files].flatMap(([rel, f]) => (f.text !== null ? [{ path: rel, text: f.text }] : []));
+      const from = new Map([[main.path, now.stamp], ...[...files].map(([rel, f]) => [beside(main.path, rel), f.stamp] as const)]);
+      return { path: main.path, preamble, whole: wholePreamble(preamble, own)!, subfile, from };
     }
     return null;
   };
@@ -65,7 +75,8 @@ export function withInputs(disk: Disk): Disk {
     async read(path) {
       const main = await disk.read(path);
       const files: Seen['files'] = new Map([['', main]]);
-      const base = (preambleIn(main.text) === null && (await mainOf(path, main.text))?.path) || path;
+      const part = await mainOf(path, main.text);
+      const base = part && !part.subfile ? part.path : path;
       await gather(path, files, main.text, base);
       const stamp = joined([...files.values()].map((f) => f.stamp));
       seen.set(path, { stamp, files, base });

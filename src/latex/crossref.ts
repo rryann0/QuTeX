@@ -3,10 +3,10 @@
 // "Section 4"). Checked against pdfLaTeX's PDFs on 2026-12-18
 // (tests/crossref.test.ts has their text).
 //
-// shortcut: as TeX Live 2026 prints them. QuTeX's own TeX (2022) names two
-// cases otherwise: an appendix ("appendix A", here "section A") and a kind
-// that shares another's counter ("lemma 2", here "theorem 2"). Pass the TeX
-// in when someone needs its names.
+// TeX Live 2026 names what a label marks by its counter: "section A" for an
+// appendix, "theorem 2" for a lemma that shares the theorems' counter.
+// QuTeX's own TeX (2022) and the kinds thmtools and keytheorems make go by
+// what it is: "appendix A", "lemma 2" (both TeXs' PDFs, 2026-12-19).
 
 import { macrosOf } from './printed.ts';
 import type { Macros } from './printed.ts';
@@ -16,6 +16,8 @@ import type { Macros } from './printed.ts';
 export interface Marked {
   n: string;
   counter: string;
+  kind?: string; // what it is, where that is what it goes by: "appendix", a theorem's environment
+  auto?: string; // \autoref's name for it
 }
 
 export interface RefNames {
@@ -38,10 +40,9 @@ export function refNames(preamble: string, revtex: boolean): RefNames {
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const SECTIONS = /^((sub)*section|appendix)$/;
-const plural = (s: string) => (/[^aeiou]y$/.test(s) ? `${s.slice(0, -1)}ies` : `${s}s`);
+const plural = (s: string) => (s === 'appendix' ? 'appendices' : /[^aeiou]y$/.test(s) ? `${s.slice(0, -1)}ies` : `${s}s`);
 
-function crefName(counter: string, many: boolean, upper: boolean, names: RefNames, title: (counter: string) => string): string {
-  const kind = SECTIONS.test(counter) && !names.lower.has(counter) && !names.upper.has(counter) ? 'section' : counter;
+function crefName(kind: string, many: boolean, upper: boolean, names: RefNames, title: (counter: string) => string): string {
   const at = many ? 1 : 0;
   const own = names.lower.get(kind);
   if (upper) {
@@ -67,14 +68,14 @@ export function crossText(command: 'cref' | 'Cref' | 'autoref', key: string, at:
     const m = at(key.trim());
     if (!m) return '??';
     const own = names.macros.get(`${m.counter}autorefname`)?.body;
-    const usual: Record<string, string> = { equation: 'Equation', figure: 'Figure', table: 'Table', theorem: 'Theorem', appendix: names.revtex ? 'section' : 'Appendix' };
-    const name = own ?? usual[m.counter] ?? (SECTIONS.test(m.counter) ? (names.revtex ? 'section' : m.counter) : '');
+    const usual: Record<string, string> = { equation: 'Equation', figure: 'Figure', table: 'Table', theorem: 'Theorem', appendix: names.revtex ? 'section' : 'Appendix', item: 'item' };
+    const name = own ?? m.auto ?? usual[m.counter] ?? (SECTIONS.test(m.counter) ? (names.revtex ? 'section' : m.counter) : '');
     return name ? `${name}\u00a0${m.n}` : m.n;
   }
   const groups = new Map<string, { n: string; order: number }[]>();
   for (const label of key.split(',').map((k) => k.trim()).filter(Boolean)) {
     const m = at(label);
-    const kind = m ? (SECTIONS.test(m.counter) ? 'section' : m.counter) : '??';
+    const kind = m ? (m.kind ?? (SECTIONS.test(m.counter) ? 'section' : m.counter)) : '??';
     groups.set(kind, [...(groups.get(kind) ?? []), { n: m?.n ?? '??', order: order(label) }]);
   }
   const parts = [...groups].map(([kind, items], g) => {

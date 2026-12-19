@@ -7,7 +7,7 @@ import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import type { EditorState } from '@tiptap/pm/state';
 import { parseInline, plainText } from '../latex/inline.ts';
-import { isProof } from '../latex/theorem.ts';
+import { isProof, noteIn } from '../latex/theorem.ts';
 import { theoremsIn, titleOf } from '../editor/theorems.ts';
 import { currentKey, currentTopPos, numbersKey, refText } from '../editor/plugins.ts';
 import { nodeData } from '../editor/convert.ts';
@@ -69,7 +69,8 @@ function outlineItems(state: EditorState): Item[] {
       const first = items.length;
       if (!isProof(env)) {
         const n = numbers.theorem.get(id);
-        const note: Inline[] = node.attrs.note == null ? [] : (parseInline(node.attrs.note) ?? [plain(node.attrs.note)]);
+        const own = noteIn(node.attrs.note, theoremsIn(state)).note;
+        const note: Inline[] = own === null ? [] : (parseInline(own) ?? [plain(own)]);
         const title = `${titleOf(theoremsIn(state), env)}${n ? ` ${n}` : ''}`;
         const text = note.length ? [plain(`${title} (`), ...note, plain(')')] : [plain(title)];
         items.push({ kind: name, label: plainText(text), text, num: '', depth: 1, pos, active: false });

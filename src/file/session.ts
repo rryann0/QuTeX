@@ -20,7 +20,7 @@
 
 import type { Dialogs, Disk } from './backend.ts';
 import { fileName, textHash } from './backend.ts';
-import { changedFiles, pack, saved, unpack } from '../latex/inputs.ts';
+import { bothChanged, changedFiles, pack, saved, unpack } from '../latex/inputs.ts';
 import type { FileText } from '../latex/inputs.ts';
 
 export const DELAYS = { autosave: 1000, recovery: 2000, look: 1000, reloadedNote: 6000 };
@@ -54,6 +54,7 @@ export interface SessionOptions {
   disk: Disk;
   dialogs: Dialogs;
   onReload: (text: string) => void; // show this text instead, keeping the scroll position
+  onLook?: () => Promise<void>; // after each look at the file: the app looks at a chapter's main document
 }
 
 export class Session {
@@ -67,6 +68,7 @@ export class Session {
   private quiet = false; // a reload from Sync: its own notice says what came in
   private waiting: (() => void)[] = []; // shown()'s, until an editor attaches
   private current: (() => string) | null = null;
+  private coming: string | null = null; // the text reloaded, until its editor attaches
   private status: Status;
   private listeners = new Set<() => void>();
   private queue: Promise<unknown> = Promise.resolve();
@@ -114,6 +116,7 @@ export class Session {
   // starts here, once there is an editor to compare it with.
   attach(current: () => string): () => void {
     this.current = current;
+    this.coming = null;
     for (const shown of this.waiting.splice(0)) shown();
     if (!this.closed && this.path !== null && this.looker === null) this.looker = setInterval(() => void this.look(), DELAYS.look);
     this.schedule(); // a restored text is unsaved from the start
@@ -159,7 +162,7 @@ export class Session {
         return path ? this.write(path, this.text()) : false;
       }
       const seen = await this.lookAtFile();
-      if (seen === 'reloaded') return true;
+      if (seen === 'reloaded' && saved(this.text(), this.diskText)) return true;
       if ((seen === 'missing' || seen === 'unreadable') && reason !== 'user') return false;
       const text = this.text();
       if (saved(text, this.diskText) && seen !== 'missing' && seen !== 'unreadable') {
@@ -234,6 +237,12 @@ export class Session {
     });
   }
 
+  // A new editor is on its way with `text`: that is the document until it attaches.
+  remade(text: string) {
+    this.current = null;
+    this.coming = text;
+  }
+
   // Looks at the file now (every second, and when the window gets focus).
   look(): Promise<void> {
     if (this.closed || this.path === null || this.looking) return Promise.resolve();
@@ -242,6 +251,7 @@ export class Session {
       if (this.closed) return;
       const seen = await this.lookAtFile();
       if (seen === 'kept') this.schedule();
+      if (!this.closed) await this.o.onLook?.();
     }).finally(() => {
       this.looking = false;
     });
@@ -305,8 +315,9 @@ export class Session {
     else this.timers.recovery = setTimeout(() => void this.run(() => this.keepRecovery()), DELAYS.recovery);
   }
 
-  private text(): string {
-    return this.current ? this.current() : (this.diskText ?? '');
+  // The document as it would be saved now.
+  text(): string {
+    return this.current ? this.current() : (this.coming ?? this.diskText ?? '');
   }
 
   // Moved, deleted or unreadable: wait for ⌘S rather than write the file again.
@@ -410,24 +421,26 @@ export class Session {
     const unsaved = !saved(mine, this.diskText) && mine !== text;
     // Named when it is one the document brings in.
     const which = changedFiles(this.diskText ?? '', text)[0] ?? this.name;
-    const choice = unsaved ? await this.o.dialogs.changedElsewhere(which) : 'reload';
+    // Edits here to its other files stay, unsaved as they were.
+    const both = unsaved ? bothChanged(this.diskText ?? '', mine, text) : text;
+    const choice = both === null ? await this.o.dialogs.changedElsewhere(which) : 'reload';
     this.diskText = text;
     if (choice === 'keep') {
       this.update();
       return 'kept';
     }
-    if (mine === text) {
+    if (mine === both) {
       this.update();
-      return 'same';
+      return unsaved ? 'kept' : 'same';
     }
-    await this.reload(text, which);
+    await this.reload(both ?? text, which);
     return 'reloaded';
   }
 
   private async reload(text: string, which: string) {
     this.clear('autosave');
     this.clear('recovery');
-    this.current = null; // until the new editor attaches
+    this.remade(text);
     this.clear('note');
     if (!this.quiet) {
       this.reloaded = which;

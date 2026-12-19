@@ -11,8 +11,11 @@ import type { Keep, SyncNode, Synctex } from './synctex.ts';
 // The record with every line of a file the document brings in given as the
 // main file's (`tag`), in the layout's count (src/latex/inputs.ts), so all
 // else here sees one file. `source`: the main file's path, as TeX has it.
-export function asOneFile(sync: Synctex, tag: number, source: string, layout: Layout): Synctex {
-  if (!layout.runs) return sync;
+// What TeX set from a list it made (`lists`, from listsIn) is the block's
+// that asked for it.
+export function asOneFile(sync: Synctex, tag: number, source: string, layout: Layout, lists = new Map<string, number>()): Synctex {
+  const listed = new Map([...sync.inputs].flatMap(([t, path]) => (lists.has(path.split('.').pop()!) ? [[t, lists.get(path.split('.').pop()!)!]] : [])));
+  if (!layout.runs && !listed.size) return sync;
   const folder = source.slice(0, source.lastIndexOf('/') + 1);
   const files = new Map<number, string | undefined>([[tag, undefined]]);
   for (const [t, path] of sync.inputs) {
@@ -20,7 +23,7 @@ export function asOneFile(sync: Synctex, tag: number, source: string, layout: La
     if (t !== tag && clean.startsWith(folder)) files.set(t, clean.slice(folder.length));
   }
   const move = (t: number, line: number): [number, number] => {
-    const to = files.has(t) ? lineIn(layout, line, files.get(t)) : null;
+    const to = listed.has(t) ? listed.get(t)! : layout.runs && files.has(t) ? lineIn(layout, line, files.get(t)) : null;
     return to === null ? [t, line] : [tag, to];
   };
   const visit = (n: SyncNode) => {
@@ -30,6 +33,24 @@ export function asOneFile(sync: Synctex, tag: number, source: string, layout: La
   };
   for (const p of sync.pages.values()) p.roots.forEach(visit);
   return sync;
+}
+
+// The files TeX writes its lists to, by the command that sets one, and the
+// line of the block that has it: a contents list is set from the .toc.
+const LISTS: [RegExp, string][] = [
+  [/\\tableofcontents(?![A-Za-z])/, 'toc'],
+  [/\\listoffigures(?![A-Za-z])/, 'lof'],
+  [/\\listoftables(?![A-Za-z])/, 'lot'],
+  [/\\printindex(?![A-Za-z])/, 'ind'],
+];
+export function listsIn(blocks: { id: string; latex: string }[], layout: Layout): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const { id, latex } of blocks)
+    for (const [command, ext] of LISTS) {
+      const own = command.test(latex) && linesOf(layout, id);
+      if (own) out.set(ext, own.from);
+    }
+  return out;
 }
 
 export interface Lines {

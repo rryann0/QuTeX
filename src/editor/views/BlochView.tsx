@@ -79,7 +79,7 @@ export function BlochView({ node, editor, getPos, decorations }: ReactNodeViewPr
   const [panel, setPanel] = useState<'state' | 'settings' | null>(opening ? 'state' : null);
   const tools = current && page;
   const from = useFromCircuit(editor, attrs.state, attrs.vector);
-  const { drawing, again, retry } = useBlochDrawing(attrs.path, attrs.vector);
+  const { drawing, again, retry } = useBlochDrawing(attrs.path, attrs.vector, (path) => changeBloch(editor.view, attrs.id, { path }));
   const stale = !!from && 'changed' in from.now && from.now.changed;
   // A click on the sphere selects the whole figure; the caption takes the cursor.
   const select = (e: React.MouseEvent) => {

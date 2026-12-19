@@ -26,7 +26,7 @@ import type { Layout } from '../src/latex/write.ts';
 import type { TexDocument } from '../src/latex/model.ts';
 import { boxesOf, endBefore } from '../src/sync/boxes.ts';
 import type { Placing } from '../src/sync/boxes.ts';
-import { blockAtLine, keepFor, linesOf } from '../src/sync/lines.ts';
+import { asOneFile, blockAtLine, keepFor, linesOf, listsIn } from '../src/sync/lines.ts';
 import { endOfBefore, findSpot, fold, foldText, mathLetters } from '../src/sync/match.ts';
 import { textAround, textIn } from '../src/sync/pdfText.ts';
 import { gunzip, lineAt, readSynctex, rectsFor, tagOf } from '../src/sync/synctex.ts';
@@ -323,6 +323,15 @@ describe('the record', () => {
     expect(rectsFor(sync, 1, 13, 18)).toEqual([]);
     expect(rectsFor(sync, 2, 10, 12)).toEqual([]);
   });
+
+  it('takes in a list label, which hangs out of its line, but not a number in the margin', () => {
+    const line = (label: string) =>
+      readSynctex(['SyncTeX Version:1', 'Input:1:/build/doc.tex', 'Content:', '{1', '[1,9:0,50000000:40000000,50000000,0', '(1,9:9000000,10000000:30000000,500000,100000', label, 'g1,9:12000000,10000000', ')', ']', '}1'].join('\n'));
+    const [hung] = rectsFor(line('(1,9:7000000,10000000:1800000,500000,0\ng1,9:7000000,10000000\n)'), 1, 9, 9);
+    const [plain] = rectsFor(line('(1,9:3000000,10000000:1000000,500000,0\ng1,9:3000000,10000000\n)'), 1, 9, 9);
+    expect(plain.x - hung.x).toBeCloseTo(pt(2000000) - pt(0));
+    expect(hung.x + hung.w).toBeCloseTo(plain.x + plain.w);
+  });
 });
 
 // ---- Lines and blocks -----------------------------------------------------------
@@ -574,5 +583,20 @@ describe.each(ENGINES)('pieces on a page of two columns, with %s', (engine) => {
     expect(pieces.every((p) => p.column)).toBe(true);
     const sentences = pieces.map((p) => p.text).join(' ').match(/\b\d+\.\d+/g)!;
     expect(sentences).toEqual(Array.from({ length: 70 }, (_, i) => `6.${i + 1}`));
+  });
+});
+
+// A contents list, a list of figures: TeX sets them from files it writes.
+describe.each(ENGINES)('lists TeX makes, with %s', (engine) => {
+  it('are in the piece of the block that asks for them, and a click on one goes there', async () => {
+    const all = await compiled('contents', engine);
+    const raw = all.doc.blocks.flatMap((b) => (b.kind === 'raw' ? [b] : []));
+    asOneFile(all.sync, all.tag, '/build/contents.tex', all.layout, listsIn(raw, all.layout));
+    const text = async (id: string) =>
+      piecesOf(all.sync, all.tag, await boxesOf(placing(all), id)).map((p) => all.words.filter((w) => w.page === p.page && w.x > p.x && w.x < p.x + p.w && w.y > p.y && w.y < p.y + p.h && !/^\.+$/.test(w.w)).map((w) => w.w).join(' '));
+    expect(await text(raw[0].id)).toEqual(['Contents 1 The search 1 1.1 The oracle 1 2 What it costs 1']);
+    expect(await text(raw.at(-1)!.id)).toEqual(['List of Figures 1 The circuit. 1']);
+    const entry = all.words.find((w) => w.w === 'oracle')!;
+    expect(blockAtLine(all.layout, lineAt(all.sync, entry.page, entry.x, entry.y, keepFor(all.layout, all.tag))!.line)).toBe(raw[0].id);
   });
 });

@@ -255,6 +255,19 @@ const printed = '.raw-print:not(.raw-quiet)';
   await page.close();
 }
 
+// ---- The lists TeX makes by itself ----
+{
+  const page = await context.newPage();
+  await page.goto(`http://localhost:${PORT}/`);
+  await open(page, 'contents.tex', fixture('contents.tex'));
+  await compiled(page);
+  check('\\tableofcontents and \\listoffigures are shown as printed', await shown(page, '.ProseMirror > .b-raw .raw-print img', 3));
+  const heights = await page.locator('.ProseMirror > .b-raw').evaluateAll((els) => els.map((e) => [...e.querySelectorAll('.raw-print img')].reduce((h, i) => h + i.getBoundingClientRect().height, 0)));
+  check('the contents with their lines, not the heading alone', heights[0] > 80 && heights.at(-1)! > 40, heights.join());
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace('.png', '-contents.png') });
+  await page.close();
+}
+
 // ---- A raw block inside a theorem ----
 {
   const page = await context.newPage();

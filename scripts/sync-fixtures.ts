@@ -18,7 +18,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { binaryPath as tectonic, devCache, prepareCache } from './tectonic.ts';
 
-export const SYNC_FILES = ['grover-sample', 'theorems-amsthm', 'theorems-ieee', 'revtex-prl-numbers', 'hand-written', 'circuits', 'two-columns'];
+export const SYNC_FILES = ['grover-sample', 'theorems-amsthm', 'theorems-ieee', 'revtex-prl-numbers', 'hand-written', 'circuits', 'two-columns', 'contents'];
 
 const latexmk = '/Library/TeX/texbin/latexmk';
 const fixtures = new URL('../tests/fixtures/', import.meta.url);

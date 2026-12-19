@@ -14,6 +14,7 @@ import { blochLatex } from './bloch.ts';
 import { referencesLatex } from './references.ts';
 import { gapKind } from './read.ts';
 import { headLatex } from './theorem.ts';
+import { listEnv } from './listLabel.ts';
 import { placeNotes } from './noteForms.ts';
 import { revtexOf } from './cites.ts';
 
@@ -32,7 +33,7 @@ const ended = (text: string) => text.replace(/\r?\n$/, '');
 // A list, its lines after the first going in by `by`. Raw LaTeX in it is
 // written as it is, its spaces included (it may hold a verbatim).
 function listLatex(list: List, nl: string, by = ''): string {
-  const env = list.style === 'bullet' ? 'itemize' : 'enumerate';
+  const env = listEnv(list.style);
   const option = list.style === 'lettered' ? '[label=(\\alph*)]' : list.options !== undefined ? `[${list.options}]` : '';
   const into = `${by}  `;
   const items = list.items.map((item) => {
@@ -148,13 +149,17 @@ export interface Layout {
   runs?: { file?: string; from: number; to: number; add: number }[];
 }
 
+// What sets a document's commands: its preamble, or for a chapter opened by
+// itself its main document's, and for one of the subfiles package both.
+export const preambleOf = (doc: TexDocument): string | undefined => (doc.within === undefined ? (doc.preamble ?? undefined) : `${doc.within}\n${doc.preamble ?? ''}`);
+
 // May an edited block hold letters like ö typed as themselves? Not when the
 // preamble sets an encoding other than UTF-8 (for a chapter another file
 // \input's, that file's preamble), nor in a chapter whose main file isn't
 // known and that had none when it was read.
 export const typesLetters = (doc: TexDocument): boolean =>
   (doc.preamble === null && !!doc.letters) ||
-  ((doc.preamble ?? doc.within) !== undefined && !/^[^%\n]*(?:\\UseRawInputEncoding|\\usepackage\s*\[(?!\s*utf8x?\s*\])[^\]]*\]\s*\{inputenc\})/m.test((doc.preamble ?? doc.within)!));
+  (preambleOf(doc) !== undefined && !/^[^%\n]*(?:\\UseRawInputEncoding|\\usepackage\s*\[(?!\s*utf8x?\s*\])[^\]]*\]\s*\{inputenc\})/m.test(preambleOf(doc)!));
 
 export const emptyLayout = (): Layout => ({ preambleEnd: 0, blocks: [], endLine: 0, inner: [] });
 
@@ -169,7 +174,7 @@ export function writeDocument(doc: TexDocument, layout?: Layout): string {
   const letters = typesLetters(doc);
   const fresh = (b: Block) => {
     const latex = letters || b.kind === 'raw' || b.kind === 'front' ? blockLatex(b, doc.newline) : asCommands(blockLatex(b, doc.newline));
-    return NOTED.has(b.kind) && latex.includes('\\footnote{') ? placeNotes(latex, revtexOf(doc.preamble || doc.within || null) !== null, doc.newline) : latex;
+    return NOTED.has(b.kind) && latex.includes('\\footnote{') ? placeNotes(latex, revtexOf(preambleOf(doc) || null) !== null, doc.newline) : latex;
   };
   const starts: number[] = [];
   const ends: number[] = [];

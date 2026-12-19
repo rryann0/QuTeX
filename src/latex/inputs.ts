@@ -12,7 +12,7 @@
 import type { Block, TexDocument } from './model.ts';
 import { newId } from './model.ts';
 import { INPUT_LINE, readDocument } from './read.ts';
-import { emptyLayout, typesLetters, writeDocument } from './write.ts';
+import { emptyLayout, preambleOf, typesLetters, writeDocument } from './write.ts';
 import type { Layout } from './write.ts';
 
 export interface FileText {
@@ -48,6 +48,25 @@ export function changedFiles(before: string, after: string): (string | null)[] {
   const changed = b.files.filter((f) => texts.get(f.path) !== f.text).map((f) => f.path);
   const gone = a.files.filter((f) => !b.files.some((x) => x.path === f.path)).map((f) => f.path);
   return [...(a.main === b.main ? [] : [null]), ...changed, ...gone];
+}
+
+// `mine` and `theirs`, both changed since `base`, as one: each file as the side
+// that changed it has it. null when a file was changed on both.
+export function bothChanged(base: string, mine: string, theirs: string): string | null {
+  const texts = (packed: string) => {
+    const { main, files } = unpack(packed);
+    return new Map([['', main], ...files.map((f) => [f.path, f.text] as const)]);
+  };
+  const [was, here, there] = [texts(base), texts(mine), texts(theirs)];
+  const out = new Map(there);
+  for (const [path, text] of here) {
+    if (text === was.get(path) || text === there.get(path)) continue;
+    if (there.get(path) !== was.get(path)) return null;
+    out.set(path, text);
+  }
+  const main = out.get('')!;
+  out.delete('');
+  return pack({ main, files: [...out].map(([path, text]) => ({ path, text })) });
 }
 
 // The file a name in \input means, from the document's folder, or null for
@@ -101,6 +120,13 @@ export function wholePreamble(preamble: string | null, files: FileText[] = []): 
   return expand(preamble);
 }
 
+// All that counts as a document's preamble: for a chapter opened by itself
+// its main document's, and for one of the subfiles package both.
+export function definedBy(doc: Pick<TexDocument, 'within' | 'files'>, preamble: string | null): string | null {
+  const own = wholePreamble(preamble, doc.files);
+  return doc.within === undefined ? own : own === null ? doc.within : `${doc.within}\n${own}`;
+}
+
 const beginDocument = /^[^%\n]*\\begin\{document\}/m;
 
 // A whole document's preamble; null for a chapter.
@@ -109,10 +135,16 @@ export function preambleIn(text: string): string | null {
   return begin && text.slice(0, begin.index);
 }
 
-// The file a chapter at `path` names as its main one, as TeXShop and others
-// read it: a comment "% !TEX root = ../main.tex" in its first lines.
+// The main file a document of the subfiles package names:
+// \documentclass[../main.tex]{subfiles}.
+const subfileOf = (text: string) => /^[^%\n]*\\documentclass\s*\[([^\]]*)\]\s*\{subfiles\}/m.exec(text)?.[1].trim() || null;
+export const isSubfile = (text: string): boolean => subfileOf(text) !== null;
+
+// The file a chapter at `path` names as its main one: by its class, or as
+// TeXShop and others read it, a comment "% !TEX root = ../main.tex" in its
+// first lines.
 export function rootNamed(path: string, text: string): string | null {
-  const name = /^[ \t]*%+[ \t]*![ \t]*T[eE]X[ \t]+root[ \t]*=[ \t]*(.+?)[ \t]*$/m.exec(text.split('\n', 20).join('\n').replaceAll('\r', ''))?.[1];
+  const name = subfileOf(text)?.replace(/(?<!\.tex)$/, '.tex') ?? /^[ \t]*%+[ \t]*![ \t]*T[eE]X[ \t]+root[ \t]*=[ \t]*(.+?)[ \t]*$/m.exec(text.split('\n', 20).join('\n').replaceAll('\r', ''))?.[1];
   if (!name) return null;
   const at = name.startsWith('/') ? [] : path.split('/').slice(0, -1);
   for (const part of name.split('/')) {
@@ -161,7 +193,7 @@ export function namesOn(latex: string): string[] {
 export function bringIn(doc: TexDocument, line: Block, files: FileText[], shown: Set<string>, preamble: string | null): Block[] | null {
   const known: Known = new Map((doc.files ?? []).map((f) => [f.path, f]));
   for (const f of files) if (!shown.has(f.path)) known.set(f.path, { ...f });
-  const whole = wholePreamble(preamble, [...known.values()]) ?? doc.within;
+  const whole = definedBy({ ...doc, files: [...known.values()] }, preamble) ?? undefined;
   const parts = line.kind === 'raw' ? readDocument(line.latex, whole).blocks : [];
   const blocks = spread(parts.length > 1 ? [{ ...parts[0], id: line.id, before: line.before, sourceBefore: undefined } as Block, ...parts.slice(1)] : [line], known, whole);
   if (blocks.length < 2) return null;
@@ -170,12 +202,13 @@ export function bringIn(doc: TexDocument, line: Block, files: FileText[], shown:
 }
 
 // Reads a packed text into one document, each file's blocks in its place.
-// `within`: for a chapter opened by itself, its document's preamble.
-export function readAll(text: string, within?: string): TexDocument {
+// `mainPreamble`: for a chapter or subfile opened by itself, its document's.
+export function readAll(text: string, mainPreamble?: string): TexDocument {
   const { main, files } = unpack(text);
-  const begin = preambleIn(main);
-  const whole = begin === null ? within : files.length ? wholePreamble(begin, files)! : undefined;
-  const doc = { ...readDocument(main, whole), ...(begin === null && within !== undefined && { within }) };
+  const own = preambleIn(main);
+  const within = own === null || isSubfile(main) ? mainPreamble : undefined;
+  const whole = files.length || within !== undefined ? (definedBy({ within, files }, own) ?? undefined) : undefined;
+  const doc = { ...readDocument(main, whole), ...(within !== undefined && { within }) };
   if (!files.length) return doc;
   const known: Known = new Map(files.map((f) => [f.path, { ...f }]));
   return { ...doc, blocks: spread(doc.blocks, known, whole), files: [...known.values()] };
@@ -220,7 +253,7 @@ export function writeAll(doc: TexDocument, layout?: Layout): string {
   const runs: NonNullable<Layout['runs']> = [];
   // Writes one file; `start` is the count of lines above it. Returns its text,
   // and how many lines it takes with the files in it.
-  const within = doc.preamble ?? doc.within;
+  const within = preambleOf(doc);
   const write = (part: TexDocument, file: string | undefined, start: number): { text: string; lines: number } => {
     const own = layout && emptyLayout();
     const text = writeDocument(part, own);

@@ -1,6 +1,7 @@
 // Lists whose items have labels of their own and more than one paragraph
 // (docs/SPEC.md, "List"; v0.5 step 7, round 2).
 
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { getSchema } from '@tiptap/core';
 import { itemLabelProblem, nextItemLabel } from '../src/latex/itemLabel.ts';
@@ -77,6 +78,42 @@ describe('numbering', () => {
     expect(layout.inner!.map((b) => b.line)).toEqual([5, 6, 9]);
     writeDocument(allEdited(doc), layout);
     expect(layout.inner!.length).toBe(3);
+  });
+});
+
+// What the labels and \refs are, against pdfLaTeX's PDFs (2026-12-19).
+describe('labels from a list’s options', () => {
+  const numbers = (preamble: string, body: string) => {
+    const doc = readDocument(`\\documentclass{article}\n${preamble}\n\\begin{document}\n${body}\n\\end{document}\n`);
+    expect(doc.blocks.map((b) => b.kind)).not.toContain('raw');
+    const n = numbering(doc.blocks, counting(doc.preamble));
+    return { refs: Object.fromEntries(n.labels), drawn: doc.blocks.map((b) => n.items.get(b.id) ?? null) };
+  };
+  it('enumitem’s, with what a \\ref to an item shows', () => {
+    const tex = readFileSync(new URL('fixtures/list-labels.tex', import.meta.url), 'utf8');
+    const [preamble, rest] = tex.split('\\begin{document}\n');
+    const { refs, drawn } = numbers(preamble.slice(preamble.indexOf('\\usepackage')), rest.split('\\end{document}')[0]);
+    expect(refs).toEqual({ c1: '(i)', c2: '(ii)', c3: '(ii)a', i1: 'RQ3:', i2: 'RQ4:', j1: '5', m1: '(A1)', m2: '(A2)', k1: '1', o1: '(A3)', p1: 'I', p2: 'I.1.', b1: '1' });
+    expect(drawn.slice(2, 5)).toEqual([['({i})', '({ii})'], ['\\textbf{RQ{3}:}', '\\textbf{RQ{4}:}'], ['{5}.']]);
+    expect(drawn.slice(-3)).toEqual([['--'], null, null]);
+  });
+  it('plain lists, one inside another, and an item with its own label', () => {
+    const body = '\\section{One}\n\n\\begin{enumerate}\\item x\\label{a1}\\item[(q)] y\\label{a2}\\item z\\label{a3}\\begin{itemize}\\item w\\label{a4}\\begin{enumerate}\\item v\\label{a5}\\begin{enumerate}\\item u\\label{a6}\\end{enumerate}\\end{enumerate}\\end{itemize}\\end{enumerate}\n\n\\begin{itemize}\\item x\\label{b1}\\end{itemize}';
+    expect(numbers('', body).refs).toEqual({ a1: '1', a2: '1', a3: '2', a4: '2', a5: '2a', a6: '2(a)i', b1: '1' });
+  });
+  it('the enumerate package’s, whose \\ref leaves the brackets out', () => {
+    const body = '\\begin{enumerate}[(i)]\\item x\\label{c1}\\item x\\label{c2}\\end{enumerate}\n\n\\begin{enumerate}[{Axiom} A]\\item x\\label{e1}\\end{enumerate}';
+    expect(numbers('\\usepackage{amsmath,enumerate}', body).refs).toEqual({ c1: 'i', c2: 'ii', e1: 'A' });
+  });
+  it('\\setlist by environment and level', () => {
+    const pre = '\\usepackage{enumitem}\\setlist{nosep}\\setlist[enumerate]{label=(\\roman*)}\\setlist[enumerate,2]{label=\\alph*)}';
+    expect(numbers(pre, '\\begin{enumerate}\\item x\\label{c1}\\begin{enumerate}\\item x\\label{c2}\\end{enumerate}\\end{enumerate}\n\n\\begin{enumerate}[label=\\Alph*.]\\item x\\label{d1}\\end{enumerate}').refs).toEqual({ c1: '(i)', c2: 'a)', d1: 'A.' });
+  });
+  it('a description’s terms, and options the editor can’t show', () => {
+    const l = list('\\begin{description}[leftmargin=2em]\n\\item[Oracle] Marks.\n\\item None.\n\\end{description}');
+    expect([l.style, l.options, l.items.map((i) => i.label)]).toEqual(['described', 'leftmargin=2em', ['Oracle', undefined]]);
+    for (const o of ['label=\\roman*),before=\\small', 'foo', '--']) expect(read(`\\begin{enumerate}[${o}]\n\\item x\n\\end{enumerate}`).blocks[0].kind, o).toBe('raw');
+    expect(written('\\begin{description}\n  \\item[Oracle] Marks.\n\\end{description}')).toBe('\\begin{description}\n  \\item[Oracle] Marks.\n\\end{description}');
   });
 });
 

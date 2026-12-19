@@ -17,7 +17,7 @@ import type { PdfAsk } from '../pdfLink.ts';
 import { followSetting, onFollowChange, setFollowSetting } from '../settings.ts';
 import { boxesOf, endBefore } from '../sync/boxes.ts';
 import type { Placing } from '../sync/boxes.ts';
-import { asOneFile, blockAtLine, keepFor, linesOf } from '../sync/lines.ts';
+import { asOneFile, blockAtLine, keepFor, linesOf, listsIn } from '../sync/lines.ts';
 import type { PaneSync, PdfMark, PdfSpot } from '../sync/marks.ts';
 import { textIn } from '../sync/pdfText.ts';
 import { gunzip, lineAt, readSynctex, tagOf } from '../sync/synctex.ts';
@@ -25,7 +25,7 @@ import type { PageRect, Synctex } from '../sync/synctex.ts';
 import { loadPdf } from './PdfView.tsx';
 import { headingKey, setPrinted } from '../editor/printed.ts';
 import { restyledHeadings } from '../latex/headingStyle.ts';
-import { preambleIn, unpack, wholePreamble } from '../latex/inputs.ts';
+import { definedBy, preambleIn, unpack } from '../latex/inputs.ts';
 import { cutOut } from '../sync/cut.ts';
 import type { ReadPdf } from './PdfView.tsx';
 
@@ -91,7 +91,10 @@ export function useSync(opts: {
           .then((text) => {
             const sync = readSynctex(text);
             const tag = tagOf(sync, source);
-            return tag === null ? null : { pdf: p, sync: asOneFile(sync, tag, source, p.layout!), tag };
+            if (tag === null) return null;
+            const raw: { id: string; latex: string }[] = [];
+            if (p.doc instanceof PMNode) p.doc.descendants((n) => void (n.type.name === 'raw' && raw.push({ id: n.attrs.id, latex: n.attrs.latex })));
+            return { pdf: p, sync: asOneFile(sync, tag, source, p.layout!, listsIn(raw, p.layout!)), tag };
           })
           .catch(() => null);
         records.current.set(p.serial, got);
@@ -134,7 +137,7 @@ export function useSync(opts: {
     if (!editor || !pdf?.layout || !(pdf.doc instanceof PMNode)) return;
     const { layout, doc: compiled } = pdf;
     const { main, files } = unpack(pdf.text ?? '');
-    const restyled = restyledHeadings(wholePreamble(preambleIn(main), files) ?? mainPreamble ?? '');
+    const restyled = restyledHeadings(definedBy({ within: mainPreamble, files }, preambleIn(main)) ?? '');
     const keys = new Map<string, string>();
     for (const { id } of [...layout.blocks, ...(layout.inner ?? [])]) {
       const node = findBlock(compiled, id)?.node;

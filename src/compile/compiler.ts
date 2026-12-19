@@ -120,18 +120,19 @@ export class Compiler {
   private status: CompileStatus;
   private listeners = new Set<() => void>();
   private stopWatching: () => void;
+  private main: MainFile | null;
   private readonly builder: Builder;
   private readonly file: DocumentFile;
   private readonly after: Promise<unknown>;
-  private readonly main: MainFile | null;
 
   // `after`: no compile starts before it settles (the sample shown while
   // the app decides, at start, whether to open a file instead).
   // `main`: the document a chapter opened by itself is part of. Its PDF is
   // then the chapter's own pages, made with that document's preamble in its
-  // folder; it isn't put next to the chapter's .tex.
+  // folder; it isn't put next to the chapter's .tex. A subfile is compiled
+  // as it is: TeX reads its main document's preamble itself.
   constructor(builder: Builder, file: DocumentFile, after: Promise<unknown> = Promise.resolve(), main: MainFile | null = null) {
-    this.main = main;
+    this.main = main?.subfile ? null : main;
     this.builder = builder;
     this.file = file;
     this.after = after;
@@ -194,6 +195,12 @@ export class Compiler {
     this.editedSince = true;
     clearTimeout(this.timer);
     void this.run();
+  }
+
+  // The main document's preamble changed (App.tsx): it compiles with that.
+  setMain(main: MainFile) {
+    this.main = main.subfile ? null : main;
+    this.filesChanged();
   }
 
   // ⌘↩ or Compile.

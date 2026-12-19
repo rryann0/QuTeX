@@ -39,10 +39,10 @@ export type Inline =
 // which prints nothing.
 export type RefCommand = 'ref' | 'eqref' | 'cref' | 'Cref' | 'autoref' | CiteCommand;
 
-export type ListStyle = 'bullet' | 'numbered' | 'lettered';
+export type ListStyle = 'bullet' | 'numbered' | 'lettered' | 'described'; // described: LaTeX's description
 export interface List {
   style: ListStyle;
-  options?: string; // enumitem's spacing settings as read, without brackets: leftmargin=2em, nosep
+  options?: string; // enumitem's options as read, without brackets: leftmargin=2em, label=(\roman*)
   items: ListItem[];
 }
 export interface ListItem {
@@ -248,7 +248,8 @@ export interface TexDocument {
   newline: '\n' | '\r\n'; // used for text written fresh
   letters?: boolean; // a file without a preamble had letters like ö typed in it
   // A file without a preamble, such as a chapter opened by itself: that of the
-  // document it is part of, its own files' text in it. Never written.
+  // document it is part of, its own files' text in it. Also for a document
+  // of the subfiles package, which has both. Never written.
   within?: string;
   // The document's own files it brings in, as read: those shown in the page
   // (`shown`: all of the file but its blocks, which are in this document's),

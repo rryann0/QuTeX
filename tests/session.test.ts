@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DELAYS, Session } from '../src/file/session.ts';
 import { makeFake } from '../src/file/fake.ts';
+import { withInputs } from '../src/file/inputs.ts';
 import { saveLine } from '../src/file/status.ts';
 
 const PATH = '/papers/paper.tex';
@@ -396,5 +397,77 @@ describe('renamed from the home screen while shown (v0.4 step 4’s follow-up)',
     t.type('Two.\n');
     await t.wait(DELAYS.autosave + 100);
     expect(t.onDisk()).toBe('Two.\n');
+  });
+});
+
+// The chapter in a window by itself, and its document in another (v0.5 step
+// 7's limits): two sessions on the same disk.
+describe('a chapter open twice', () => {
+  const MAIN = '\\documentclass{article}\n\\begin{document}\nOpening.\n\n\\input{part}\n\\end{document}\n';
+  const twice = async (autosave = true) => {
+    const fake = makeFake();
+    fake.put('/t/main.tex', MAIN);
+    fake.put('/t/part.tex', 'Part.\n');
+    const open = async (path: string) => {
+      const disk = withInputs(fake.disk);
+      const opened = await disk.read(path);
+      let editor = opened.text;
+      const session: Session = new Session({
+        path,
+        name: path.slice(3),
+        diskText: opened.text,
+        stamp: opened.stamp,
+        autosave,
+        disk,
+        dialogs: fake.dialogs,
+        onReload: (text) => {
+          editor = text;
+          session.attach(() => editor);
+        },
+      });
+      session.attach(() => editor);
+      return { session, text: () => editor, type: (from: string, to: string) => ((editor = editor.replace(from, to)), session.edited()) };
+    };
+    return { fake, main: await open('/t/main.tex'), part: await open('/t/part.tex'), on: (p: string) => fake.files.get(`/t/${p}`)!.text };
+  };
+
+  it('each window shows what the other saved', async () => {
+    const t = await twice();
+    t.part.type('Part.', 'Part, from its own window.');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(t.main.text()).toContain('from its own window');
+    t.main.type('its own window', 'both windows');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(t.part.text()).toBe('Part, from both windows.\n');
+    expect(t.fake.asked).toEqual([]);
+  });
+
+  it('typing in both at once keeps both, when it is in different files', async () => {
+    const t = await twice();
+    t.part.type('Part.', 'New part.');
+    t.main.type('Opening.', 'New opening.');
+    await vi.advanceTimersByTimeAsync(4000);
+    expect([t.on('main.tex'), t.on('part.tex')]).toEqual([MAIN.replace('Opening', 'New opening'), 'New part.\n']);
+    expect(t.main.text()).toContain('New opening.');
+    expect(t.main.text()).toContain('New part.');
+    expect(t.main.session.getStatus().dirty).toBe(false);
+    expect(t.fake.asked).toEqual([]);
+  });
+
+  it('asks when both changed the same file', async () => {
+    const t = await twice(false);
+    t.main.type('Part.', 'Part here.');
+    t.part.type('Part.', 'Part there.');
+    await t.part.session.save('user');
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(t.fake.asked).toHaveLength(1);
+  });
+
+  it('closing with edits saves them with the other window’s', async () => {
+    const t = await twice();
+    t.fake.put('/t/part.tex', 'Another app’s.\n');
+    t.main.type('Opening.', 'Last words.');
+    expect(await t.main.session.close()).toBe(true);
+    expect([t.on('main.tex'), t.on('part.tex')]).toEqual([MAIN.replace('Opening.', 'Last words.'), 'Another app’s.\n']);
   });
 });

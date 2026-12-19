@@ -64,7 +64,7 @@ fn main() {
         "github-sign-in" => done(gitapp::github_sign_in(&place, &|c| say(json!({ "got": c })))),
         "github-sign-out" => done(gitapp::github_sign_out(&place)),
         "github-repos" => done(gitapp::github_repos()),
-        "github-put" => done(gitapp::put_on_github(&place, &s("path"), &s("name"), req["private"].as_bool().unwrap_or(true), &files, &s("message"), &s("label"))),
+        "github-put" => done(gitapp::put_on_github(&place, &s("path"), &s("name"), req["private"].as_bool().unwrap_or(true), &files, &s("message"), &s("label"), login)),
         other => say(json!({ "problem": { "kind": "other", "message": format!("No such call: {other}") } })),
     }
 }

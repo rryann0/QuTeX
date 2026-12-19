@@ -10,7 +10,7 @@ import { Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { closeHistory } from '@tiptap/pm/history';
 import { newId } from '../latex/model.ts';
-import { OFFERED, envFor, isProof, kindOf, theoremsOf } from '../latex/theorem.ts';
+import { OFFERED, envFor, isProof, kindOf, theoremsOf, withNote } from '../latex/theorem.ts';
 import type { Theorems } from '../latex/theorem.ts';
 import { setAttrs } from './attrs.ts';
 import { numbersKey } from './plugins.ts';
@@ -122,7 +122,8 @@ export function changeTheorem(view: EditorView, id: string, change: TheoremChang
   const at = theoremAt(view.state, id);
   if (!at) return;
   closeHistory(tr);
-  setAttrs(tr, at.pos, { ...at.node.attrs, ...change });
+  const note = change.note === undefined ? {} : { note: withNote(at.node.attrs.note, change.note, theoremsIn(view.state)) };
+  setAttrs(tr, at.pos, { ...at.node.attrs, ...change, ...note });
   view.dispatch(closeHistory(tr));
 }
 

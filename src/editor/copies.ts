@@ -10,6 +10,10 @@ import { labelFor } from '../circuit/paste.ts';
 import { takenFigures } from './bloch.ts';
 import { takenLabels } from './circuits.ts';
 
+// The files copied spheres were given, until each is found free in the folder
+// (views/blochDrawing.ts): another document's may have the name.
+export const namedByCopy = new Set<string>();
+
 const LABELS = /[ \t]*\\label\{([^{}]*)\}/g;
 
 function copyOf(node: PMNode, labels: Set<string>, files: Set<string>): PMNode {
@@ -32,6 +36,7 @@ function copyOf(node: PMNode, labels: Set<string>, files: Set<string>): PMNode {
     next.path = `${stem}-${n}.pdf`;
     files.add(next.path as string);
   }
+  if (node.type.name === 'bloch') namedByCopy.add(next.path as string);
   return node.type.create(next, copies(node.content, labels, files), node.marks);
 }
 

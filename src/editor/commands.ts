@@ -8,6 +8,7 @@ import type { EditorState } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { liftListItem, sinkListItem, splitListItem } from '@tiptap/pm/schema-list';
 import { nextItemLabel } from '../latex/itemLabel.ts';
+import { ownLabel, spacingOnly } from '../latex/listLabel.ts';
 import { newId } from '../latex/model.ts';
 import type { ListStyle } from '../latex/model.ts';
 import { currentKey, currentTopPos, startInlineMath, storageOf } from './plugins.ts';
@@ -152,14 +153,21 @@ function listAt(state: EditorState): { node: PMNode; pos: number; depth: number 
   return null;
 }
 
+// Null outside a list, and in one whose own label format is none of these.
 export function currentListStyle(state: EditorState): ListStyle | null {
-  return (listAt(state)?.node.attrs.style as ListStyle | undefined) ?? null;
+  const attrs = listAt(state)?.node.attrs;
+  const label = attrs && ownLabel(attrs.options);
+  return label === '(\\alph*)' ? 'lettered' : label !== undefined ? null : ((attrs?.style as ListStyle | undefined) ?? null);
 }
 
 export function setListStyle(editor: Editor, style: ListStyle) {
   const list = listAt(editor.state);
   if (!list) return;
-  editor.view.dispatch(editor.state.tr.setNodeMarkup(list.pos, undefined, { ...list.node.attrs, style }));
+  if (style !== currentListStyle(editor.state)) {
+    const options = spacingOnly(list.node.attrs.options);
+    const to = style === 'lettered' && options ? { style: 'numbered', options: `label=(\\alph*),${options}` } : { style, options };
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(list.pos, undefined, { ...list.node.attrs, ...to }));
+  }
   editor.view.focus();
 }
 
@@ -174,7 +182,7 @@ export function indentItem(view: EditorView): boolean {
   sinkListItem(itemType(view.state))(view.state, (tr) => {
     const inner = listAt(view.state.apply(tr));
     if (inner && inner.depth > outer.depth && inner.node.childCount === 1) {
-      const style = outer.node.attrs.style === 'bullet' ? 'bullet' : 'numbered';
+      const style = /bullet|described/.test(outer.node.attrs.style) ? 'bullet' : 'numbered';
       tr.setNodeMarkup(tr.mapping.map(inner.pos), undefined, { ...inner.node.attrs, style, before: 'join' });
     }
     view.dispatch(tr);
@@ -192,7 +200,8 @@ export function splitItem(view: EditorView): boolean {
   const { state } = view;
   const item = itemAt(state);
   const label = item?.node.attrs.label as string | null | undefined;
-  const attrs = label == null ? undefined : { label: nextItemLabel(label, item!.above) };
+  const term = listAt(state)?.node.attrs.style === 'described';
+  const attrs = label == null ? undefined : { label: term ? null : nextItemLabel(label, item!.above) };
   const { $from, empty } = state.selection;
   if (item && empty && $from.depth === item.depth + 1 && $from.parent.content.size === 0 && $from.index(-1) > 0 && $from.indexAfter(-1) === item.node.childCount) {
     view.dispatch(state.tr.split($from.before(), 1, [{ type: itemType(state), attrs }]).scrollIntoView());

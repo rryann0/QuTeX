@@ -1,0 +1,18 @@
+% Sample content: theorems set up and named by thmtools' options.
+\documentclass{article}
+\usepackage{amsthm,thmtools}
+\declaretheorem[numberwithin=section]{theorem}
+\declaretheorem[sibling=theorem,style=definition]{example}
+\begin{document}
+\section{Search}
+
+\begin{theorem}[name=Optimality,label=thm:opt]
+No quantum algorithm finds the marked item with fewer queries, up to a constant.
+\end{theorem}
+
+\begin{example}
+With four items, one query is enough.
+\end{example}
+
+By Theorem~\ref{thm:opt} the count can't be beaten.
+\end{document}

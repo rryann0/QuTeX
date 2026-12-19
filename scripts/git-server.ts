@@ -116,7 +116,10 @@ async function gitHub(req: IncomingMessage, res: ServerResponse, url: URL): Prom
     const dir = join(root, owner);
     const names = existsSync(dir) ? readdirSync(dir).filter((d) => d.endsWith('.git')).map((d) => d.slice(0, -4)) : [];
     const all = names.map(repoJson).sort((a, b) => b.pushed_at.localeCompare(a.pushed_at));
-    return (json(res, 200, all), true);
+    const { searchParams: q } = new URL(req.url ?? '', 'http://x');
+    const size = Number(q.get('per_page') ?? 30);
+    const from = (Number(q.get('page') ?? 1) - 1) * size;
+    return (json(res, 200, all.slice(from, from + size)), true);
   }
   if (path === '/api/user/repos' && req.method === 'POST') {
     const b = JSON.parse((await bodyOf(req)) || '{}') as { name?: string; private?: boolean };
@@ -140,6 +143,7 @@ async function gitHub(req: IncomingMessage, res: ServerResponse, url: URL): Prom
 const gitLoginOk = (auth: string) => {
   if (auth === expected) return true;
   if (!github || !auth.startsWith('Basic ')) return false;
+  if (existsSync(join(root, 'no-tokens'))) return false; // as an organization that hasn't let the app in
   const pass = Buffer.from(auth.slice(6), 'base64').toString().split(':').slice(1).join(':');
   return tokenOk(pass);
 };

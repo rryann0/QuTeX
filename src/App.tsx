@@ -69,14 +69,15 @@ interface Shown {
   place: Place | null; // where the new editor puts the cursor and scrolls to
   layout: LayoutName;
   panel: FieldName | null; // the Document panel opens at this field (a new document from a template)
-  main: string | null; // a chapter opened by itself: the document that brings it in
+  main: MainFile | null; // a chapter or subfile opened by itself: the document it is part of
 }
 
 // In a plain browser (the checks in scripts/) the disk and the dialogs are
 // held in memory.
 const tauri = isTauri();
 const fake = import.meta.env.DEV && !tauri ? makeFake() : null;
-const disk: Disk = withInputs(fake ? fake.disk : tauriDisk);
+const oneFile: Disk = fake ? fake.disk : tauriDisk; // each file by itself
+const disk: Disk = withInputs(oneFile);
 const dialogs: Dialogs = fake ? fake.dialogs : tauriDialogs;
 const builder: Builder = fake ? devBuilder(fake.placed) : tauriBuilder;
 const windows: Windows = fake ? fakeWindows(fake.windows, fake.elsewhere) : tauriWindows;
@@ -108,8 +109,39 @@ function newSession(path: string | null, name: string, diskText: string | null, 
     onReload: (text) => {
       if (latest?.session === session) show({ ...latest, doc: readAll(text, latest.doc.within), serial: ++serial, place: currentPlace(), panel: null });
     },
+    onLook: () => lookAtMain(session),
   });
   return session;
+}
+
+// The document a chapter is part of, changed since it was read: the chapter
+// is drawn and compiled by its preamble as it is now. The editor is made
+// again, as by a reload, only when the blocks read differently. A main
+// document that is gone, or no longer has the chapter, stays as it was read.
+async function lookAtMain(session: Session) {
+  const shown = latest;
+  if (shown?.session !== session || !shown.main) return;
+  const { from } = shown.main;
+  const now = await Promise.all([...from.keys()].map((p) => oneFile.stamp(p).catch(() => null)));
+  if ([...from.values()].every((stamp, i) => stamp === now[i])) return;
+  [...from.keys()].forEach((p, i) => from.set(p, now[i])); // looked at once for each change
+  const { path } = session.getStatus();
+  const text = session.text();
+  const main = path === null ? null : await disk.mainOf!(path, mainText(text)).catch(() => null);
+  if (!main || latest?.session !== session) return;
+  const { whole } = shown.main;
+  latest = { ...latest, main };
+  if (main.whole === whole) return show(latest);
+  const blocks = (within: string) => JSON.stringify(readAll(text, within).blocks, (key, value: unknown) => (key === 'id' ? undefined : value));
+  if (blocks(whole) === blocks(main.whole)) {
+    // In the same object: the text blocks were read from is kept by it (convert.ts).
+    latest.doc.within = main.whole;
+    show(latest);
+  } else {
+    session.remade(text);
+    show({ ...latest, doc: readAll(text, main.whole), serial: ++serial, place: currentPlace(), panel: null });
+  }
+  latest.compiler.setMain(main);
 }
 
 // The layout a document opens in: as Settings says, by default the one it
@@ -142,8 +174,11 @@ const shownFor = (session: Session, text: string, layout: LayoutName, panel: Fie
   place: null,
   layout,
   panel,
-  main: main?.path ?? null,
+  main,
 });
+
+// The document that a chapter or subfile at `path` is part of.
+const mainFor = (path: string, text: string) => disk.mainOf!(path, mainText(text)).catch(() => null);
 
 // The document shown, closed (which may ask about its unsaved changes);
 // false when the person chose to stay.
@@ -342,8 +377,7 @@ export function App() {
       else await discard(path);
     } else if (copy) await discard(path);
     const name = fileName(path);
-    const main = preambleIn(mainText(text)) === null ? await disk.mainOf!(path, mainText(text)).catch(() => null) : null;
-    show(shownFor(newSession(path, name, opened.text, opened.stamp), text, await layoutFor(path, name), panel, main));
+    show(shownFor(newSession(path, name, opened.text, opened.stamp), text, await layoutFor(path, name), panel, await mainFor(path, text)));
   }, []);
 
   // ⌘N: the home screen's window, brought forward or made. The back end
@@ -422,7 +456,7 @@ export function App() {
       if (choice === 'discard') return discard(copy.path);
       if (!(await takeOver(copy.path))) return;
       const name = fileName(copy.path);
-      show(shownFor(newSession(copy.path, name, opened?.text ?? null, opened?.stamp ?? null), copy.text, await layoutFor(copy.path, name)));
+      show(shownFor(newSession(copy.path, name, opened?.text ?? null, opened?.stamp ?? null), copy.text, await layoutFor(copy.path, name), null, await mainFor(copy.path, copy.text)));
     })();
   }, [openPath, openSample, pickAndOpen]);
 
@@ -571,6 +605,21 @@ function DocumentView({ shown, onLayout, onHome }: { shown: Shown; onLayout: (l:
 
 const actions: WindowActions = {
   openFile: (path) => void windows.open(path).catch((e) => dialogs.problem('Couldn’t open the file', String(e))),
+  async changeMain(change) {
+    const main = latest?.main;
+    if (!main) return false;
+    try {
+      const { text } = await oneFile.read(main.path);
+      const preamble = preambleIn(text);
+      if (preamble === null) throw `${fileName(main.path)} has no \\begin{document} now.`;
+      await oneFile.write(main.path, change(preamble) + text.slice(preamble.length));
+    } catch (e) {
+      await dialogs.problem(`Couldn’t change ${fileName(main.path)}`, String(e));
+      return false;
+    }
+    void latest?.session.look();
+    return true;
+  },
   readPdf,
   readSynctex: (pdf) => builder.readSynctex(pdf),
   focusWindow: () => {

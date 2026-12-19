@@ -1120,9 +1120,9 @@ async fn github_repos() -> Result<Vec<github::Repo>, git::Problem> {
 /// Put on GitHub…: a new repository named `name`, then Sync with it.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-async fn github_put<R: Runtime>(app: AppHandle<R>, path: String, name: String, private: bool, files: Vec<String>, message: String, label: String) -> Result<git::Synced, git::Problem> {
+async fn github_put<R: Runtime>(app: AppHandle<R>, path: String, name: String, private: bool, files: Vec<String>, message: String, label: String, login: Option<keychain::Login>) -> Result<git::Synced, git::Problem> {
     let p = git_place(&app).map_err(|message| git::Problem::Other { message })?;
-    off_main(move || gitapp::put_on_github(&p, &path, &name, private, &files, &message, &label)).await?
+    off_main(move || gitapp::put_on_github(&p, &path, &name, private, &files, &message, &label, login)).await?
 }
 
 /// Opens a project's page (Open on Overleaf, Open on GitHub) or Overleaf's

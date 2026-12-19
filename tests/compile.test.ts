@@ -221,7 +221,7 @@ describe('when to compile', () => {
   it('compiles a chapter with its document’s preamble, in its folder, every line keeping its number', async () => {
     const b = fakeBuilder();
     const file = fakeFile('/papers/sections/one.tex');
-    const main = { path: '/papers/paper.tex', preamble: '\\documentclass{article}\n\\input{commands}\n', whole: '' };
+    const main = { path: '/papers/paper.tex', preamble: '\\documentclass{article}\n\\input{commands}\n', whole: '', subfile: false, from: new Map() };
     const compiler = new Compiler(b.builder, file, undefined, main);
     compiler.attach(() => ({ text: 'One.\n', layout: { preambleEnd: 0, blocks: [{ id: 'b1', line: 1 }], endLine: 9 } }));
     await flush();

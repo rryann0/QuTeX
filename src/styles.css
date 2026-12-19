@@ -909,13 +909,16 @@ ol.b-list ol.b-list ol.b-list ol.b-list > li::before {
 ol.b-list[data-style='lettered'] > li::before {
   content: '(' counter(item, lower-alpha) ')' !important;
 }
-/* An item's own label, \item[(i)], drawn in the marker's place; it doesn't
-   count. One wider than the markers' column pushes its item's text in. */
+/* An item's own label, \item[(i)], or the one its list gives it, drawn in
+   the marker's place; its own doesn't count. One wider than the markers'
+   column pushes its item's text in. */
 .b-list > li[data-label] {
   counter-increment: none;
+}
+.b-list > li[data-marked] {
   grid-template-columns: fit-content(50%) 1fr;
 }
-.b-list > li[data-label]::before {
+.b-list > li[data-marked]::before {
   content: none !important;
 }
 .b-list li > .li-label {
@@ -929,6 +932,21 @@ ol.b-list[data-style='lettered'] > li::before {
 .li-label code {
   font: 13px var(--mono);
 }
+/* A description: each term in bold, run in before its item's text, whose
+   other lines are set in. */
+.b-list[data-style='described'] {
+  padding-left: 0;
+}
+.b-list[data-style='described'] > li {
+  display: block;
+  padding-left: 28px;
+}
+.b-list[data-style='described'] > li > .li-label {
+  float: left;
+  min-width: 0;
+  margin: 0 8px 0 -28px;
+  font-weight: 700;
+}
 /* What comes after an item's first paragraph, as in a theorem. */
 .b-list li > .block ~ .block[data-before='paragraph'] {
   margin-top: 8px;
@@ -938,7 +956,8 @@ ol.b-list[data-style='lettered'] > li::before {
 }
 /* Room at the top of the selected list for its toolbar. */
 .ProseMirror > .b-list.selected {
-  padding-top: 48px;
+  /* Its height, more rows in a narrow column (ListToolbar.tsx). */
+  padding-top: calc(var(--list-bar, 36px) + 12px);
 }
 
 /* The toolbar on a selected block (list, equation). */
@@ -968,6 +987,10 @@ ol.b-list[data-style='lettered'] > li::before {
   width: 84px;
   height: 26px;
 }
+/* A term is longer than an item's number. */
+.block-toolbar.terms .field input[type='text'] {
+  width: 140px;
+}
 .block-toolbar .field .field-problem {
   position: absolute;
   top: calc(100% + 6px);
@@ -983,6 +1006,8 @@ ol.b-list[data-style='lettered'] > li::before {
   position: absolute;
   z-index: 5;
   margin: 0;
+  flex-wrap: wrap;
+  row-gap: 2px;
 }
 .block-toolbar button {
   height: 28px;
@@ -2881,7 +2906,7 @@ kbd {
    the outline's top edge, at the right. */
 @container (max-width: 820px) {
   .sheet .block-tag {
-    top: calc(var(--top) - 11px);
+    top: calc(var(--top) - 19px);
     right: calc(var(--right) + 6px);
     padding: 0 2px 0 6px;
     background: #fff;
@@ -2900,7 +2925,7 @@ kbd {
 }
 @container (max-width: 496px) {
   .column .block-tag {
-    top: calc(var(--top) - 11px);
+    top: calc(var(--top) - 19px);
     right: calc(var(--right) + 6px);
     padding: 0 2px 0 6px;
     background: #fff;

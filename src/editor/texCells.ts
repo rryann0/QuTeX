@@ -5,12 +5,13 @@
 
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import type { EditorState } from '@tiptap/pm/state';
+import type { Node as PMNode } from '@tiptap/pm/model';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorView } from '@tiptap/pm/view';
 import { printed } from '../latex/printed.ts';
 import type { Printed } from '../latex/printed.ts';
 import { mathHtml } from './katex.ts';
-import { numbersKey, refText } from './plugins.ts';
+import { blockKey, numbersKey, refText } from './plugins.ts';
 import type { NumbersState } from './plugins.ts';
 
 const escape = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -99,20 +100,27 @@ function build(state: EditorState, editing: number | null, ns: NumbersState | un
       return false;
     });
   });
-  // A list item's own label, in its number's place (docs/SPEC.md, "List").
-  state.doc.descendants((item, pos) => {
-    if (item.type.name !== 'listItem' || item.attrs.label === null) return !item.isTextblock;
-    const label = item.attrs.label as string;
+  // A list item's own label, or the one its list gives it, in its number's
+  // place (docs/SPEC.md, "List").
+  const mark = (item: PMNode, pos: number, given: string | null | undefined) => {
+    const label = (item.attrs.label as string | null) ?? given;
+    if (label == null) return;
     const pieces = printed(label, macros);
     const html = (pieces && printedHtml(pieces, ref)) ?? `<code>${escape(label)}</code>`;
-    const mark = () => {
+    const draw = () => {
       const el = document.createElement('span');
-      el.className = 'li-label';
+      el.className = 'li-label tex-printed';
       el.contentEditable = 'false';
       el.innerHTML = html;
       return el;
     };
-    decos.push(Decoration.widget(pos + 1, mark, { side: -1, key: `item:${html}`, ignoreSelection: true }));
+    decos.push(Decoration.node(pos, pos + item.nodeSize, { 'data-marked': '' }));
+    decos.push(Decoration.widget(pos + 1, draw, { side: -1, key: `item:${html}`, ignoreSelection: true }));
+  };
+  state.doc.descendants((list, pos) => {
+    if (list.type.name !== 'list') return !list.isTextblock;
+    const given = ns?.numbers.items.get(blockKey(list, pos));
+    list.forEach((item, at, i) => mark(item, pos + 1 + at, given?.[i]));
     return true;
   });
   return DecorationSet.create(state.doc, decos);

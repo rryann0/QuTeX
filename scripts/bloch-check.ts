@@ -629,6 +629,18 @@ try {
   check('opened again, a sphere whose PDF is in step isn’t drawn again', statSync(pdf1).mtimeMs === stamp);
   check('a PDF that isn’t QuTeX’s is left as it is', statSync(join(paper, 'figures', 'bloch-2.pdf')).mtimeMs === foreign && pdfVector(join(paper, 'figures', 'bloch-2.pdf')) === null);
   check('and shown', await drawn(page, (await spheres(page)).findIndex((b) => b.label === 'fig:bloch-2'), 10000));
+  // A copy never takes the name of a file another document in the folder has.
+  const next = `figures/bloch-${Math.max(...(await spheres(page)).map((b) => Number(/-(\d+)\.pdf$/.exec(b.path)?.[1] ?? 1))) + 1}.pdf`;
+  copyFileSync(new URL('figures/grover-success.pdf', fixtures), join(paper, next));
+  const others = statSync(join(paper, next)).mtimeMs;
+  const count = (await spheres(page)).length;
+  await page.locator('.b-bloch').first().click({ button: 'right' });
+  await inPage(page, (q) => q.fake.menu!.pick('Duplicate'), null);
+  const copied = (await until(page, () => spheres(page), (b) => b.length === count + 1 && b[1].path !== next))[1];
+  check('a copied sphere gets a name free in the folder too', copied?.path !== next && /^figures\/bloch-\d+\.pdf$/.test(copied?.path ?? ''), JSON.stringify(copied));
+  check('and is drawn there, the other document’s file left alone', (await waitFor(() => sameV(pdfVector(join(paper, copied.path)), copied.vector))) && statSync(join(paper, next)).mtimeMs === others);
+  await inEditor(page, (ed) => void ed.commands.undo(), null);
+  await until(page, () => spheres(page), (b) => b.length === count);
   rmSync(join(paper, 'figures', 'bloch-3.pdf'));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   check('a sphere whose PDF went is drawn again when the window comes forward', await waitFor(() => sameV(pdfVector(join(paper, 'figures', 'bloch-3.pdf')), [0, 0, 1])));

@@ -283,6 +283,62 @@ try {
   await picture('files-chapter');
   await part.getByRole('button', { name: 'Open paper.tex' }).click();
   check('its notice opens that file', (await page.evaluate(() => (window as unknown as Hooks).qutex.fake.windows)).includes(`open ${real}paper.tex`), (await page.evaluate(() => (window as unknown as Hooks).qutex.fake.windows)).join());
+
+  // What a block typed there needs and the main file doesn't have: offered, and added there.
+  const inReal = (path: string) => page.evaluate((p) => (window as unknown as Hooks).qutex.fake.files.get(p)!.text, real + path);
+  const put = (path: string, text: string) => page.evaluate(([p, t]) => (window as unknown as Hooks).qutex.fake.put(p, t), [real + path, text] as const);
+  await typeAfter('The two reflections', ' Then measure.');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/table');
+  await page.keyboard.press('Enter');
+  const needs = page.locator('.notice', { hasText: 'doesn’t have' });
+  await needs.waitFor({ timeout: 5000 }).catch(() => {});
+  check('a package its main file lacks is offered', (await needs.innerText()).startsWith('This needs \\usepackage{booktabs}, which paper.tex doesn’t have.') && !(await inReal('paper.tex')).includes('booktabs'), await needs.innerText());
+  await picture('files-needs');
+  await needs.getByRole('button', { name: 'Add to paper.tex' }).click();
+  await page.waitForFunction((p) => (window as unknown as Hooks).qutex.fake.files.get(p)!.text.includes('booktabs'), `${real}paper.tex`, { timeout: 5000 }).catch(() => {});
+  check('and added there, its other lines as they were', (await inReal('paper.tex')) === files.get('paper.tex')!.replace('amsthm}\n', 'amsthm}\n\\usepackage{booktabs}\n'), await inReal('paper.tex'));
+  await page.locator('.notice', { hasText: 'Added \\usepackage{booktabs} to paper.tex' }).waitFor({ timeout: 5000 }).catch(() => {});
+  check('the notice says so, and the offer goes', (await page.locator('.notice', { hasText: 'Added \\usepackage{booktabs} to paper.tex' }).count()) === 1 && (await needs.count()) === 0, (await page.locator('.notice').allInnerTexts()).join(' | '));
+  await compiled();
+  const errorsNow = () => page.evaluate(() => (window as unknown as Hooks).qutex.compiler().getStatus().errors.map((e) => e.message));
+  check('the chapter compiles with it', (await errorsNow()).length === 0, (await errorsNow()).join());
+
+  // The main file's commands and kinds changed in another window: drawn so
+  // here, the cursor and ⌘Z kept.
+  const steps = () => page.evaluate(() => (window as unknown as Hooks).qutexEditor.can().undo());
+  const serialNow = await page.evaluate(() => ((document.querySelector('.ProseMirror') as HTMLElement).dataset.same = 'yes'));
+  await put('commands.tex', files.get('commands.tex')!.replace('{Lemma}', '{Hilfssatz}'));
+  const heading = page.locator('.ProseMirror > .b-thm').first();
+  await page.waitForFunction(() => document.querySelector('.ProseMirror > .b-thm')!.textContent!.includes('Hilfssatz'), null, { timeout: 8000 }).catch(() => {});
+  check('a change to the main file’s preamble is drawn in the chapter', (await heading.innerText()).startsWith('Hilfssatz 1'), await heading.innerText());
+  check('without making the page again, so ⌘Z still works', serialNow === (await page.locator('.ProseMirror').getAttribute('data-same')) && (await steps()));
+  // One that changes how the text reads makes the blocks again.
+  await put('sections/algorithm.tex', (await inReal('sections/algorithm.tex')) + '\n\\begin{hint}\nCount the turns.\n\\end{hint}\n');
+  await page.waitForFunction(() => document.querySelector('.ProseMirror > .b-raw')?.textContent?.includes('hint'), null, { timeout: 8000 }).catch(() => {});
+  check('an environment the main file doesn’t define is raw LaTeX', (await page.locator('.ProseMirror > .b-raw', { hasText: 'hint' }).count()) === 1);
+  await put('commands.tex', files.get('commands.tex')! + '\\newtheorem{hint}{Hint}\n');
+  await page.waitForFunction(() => document.querySelectorAll('.ProseMirror > .b-thm').length === 2, null, { timeout: 8000 }).catch(() => {});
+  check('and a theorem once that file does', (await page.locator('.ProseMirror > .b-thm').nth(1).innerText().catch(() => '')).startsWith('Hint 1') && (await page.evaluate(() => (window as unknown as Hooks).currentTex())).includes('Then measure.'), await page.locator('.ProseMirror').innerText());
+
+  // A chapter of the subfiles package: a document whose class names its main one.
+  const subs = fileURLToPath(new URL('../tests/fixtures/subfiles/', import.meta.url));
+  await page.evaluate((all) => {
+    for (const [path, text] of all) (window as unknown as Hooks).qutex.fake.put(path, text);
+  }, ['main.tex', 'sections/queries.tex'].map((p) => [subs + p, readFileSync(subs + p, 'utf8')] as const));
+  await page.evaluate((p) => (window as unknown as Hooks).qutex.open(p), `${subs}sections/queries.tex`);
+  await page.waitForFunction(() => (window as unknown as Hooks).currentTex().includes('How many queries'));
+  const ofMain = page.locator('.notice', { hasText: 'part of main.tex' });
+  await ofMain.waitFor({ timeout: 5000 }).catch(() => {});
+  check('a subfile is drawn with its main file’s kinds and commands and its own, and says whose it is', (await page.locator('.ProseMirror > .b-thm').innerText()).startsWith('Fact 1') && (await page.locator('.ProseMirror .katex-error').count()) === 0 && (await page.locator('.ProseMirror .math .katex').count()) === 2 && (await ofMain.count()) === 1, await page.locator('.ProseMirror').innerText());
+  await compiled();
+  const sub = await page.evaluate(() => {
+    const { errors, failure, pdf } = (window as unknown as Hooks).qutex.compiler().getStatus();
+    return { errors: errors.map((e) => e.message), failure, pdf: !!pdf };
+  });
+  check('and TeX reads it as it is', sub.pdf && !sub.failure && !sub.errors.length, JSON.stringify(sub));
+  await picture('files-subfile');
+
   await page.evaluate(() => (window as unknown as Hooks).qutex.open('/Users/me/thesis/paper.tex'));
   await page.waitForFunction(() => (window as unknown as Hooks).currentTex().includes('documentclass'));
   await page.waitForSelector('.b-file');

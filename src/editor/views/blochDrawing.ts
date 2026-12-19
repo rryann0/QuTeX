@@ -3,6 +3,8 @@
 // one QuTeX drew (its Subject says "QuTeX Bloch vector x y z") for another
 // vector, and when the vector has changed since the document opened. A PDF
 // someone else made under that name is left alone, until the state changes.
+// A copied sphere whose name another file in the folder has takes a free one
+// (`rename`).
 //
 // One drawing at a time for each file: a change made while one is drawn
 // waits for it, then finds the file out of step and draws again.
@@ -13,6 +15,7 @@ import { sameVector } from '../../latex/bloch.ts';
 import { MISSING } from '../../file/images.ts';
 import { NO_PYTHON } from '../../file/python.ts';
 import { refreshPython, usePythonStatus } from '../../view/pythonStatus.ts';
+import { namedByCopy } from '../copies.ts';
 import { CircuitContext } from './circuitContext.ts';
 
 // The vector a PDF QuTeX drew shows, or null for any other file.
@@ -39,7 +42,7 @@ function inTurn<T>(path: string, job: () => Promise<T>): Promise<T> {
   return next;
 }
 
-export function useBlochDrawing(path: string, vector: Vec3): { drawing: Drawing; again: number; retry: () => void } {
+export function useBlochDrawing(path: string, vector: Vec3, rename: (path: string) => void): { drawing: Drawing; again: number; retry: () => void } {
   const ctx = useContext(CircuitContext);
   const status = usePythonStatus();
   const [drawing, setDrawing] = useState<Drawing>({ state: 'checking' });
@@ -53,11 +56,14 @@ export function useBlochDrawing(path: string, vector: Vec3): { drawing: Drawing;
   const saved = ctx?.images.saved ?? false;
   const seen = ctx?.images.seen ?? 0;
   const draw = ctx?.bloch.draw;
+  const free = ctx?.bloch.free;
+  const toName = useRef(rename);
+  useEffect(() => void (toName.current = rename));
   const python = status ? (status.python?.path ?? '') : null; // null: not known yet
   const problem = status?.problem ?? null;
 
   useEffect(() => {
-    if (!read || !draw || !saved) return;
+    if (!read || !draw || !free || !saved) return;
     let live = true;
     const set = (d: Drawing) => live && setDrawing(d);
     const v = key.split(',').map(Number) as Vec3;
@@ -69,8 +75,18 @@ export function useBlochDrawing(path: string, vector: Vec3): { drawing: Drawing;
       } catch (e) {
         if (!String(e).includes(MISSING)) return set({ state: 'failed', error: `Couldn’t read ${path}: ${String(e)}` });
       }
+      const copied = namedByCopy.delete(path);
       if (bytes) {
         const shows = drawnVector(bytes);
+        if (copied && !(shows && sameVector(shows, v))) {
+          try {
+            const name = await free(path);
+            if (live) toName.current(name);
+          } catch (e) {
+            set({ state: 'failed', error: String(e).replace(/^Error: /, '') });
+          }
+          return;
+        }
         if (shows ? sameVector(shows, v) : key === first.current) return set({ state: 'shown' });
       }
       if (python === null) return set({ state: 'checking' });
@@ -92,7 +108,7 @@ export function useBlochDrawing(path: string, vector: Vec3): { drawing: Drawing;
     return () => {
       live = false;
     };
-  }, [read, draw, saved, seen, path, key, python, problem, tries]);
+  }, [read, draw, free, saved, seen, path, key, python, problem, tries]);
 
   return { drawing: saved ? drawing : { state: 'unsaved' }, again, retry: () => setTries((n) => n + 1) };
 }

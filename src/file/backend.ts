@@ -39,6 +39,11 @@ export interface MainFile {
   path: string;
   preamble: string;
   whole: string;
+  // The chapter is a document too, by the subfiles package: TeX reads it as
+  // it is, from its own folder, and takes this preamble for it.
+  subfile: boolean;
+  // The files that preamble is in, as they were read, by full path.
+  from: Map<string, string | null>;
 }
 
 export interface Disk {

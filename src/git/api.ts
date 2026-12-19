@@ -126,7 +126,7 @@ export interface GitApi {
   signIn(code: (c: GithubCode) => void): Promise<GithubUser>;
   signOut(): Promise<void>;
   repos(): Promise<GithubRepo[]>;
-  put(path: string, name: string, isPrivate: boolean, files: string[], message: string, label: string): Promise<Synced>;
+  put(path: string, name: string, isPrivate: boolean, files: string[], message: string, label: string, login: Login | null): Promise<Synced>;
 }
 
 const KINDS = new Set(['login-needed', 'login-refused', 'unreachable', 'not-found', 'clash', 'in-the-way', 'has-files', 'no-name', 'not-here', 'stopped', 'other']);
@@ -170,7 +170,7 @@ export const tauriGit: GitApi = {
   },
   signOut: () => invoke('github_sign_out'),
   repos: () => invoke('github_repos'),
-  put: (path, name, isPrivate, files, message, label) => invoke('github_put', { path, name, private: isPrivate, files, message, label }),
+  put: (path, name, isPrivate, files, message, label, login) => invoke('github_put', { path, name, private: isPrivate, files, message, label, login }),
 };
 
 // ---- In a plain browser ---------------------------------------------------------
@@ -283,11 +283,11 @@ export const devGit: GitApi = {
   },
   signOut: () => call({ call: 'github-sign-out' }),
   repos: () => call({ call: 'github-repos' }),
-  put: (path, name, isPrivate, files, message, label) =>
+  put: (path, name, isPrivate, files, message, label, login) =>
     inTurn(async () => {
       await toDisk(path);
       try {
-        return await call<Synced>({ call: 'github-put', path, name, private: isPrivate, files, message, label });
+        return await call<Synced>({ call: 'github-put', path, name, private: isPrivate, files, message, label, login });
       } finally {
         await fromDisk(path);
       }

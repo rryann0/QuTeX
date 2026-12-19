@@ -33,6 +33,7 @@ export interface BlochActions {
   // Draws the vector with Qiskit into `path` beside the document; throws
   // NO_PYTHON (src/file/python.ts) when there is no Python with Qiskit.
   draw(path: string, v: Vec3): Promise<void>;
+  free(path: string): Promise<string>; // a name like it that no file in the folder has
   choosePython(): void; // Choose Python…: the Open dialog, then Settings keeps it
   installPage(): void; // How to install Qiskit: its guide in the browser
 }

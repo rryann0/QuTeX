@@ -1,0 +1,57 @@
+% Sample content: lists labelled by enumitem's options, and descriptions.
+\documentclass{article}
+\usepackage[shortlabels]{enumitem}
+\setlist[itemize,1]{label=--}
+\begin{document}
+\section{Steps}
+
+The search runs in steps.
+
+\begin{enumerate}[(i)]
+  \item Prepare the state.\label{c1}
+  \item Apply the oracle.\label{c2}
+  \begin{enumerate}
+    \item Mark the target.\label{c3}
+  \end{enumerate}
+\end{enumerate}
+
+\begin{enumerate}[label=\textbf{RQ\arabic*:},start=3,leftmargin=*]
+  \item How many queries?\label{i1}
+  \item How many qubits?\label{i2}
+\end{enumerate}
+
+\begin{enumerate}[resume]
+  \item It goes on.\label{j1}
+\end{enumerate}
+
+\begin{enumerate}[label=(A\arabic*),series=ax]
+  \item One.\label{m1}
+  \item Two.\label{m2}
+\end{enumerate}
+
+\begin{enumerate}
+  \item A plain one between.\label{k1}
+\end{enumerate}
+
+\begin{enumerate}[resume*=ax]
+  \item Three.\label{o1}
+\end{enumerate}
+
+\begin{enumerate}[label=\Roman*.,ref=\Roman*]
+  \item Outer.\label{p1}
+  \begin{enumerate}[label*=\arabic*.]
+    \item Inner.\label{p2}
+  \end{enumerate}
+\end{enumerate}
+
+\begin{itemize}
+  \item A dash, from the preamble.\label{b1}
+\end{itemize}
+
+\begin{description}
+  \item[Oracle] Marks the target, in a text that goes on for long enough to reach the next line, so that its hanging lines show as LaTeX sets them.
+  \item[Diffusion $D$] Turns the amplitudes about their mean.
+\end{description}
+
+Items \ref{c2}, \ref{c3}, \ref{i2}, \ref{j1}, \ref{o1}, \ref{p1} and \ref{p2}; \ref{b1}.
+\end{document}

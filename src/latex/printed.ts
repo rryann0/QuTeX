@@ -48,16 +48,16 @@ export interface Args {
 // ---- The preamble's own macros ---------------------------------------------------
 
 // The macros the preamble defines with \newcommand, \renewcommand,
-// \providecommand, \def, \DeclareMathOperator and mathtools'
-// \DeclarePairedDelimiter, after those of the packages it loads that the
-// editor knows (mathCommands.ts).
+// \providecommand, \def, \DeclareMathOperator, mathtools'
+// \DeclarePairedDelimiter and siunitx's \DeclareSIUnit, after those of the
+// packages it loads that the editor knows (mathCommands.ts).
 export function macrosOf(preamble: string): Macros {
   const s = preamble.replace(/(^|[^\\])%.*$/gm, '$1');
   const out = packageCommands(s);
-  const re = /\\(?:(?:(?:re)?new|provide)command\*?|DeclareRobustCommand\*?)\s*(?:\{\s*\\([A-Za-z]+)\s*\}|\\([A-Za-z]+))|\\def\s*\\([A-Za-z]+)((?:#\d)*)(?=\s*\{)|\\DeclareMathOperator(\*?)\s*\{\s*\\([A-Za-z]+)\s*\}|\\DeclarePairedDelimiter\s*\{?\s*\\([A-Za-z]+)\s*\}?/g;
+  const re = /\\(?:(?:(?:re)?new|provide)command\*?|DeclareRobustCommand\*?)\s*(?:\{\s*\\([A-Za-z]+)\s*\}|\\([A-Za-z]+))|\\def\s*\\([A-Za-z]+)((?:#\d)*)(?=\s*\{)|\\DeclareMathOperator(\*?)\s*\{\s*\\([A-Za-z]+)\s*\}|\\DeclarePairedDelimiter\s*\{?\s*\\([A-Za-z]+)\s*\}?|\\DeclareSIUnit\s*(?:\[[^\]]*\])?\s*\{?\s*\\([A-Za-z]+)\s*\}?/g;
   for (const m of s.matchAll(re)) {
     let i = m.index + m[0].length;
-    const name = m[1] ?? m[2] ?? m[3] ?? m[6] ?? m[7];
+    const name = m[1] ?? m[2] ?? m[3] ?? m[6] ?? m[7] ?? m[8];
     let args = (m[4] ?? '').length / 2;
     let optional: string | undefined;
     if (m[1] || m[2]) {
@@ -83,7 +83,9 @@ export function macrosOf(preamble: string): Macros {
     if (m[7]) {
       const close = argAt(s, end + 1);
       if (close) out.set(name, paired(body, close.text));
-    } else out.set(name, m[6] ? { args: 0, body: `\\operatorname${m[5]}{${body}}` } : { args, optional, body });
+      // A unit made of others stands for them; any other is one symbol.
+    } else if (m[8]) out.set(name, { args: 0, body: /^(\\[A-Za-z]+\s*(\{[\d.]+\})?\s*)+$/.test(body) ? body : `\\unitsymbol{${body}}` });
+    else out.set(name, m[6] ? { args: 0, body: `\\operatorname${m[5]}{${body}}` } : { args, optional, body });
   }
   return out;
 }
@@ -241,7 +243,7 @@ export function expandMacros(src: string, macros: Macros): string | null {
 
 // Math as KaTeX can draw it: the paper's commands put in, siunitx's numbers
 // and units as plain math, and a few names KaTeX has under another name.
-const ALIASES: Record<string, string> = { mathds: '\\mathbb', mathbbm: '\\mathbb', openone: '\\mathbb{1}', ensuremath: ' ', xspace: ' ', textup: '\\text', textnormal: '\\text' };
+const ALIASES: Record<string, string> = { mathds: '\\mathbb', mathbbm: '\\mathbb', openone: '\\mathbb{1}', upmu: '\\text{µ}', ensuremath: ' ', xspace: ' ', textup: '\\text', textnormal: '\\text' };
 const NEEDS_WORK = new RegExp(`\\\\(?:${Object.keys(ALIASES).join('|')}|SI|si|num|unit|qty|ang|SIrange|qtyrange|numrange)(?![A-Za-z])`);
 export function mathSource(latex: string, macros: Macros): string {
   const src = expandMacros(latex, macros) ?? latex;
@@ -652,9 +654,9 @@ function units(u: string): Printed[] {
   let prefix = '';
   let nextPower: string | null = null;
   let per = false;
-  const put = (symbol: string) => {
-    if (out.length && !CLOSE.has(symbol)) out.push({ space: '0.1667em' });
-    out.push(prefix + symbol);
+  const put = (...symbol: Printed[]) => {
+    if (out.length && !CLOSE.has(String(symbol[0]))) out.push({ space: '0.1667em' });
+    out.push(...(prefix ? [prefix] : []), ...symbol);
     const p = per ? `-${nextPower ?? '1'}` : nextPower;
     if (p) out.push(sup(p));
     prefix = '';
@@ -691,6 +693,7 @@ function units(u: string): Printed[] {
       else if (name === 'cubed') power('3');
       else if (name === 'tothe') power(arg());
       else if (name === 'micro' || name === 'mu') prefix += 'µ';
+      else if (name === 'unitsymbol') put(...sequence(arg())); // the paper's own (macrosOf)
       else stop();
     } else if (c === '.' || c === '~' || c === ' ') {
       i++;

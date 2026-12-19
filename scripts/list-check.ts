@@ -102,6 +102,51 @@ const numbers = (await page.locator('.b-list .b-eq-view').allTextContents()).map
   await page.keyboard.type('\n\\renewcommand{\\amp}[1]{\\beta_{#1}}');
   await page.waitForFunction(() => document.querySelector('.b-list .b-eq-view .katex-html')?.textContent?.includes('β'), null, { timeout: 5000 }).catch(() => {});
   check('a command changed in the preamble draws the math again', was.includes('α') && (await amplitude.locator('.katex-html').innerText()).includes('β'), `${was} / ${await amplitude.locator('.katex-html').innerText()}\n${(await tex()).slice(0, 600)}`);
+
+  // Labels from enumitem's options and \setlist, and descriptions.
+  const formats = readFileSync(new URL('../tests/fixtures/list-labels.tex', import.meta.url), 'utf8');
+  await page.evaluate((t) => (window as unknown as Required<DevHooks>).showTex('list-labels.tex', t), formats);
+  await page.waitForFunction((t) => (window as unknown as { currentTex?: () => string }).currentTex?.() === t, formats);
+  const marked = () => page.locator('.ProseMirror li[data-marked]').evaluateAll((els) => els.map((e) => e.querySelector('.li-label')?.textContent ?? ''));
+  check('a list’s own label format is drawn on its items', (await marked()).slice(0, 5).join() === '(i),(ii),RQ3:,RQ4:,5.', (await marked()).join());
+  const refs = await page.locator('.ProseMirror > .b-p .ref').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.num));
+  check('and the refs to them say what LaTeX prints', refs.join(' ') === '(ii) (ii)a RQ4: 5 (A3) I I.1. 1', refs.join(' '));
+  check('a format in bold is bold, as it prints', (await page.locator('.li-label span', { hasText: 'RQ3:' }).last().evaluate((e) => getComputedStyle(e).fontWeight)) === '700');
+  check('no list is raw LaTeX there either', (await page.locator('.ProseMirror > .b-raw').count()) === 0);
+  await picture('labels-top');
+  const onStyle = () => page.locator('.block-toolbar [aria-pressed="true"]').allInnerTexts();
+  await cursorAfter('Turns the amplitudes');
+  check('a description is the Terms style, with the item’s term', (await onStyle()).join().trim() === 'Terms' && (await page.locator('.block-toolbar .field', { hasText: 'Term' }).count()) === 1 && (await label.inputValue()) === 'Diffusion $D$', `${(await onStyle()).join()} ${await label.inputValue()}`);
+  await picture('labels-terms');
+  await label.fill('Mean');
+  check('a term typed is the item’s', (await tex()).includes('\\item[Mean] Turns'), (await tex()).slice(-600));
+  await page.locator('.block-toolbar').getByRole('button', { name: 'Bullets' }).click();
+  check('Bullets makes it a list of bullets', !(await tex()).includes('\\begin{description}') && (await onStyle()).join().trim() === 'Bullets', (await tex()).slice(-600));
+  await page.locator('.block-toolbar').getByRole('button', { name: 'Terms' }).click();
+  check('and Terms a description again', (await tex()).includes('\\begin{description}'));
+  // Its toolbar, with either field's name, stays inside the list and off its text at every width.
+  const wrong: string[] = [];
+  for (const layout of ['page', 'panes'] as const) {
+    await page.evaluate((l) => (window as unknown as Required<DevHooks>).qutex.setLayout(l), layout);
+    for (const width of [735, 800, 900, 1000, 1070, 1100, 1180, 1280, 1470]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const words of ['Turns the amplitudes', 'It goes on']) {
+        const bar = await page.evaluate(async (w) => {
+          const e = (window as unknown as { qutexEditor: Editor }).qutexEditor;
+          e.state.doc.descendants((n, pos) => void (n.isText && n.text!.includes(w) && e.chain().focus().setTextSelection(pos + 2).run()));
+          for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); // drawn and measured
+          const bar = document.querySelector('.block-toolbar.floating')?.getBoundingClientRect();
+          if (!bar) return null;
+          const list = document.querySelector('.ProseMirror > .b-list.selected')!;
+          const ends = [...document.querySelectorAll('.block-toolbar.floating button, .block-toolbar.floating input')].map((b) => b.getBoundingClientRect().right);
+          return { over: Math.round(Math.max(...ends) - list.getBoundingClientRect().right), text: Math.round(list.querySelector('li')!.getBoundingClientRect().top - bar.bottom) };
+        }, words);
+        if (bar && (bar.over > 0 || bar.text < 4)) wrong.push(`${layout} ${width} ${words}: ${JSON.stringify(bar)}`);
+      }
+      if (width === 735) await picture(`labels-735-${layout}`);
+    }
+  }
+  check('the list’s toolbar stays inside the list, off its text, at every width', wrong.length === 0, wrong.join('\n  '));
 } finally {
   await browser.close();
   await server.close();

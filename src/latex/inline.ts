@@ -34,8 +34,6 @@ export type TitleNode =
 type Mode = 'strict' | 'pieces' | 'title';
 // The names the file being read gives a meaning of its own (\renewcommand{\v}
 // for a bold vector), so \v{E} in it isn't the letter Ě: those stay pieces.
-// shortcut: a chapter opened by itself has no preamble to look in, so there they
-// read as TeX's own; open the paper that brings it in (inputs.ts).
 let own: ReadonlySet<string> = new Set();
 export function withNames<T>(names: Iterable<string>, read: () => T): T {
   const was = own;

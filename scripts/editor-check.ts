@@ -311,6 +311,18 @@ const cases: Case[] = [
     expect: (t) => t.replace('\\begin{lemma}\\label{lem:rotation}', '\\begin{lemma}[Rotation]\\label{lem:rotation}'),
   },
   {
+    name: 'a theorem’s name among thmtools’ options is changed there, the others as they were',
+    file: 'theorems-options.tex',
+    run: async (page) => {
+      await cursorAt(page, 'with fewer queries');
+      await page.locator('.thm-note-in').click();
+      await page.keyboard.press('Meta+a');
+      await page.keyboard.type('Lower bound');
+      await page.keyboard.press('Enter');
+    },
+    expect: (t) => t.replace('name=Optimality', 'name=Lower bound'),
+  },
+  {
     name: 'Esc in a theorem’s note field puts the old note back',
     file: 'theorems-amsthm.tex',
     run: async (page) => {

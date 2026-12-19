@@ -13,7 +13,7 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import zlib from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -767,6 +767,28 @@ try {
   code = await codeShown(settings);
   await answer(code, true);
   check('signing in from Settings works too', await waitFor(async () => (await settings.locator('fieldset:has(legend:has-text("GitHub"))').innerText().catch(() => '')).includes('Signed in as a-student'), 15000));
+
+  // GitHub gives its list a hundred at a time.
+  for (let i = 0; i < 120; i++) cpSync(join(ghRoot, 'a-student', 'notes.git'), join(ghRoot, 'a-student', `many-${i}.git`), { recursive: true });
+  const listed = ((JSON.parse(await post(page, 'git', { call: 'github-repos' })) as { ok?: { name: string }[] }).ok ?? []).map((r) => r.name);
+  check('every repository is listed, past the first hundred', listed.length === readdirSync(join(ghRoot, 'a-student')).length && new Set(listed).size === listed.length, `${listed.length} of ${readdirSync(join(ghRoot, 'a-student')).length}`);
+
+  // Git refused the sign-in’s token while GitHub itself takes it (an
+  // organization can ask for a login of its own): one typed in the card is used.
+  writeFileSync(join(ghRoot, 'no-tokens'), '');
+  const barred = join(ghHome, 'Documents', 'barred', 'barred.tex');
+  mkdirSync(join(barred, '..'), { recursive: true });
+  await openDoc(page, barred, DOC);
+  await page.locator('.titlebar .docname').click();
+  await waitFor(async () => (await putBtn.count()) === 1, 10000);
+  await putBtn.click();
+  await putCard.locator('button:has-text("Put on GitHub")').click();
+  const again = card(page, 'Sign in to GitHub');
+  check('a token Git refuses brings the login card', await waitFor(() => again.isVisible(), 30000), await page.locator('.dp-sync').innerText());
+  await again.locator('input[type="text"]').fill('a-student');
+  await again.locator('input[type="password"]').fill('unused');
+  await again.locator('button:has-text("Continue")').click();
+  check('and the login typed there puts the document on GitHub', await waitFor(async () => (await syncLine(page)) === 'Synced with 127.0.0.1 just now', 30000) && sh(['--git-dir', join(ghRoot, 'a-student', 'barred.git'), 'show', 'main:barred.tex']).includes('Alpha paragraph here.'), `${await syncLine(page)} | ${await page.locator('.dp-sync').innerText()}`);
   await post(page, 'git-test', { github: null });
 } catch (e) {
   check('the check ran to the end', false, String(e instanceof Error ? e.stack : e));

@@ -85,6 +85,7 @@ export interface BlochChange {
   label?: string | null;
   placement?: string | null;
   wide?: boolean;
+  path?: string;
 }
 
 // Changes a Bloch sphere. Its marker lines name the figure by its label, so

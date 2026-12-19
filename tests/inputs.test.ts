@@ -19,7 +19,7 @@ import { makeFake } from '../src/file/fake.ts';
 import { withInputs } from '../src/file/inputs.ts';
 import { blockChanges } from '../src/git/changes.ts';
 import { docFiles } from '../src/git/files.ts';
-import { bringIn, inputPath, lineIn, mainText, namesOn, pack, readAll, rootNamed, saved, unpack, wholePreamble, writeAll } from '../src/latex/inputs.ts';
+import { bringIn, definedBy, inputPath, lineIn, mainText, namesOn, pack, readAll, rootNamed, saved, unpack, wholePreamble, writeAll } from '../src/latex/inputs.ts';
 import type { FileText } from '../src/latex/inputs.ts';
 import type { TexDocument } from '../src/latex/model.ts';
 import { counting } from '../src/latex/numbering.ts';
@@ -308,6 +308,35 @@ describe('the disk', () => {
     fake.put('/p/sections/loose.tex', 'Words.');
     expect(await disk.mainOf!('/p/sections/loose.tex', 'Words.')).toBeNull();
     expect((await disk.mainOf!('/p/sections/loose.tex', '% !TEX root = ../another.tex\nWords.'))?.path).toBe('/p/another.tex');
+  });
+
+  test('a subfile’s document is the one its class names, and it has both preambles', async () => {
+    const { fake, disk } = await open();
+    const sub = '\\documentclass[../paper]{subfiles}\n\\newcommand{\\here}{mine}\n\\begin{document}\nA \\here{} word.\n\\end{document}\n';
+    fake.put('/p/sections/sub.tex', sub);
+    const main = (await disk.mainOf!('/p/sections/sub.tex', sub))!;
+    expect(main).toMatchObject({ path: '/p/paper.tex', subfile: true });
+    const doc = readAll(sub, main.whole);
+    expect(macrosOf(definedBy(doc, doc.preamble)!).has('here')).toBe(true);
+    expect(macrosOf(definedBy(doc, doc.preamble)!).size).toBe(macrosOf(main.whole).size + 1);
+    expect(writeAll(doc)).toBe(sub);
+    // A document of its own isn't part of one near it, and neither is a
+    // subfile whose main document isn't there.
+    expect(await disk.mainOf!('/p/sections/own.tex', '\\begin{document}\n\\end{document}')).toBeNull();
+    expect(await disk.mainOf!('/p/sections/sub.tex', sub.replace('../paper', '../gone'))).toBeNull();
+    // Its files are its own folder's, as TeX's are.
+    const alone = sub.replace('A ', '\\input{part}\n\nA ');
+    fake.put('/p/sections/sub.tex', alone);
+    fake.put('/p/sections/part.tex', 'Here.\n');
+    expect(unpack((await disk.read('/p/sections/sub.tex')).text).files).toEqual([{ path: 'part.tex', text: 'Here.\n' }]);
+  });
+
+  test('the files a chapter’s document keeps its preamble in are told apart from the rest', async () => {
+    const { fake, disk } = await open();
+    const main = (await disk.mainOf!('/p/sections/oracle.tex', ''))!;
+    expect([...main.from.keys()]).toContain('/p/paper.tex');
+    expect([...main.from.keys()].some((p) => p.includes('/sections/'))).toBe(false);
+    for (const [p, stamp] of main.from) expect(await fake.disk.stamp(p)).toBe(stamp);
   });
 
   test('a chapter opened by itself finds its files from its document’s folder', async () => {

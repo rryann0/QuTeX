@@ -270,6 +270,10 @@ export function lineAt(sync: Synctex, page: number, x: number, y: number, keep: 
   return left && x <= max ? { tag: left.tag, line: left.line } : { tag: best.ownerTag, line: best.owner };
 }
 
+// Where a line's box starts with its list label, which hangs out of it to the
+// left, at most 8 points away (a line number in the margin is further).
+const startOf = (box: SyncNode): number => (box.kids ?? []).reduce((x, k) => (k.type === '(' && k.w > 0 && k.x + k.w > box.x - 8 ? Math.min(x, startOf(k)) : x), box.x);
+
 // Where lines `from` to `to` of the file tagged `tag` are in the PDF
 // (forward search): every box that belongs to one of them, leaving out
 // boxes inside one already counted. Empty when TeX printed nothing from them.
@@ -288,7 +292,8 @@ export function rectsFor(sync: Synctex, tag: number, from: number, to: number): 
       for (let a = b.parent; a && !within; a = a.parent) within = taken.has(a);
       if (within || mixed(b)) continue;
       taken.add(b);
-      rects.push({ page: p.page, x: b.x, y: b.y - b.h, w: b.w, h: b.h + b.d });
+      const x = startOf(b);
+      rects.push({ page: p.page, x, y: b.y - b.h, w: b.x + b.w - x, h: b.h + b.d });
     }
   }
   return rects;

@@ -236,7 +236,7 @@ pub fn github_repos() -> Result<Vec<Repo>, Problem> {
 /// address. What would stop the sync before it sends (the folder, no name
 /// for the history) is asked first, so nothing is made on GitHub for it.
 #[allow(clippy::too_many_arguments)]
-pub fn put_on_github(p: &Place, path: &str, name: &str, private: bool, files: &[String], message: &str, label: &str) -> Result<Synced, Problem> {
+pub fn put_on_github(p: &Place, path: &str, name: &str, private: bool, files: &[String], message: &str, label: &str, typed: Option<Login>) -> Result<Synced, Problem> {
     let doc = Path::new(path);
     {
         let _one = one_at_a_time();
@@ -245,7 +245,7 @@ pub fn put_on_github(p: &Place, path: &str, name: &str, private: bool, files: &[
     }
     let login = settings::load(&p.settings).github.map(|u| u.login).ok_or_else(|| Problem::Other { message: "QuTeX isn’t signed in to GitHub.".into() })?;
     let repo = github::create(&login, name, private)?;
-    connect(p, path, &repo.url, files, message, label, false, None)
+    connect(p, path, &repo.url, files, message, label, false, typed)
 }
 
 pub fn set_who(p: &Place, name: &str, email: &str) -> Result<(), String> {

@@ -66,6 +66,19 @@ describe('siunitx', () => {
     expect(show('\\ang{12;3;4}')).toBe('12°3′4″');
     expect(show('\\SIrange{10}{20}{\\nano\\second}')).toBe(`10${THIN}ns to 20${THIN}ns`);
   });
+  // Against pdfLaTeX's PDF of the same lines (2026-12-19); two are from an arXiv paper.
+  it('knows the units a paper declares', () => {
+    const own = String.raw`\DeclareSIUnit{\fluxquantum}{\ensuremath{\Phi_0}}
+\DeclareSIUnit{\microfluxPerRtHz}{\ensuremath{\upmu\Phi_0/\sqrt{\mathrm{Hz}}}}
+\DeclareSIUnit\shot{shot}\DeclareSIUnit\rootHz{\hertz\tothe{0.5}}\DeclareSIUnit\kms{\kilo\metre\per\second}`;
+    expect(show('\\SI{3}{\\fluxquantum}', own)).toBe(`3${THIN}$\\Phi_0$`);
+    expect(show('\\qty{5}{\\micro\\fluxquantum}', own)).toBe(`5${THIN}µ$\\Phi_0$`);
+    expect(show('\\qty{5}{\\per\\kilo\\shot}', own)).toBe(`5${THIN}kshot^{−1}`);
+    expect(show('\\qty{5}{\\nano\\volt\\per\\rootHz}', own)).toBe(`5${THIN}nV${THIN}Hz^{−0.5}`);
+    expect(show('\\qty{5}{\\kms}', own)).toBe(`5${THIN}km${THIN}s^{−1}`);
+    const math = mathSource('\\SI{2}{\\microfluxPerRtHz}', macrosOf(own));
+    expect(() => katex.renderToString(mathSource(math, new Map()), { throwOnError: true, strict: 'ignore' })).not.toThrow();
+  });
   it("gives up on what it doesn't know", () => {
     expect(show('\\SI{1}{\\furlong}')).toBe('null');
     expect(show('\\num{twelve}')).toBe('null');

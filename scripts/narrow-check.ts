@@ -242,6 +242,8 @@ try {
     return tag.right < document.querySelector('.ProseMirror > .block.selected')!.getBoundingClientRect().left ? 'margin' : 'edge';
   });
   check('and the selected block’s name sits on its outline', (await tagTop()) === 'edge', await tagTop());
+  const into = await page.evaluate(() => document.querySelector('.block-tag')!.getBoundingClientRect().bottom - document.querySelector('.ProseMirror > .block.selected')!.getBoundingClientRect().top);
+  check('above its first line, covering none of it', into <= 2, `${into} px into it`);
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
   await settle(page);
   s = await sheet();

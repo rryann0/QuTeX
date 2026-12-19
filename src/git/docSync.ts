@@ -335,14 +335,13 @@ export class DocSync {
 
   // Put on GitHub…: a new repository of the person's (src-tauri/src/github.rs),
   // then a sync with it, as Sync with a Git address… does.
-  putOnGithub(name: string, isPrivate: boolean): Promise<void> {
+  putOnGithub(name: string, isPrivate: boolean, login: Login | null = null): Promise<void> {
     if (this.syncing) return Promise.resolve();
     this.connect = { step: 'putting' };
-    // shortcut: a login typed in the card after GitHub refused the sign-in's token isn't used; Put again after signing in again.
-    return this.run('GitHub', null, () => void this.putOnGithub(name, isPrivate), async (path, text) => {
+    return this.run('GitHub', login, (l) => void this.putOnGithub(name, isPrivate, l), async (path, text) => {
       const head = await this.api.headText(path);
       const message = head === null ? startMessage(fileName(path)) : commitMessage(blockChanges(head, text));
-      return this.api.put(path, name, isPrivate, docFiles(path, text), message, 'GitHub');
+      return this.api.put(path, name, isPrivate, docFiles(path, text), message, 'GitHub', login);
     });
   }
 

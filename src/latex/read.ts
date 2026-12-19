@@ -42,6 +42,7 @@ import { readBloch } from './bloch.ts';
 import { readBibLines, readList } from './references.ts';
 import { frontRunEnd } from './front.ts';
 import { plainNotes } from './noteForms.ts';
+import { optionsFit } from './listLabel.ts';
 import { INSIDE, isTheoremEnv, readHead, theoremsOf } from './theorem.ts';
 import type { Theorems } from './theorem.ts';
 import {
@@ -174,23 +175,24 @@ const held = (b: Block): Block =>
   INSIDE.has(b.kind) ? b : ({ id: b.id, before: b.before, source: b.source, sourceBefore: b.sourceBefore, kind: 'raw', latex: b.source ?? '' } as Block);
 
 const LETTERED = '[label=(\\alph*)]';
-const SPACING = /^\s*(?:(?:nosep|noitemsep|(?:leftmargin|rightmargin|itemsep|topsep|parsep|partopsep|itemindent|labelsep|labelwidth|labelindent|listparindent|align|wide)\s*(?:=\s*[^,=[\]{}]+)?)\s*(?:,\s*|$))+$/;
+const LISTS: Record<string, List['style']> = { itemize: 'bullet', enumerate: 'numbered', description: 'described' };
 
 // A list environment's contents: \item after \item, each with its own label
 // ([…]) or none.
 function listData(envName: string, s: string, innerStart: number, innerEnd: number): List | null {
   let pos = innerStart;
-  let style: List['style'] = envName === 'itemize' ? 'bullet' : 'numbered';
+  let style = LISTS[envName];
   if (envName === 'enumerate' && s.startsWith(LETTERED, pos)) {
     style = 'lettered';
     pos += LETTERED.length;
   }
-  // enumitem's settings that only move the items; another label stays raw.
+  // Options the editor can't show keep the list raw.
   let options: string | undefined;
   if (style !== 'lettered' && s[pos] === '[') {
-    const close = s.indexOf(']', pos);
+    const close = labelEnd(s, pos, innerEnd);
+    if (close === null) return null;
     options = s.slice(pos + 1, close);
-    if (close < 0 || !SPACING.test(options)) return null;
+    if (!optionsFit(options, envName)) return null;
     pos = close + 1;
   } else if (s[pos] === '[') return null;
   const items: ListItem[] = [];
@@ -267,7 +269,7 @@ const withoutBlankEnd = (s: string) => s.replace(/(\r?\n)(?:[ \t]*\r?\n)+[ \t]*$
 // An item's text: its first paragraph, then what follows it as blocks. A
 // nested list may start on the paragraph's last line.
 function readItem(text: string): ListItem {
-  const begin = /\\begin\{(itemize|enumerate)\}/.exec(text);
+  const begin = /\\begin\{(itemize|enumerate|description)\}/.exec(text);
   if (begin) {
     const afterBegin = begin.index + begin[0].length;
     const end = findEnvEnd(text, afterBegin, begin[1]);
@@ -406,7 +408,7 @@ class BodyReader {
       if (name in EQUATION_ENVS) data = equationData(name, this.s.slice(afterBegin, end.start));
       else if (name === 'abstract') data = abstractData(this.s.slice(afterBegin, end.start));
       else if ((ABSTRACT_ENVS as readonly string[]).includes(name)) data = abstractData(this.s.slice(afterBegin, end.start), name as AbstractEnv);
-      else if (name === 'itemize' || name === 'enumerate') {
+      else if (Object.hasOwn(LISTS, name)) {
         const list = listData(name, this.s, afterBegin, end.start);
         if (list) data = { kind: 'list', list };
       } else if (name === 'thebibliography') {

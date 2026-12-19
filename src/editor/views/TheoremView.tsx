@@ -281,7 +281,6 @@ export function TheoremView(props: ReactNodeViewProps) {
   const { node, editor, decorations } = props;
   const id = node.attrs.id as string;
   const env = node.attrs.env as string;
-  const note = node.attrs.note as string | null;
   const label = node.attrs.label as string | null;
   const h = (decorations.find((x) => x.spec?.theorem)?.spec.theorem as TheoremHeading | undefined) ?? {
     look: 'amsthm',
@@ -289,8 +288,10 @@ export function TheoremView(props: ReactNodeViewProps) {
     title: env,
     style: 'plain',
     number: '',
+    note: node.attrs.note as string | null,
     refs: {},
   };
+  const note = h.note;
   const current = decorations.some((x) => x.spec?.current);
   const headingEl = useRef<HTMLSpanElement>(null);
   const wraps = useWraps(headingEl);

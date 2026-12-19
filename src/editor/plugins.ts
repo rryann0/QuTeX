@@ -10,7 +10,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorView } from '@tiptap/pm/view';
 import { closeHistory } from '@tiptap/pm/history';
 import { newId } from '../latex/model.ts';
-import type { Block, Inline } from '../latex/model.ts';
+import type { Block, Inline, List } from '../latex/model.ts';
 import { counting, numbering } from '../latex/numbering.ts';
 import type { Counting, Numbers } from '../latex/numbering.ts';
 import { citeStyle, citeText, isCite } from '../latex/cites.ts';
@@ -20,6 +20,7 @@ import { printing } from '../latex/references.ts';
 import type { Printing } from '../latex/references.ts';
 import type { Macros } from '../latex/printed.ts';
 import { crossText } from '../latex/crossref.ts';
+import type { Marked } from '../latex/crossref.ts';
 import { allInline, nodeData } from './convert.ts';
 import { enterCaption, pasteQasm } from './circuits.ts';
 import { enterTable } from './tables.ts';
@@ -32,7 +33,7 @@ import type { ImageSource } from '../file/images.ts';
 import type { DropAt } from './images.ts';
 import { FIGURES } from './schema.ts';
 import { setMathMacros } from './katex.ts';
-import { isProof, kindOf } from '../latex/theorem.ts';
+import { isProof, kindOf, noteIn } from '../latex/theorem.ts';
 import { parseInline } from '../latex/inline.ts';
 import type { TheoremLook, TheoremStyle } from '../latex/theorem.ts';
 import { braketInText, typedInText } from './notation.ts';
@@ -154,6 +155,7 @@ export interface NumberingContext {
   // The preamble's own macros, for drawing LaTeX kept in a table's cell or
   // in a line of text.
   macros?: Macros;
+  ownTex?: boolean; // QuTeX's own TeX compiles it, whose \cref has other names
 }
 
 export interface NumbersState {
@@ -172,11 +174,21 @@ export const numbersKey = new PluginKey<NumbersState>('numbers');
 // as the list and the style print it (a theorem's note, a table's cell).
 export function refText(ns: Pick<NumbersState, 'numbers' | 'printing' | 'ctx'>, command: string, key: string, notes: string[] = []): string {
   if (isCite(command)) return citeText({ command, key, notes }, ns.printing?.cites ?? null, ns.printing?.style ?? citeStyle(ns.ctx.natbib ?? null, null, null)).text;
-  const { labels, counters } = ns.numbers;
+  const { labels, counters, kinds } = ns.numbers;
   if (command === 'cref' || command === 'Cref' || command === 'autoref') {
-    const marked = (label: string) => (labels.has(label) ? { n: labels.get(label)!, counter: counters.get(label) ?? '' } : undefined);
-    const order = [...labels.keys()];
     const { names, thms } = ns.ctx.counting;
+    const marked = (label: string): Marked | undefined => {
+      if (!labels.has(label)) return undefined;
+      const kind = kinds.get(label);
+      const own = kind === undefined ? undefined : thms.kinds.get(kind);
+      return {
+        n: labels.get(label)!,
+        counter: counters.get(label) ?? '',
+        kind: ns.ctx.ownTex || own?.made ? kind : undefined,
+        auto: own?.made && (own.made === 'thmtools' ? own.title : own.title.toLowerCase()),
+      };
+    };
+    const order = [...labels.keys()];
     return crossText(command, key, marked, (label) => order.indexOf(label), names, (counter) => kindOf(thms, counter)?.title.toLowerCase() ?? counter);
   }
   const n = labels.get(key) ?? '??';
@@ -223,6 +235,7 @@ export interface TheoremHeading {
   title: string;
   style: TheoremStyle;
   number: string;
+  note: string | null; // its LaTeX, less thmtools' and keytheorems' options
   // What each \ref and \cite in its note prints, by command and key
   // ("ref:lem:rotation" -> "2"): "Proof of Lemma~\ref{lem:rotation}".
   refs: Record<string, string>;
@@ -238,31 +251,45 @@ export function eachBlock(parent: PMNode, f: (node: PMNode, pos: number) => void
   });
 }
 
+// What a block's numbers are kept under.
+export const blockKey = (node: PMNode, pos: number): string => node.attrs.id ?? `at${pos}`;
+
 // The numbers LaTeX will give, from the blocks that take part in numbering.
 function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
-  const key = (node: PMNode, pos: number): string => node.attrs.id ?? `at${pos}`;
-  // The blocks that take part, a theorem's own included.
-  const collect = (parent: PMNode, offset: number): Block[] => {
+  // What text holds that counts: a \label or \footnotemark kept as a piece of
+  // it, or a footnote.
+  const counts = (text: PMNode): boolean => {
+    let found = false;
+    text.descendants((n) => void (found ||= n.type.name === 'footnote' || (n.type.name === 'tex' && /\\(label\{|footnote)/.test(n.attrs.latex))));
+    return found;
+  };
+  // The blocks that take part, a theorem's own and those after the first
+  // paragraph of a list's item included.
+  const collect = (parent: PMNode, offset: number, from = 0): Block[] => {
     const blocks: Block[] = [];
-    parent.forEach((node, at) => {
+    parent.forEach((node, at, i) => {
+      if (i < from) return;
       const pos = offset + at;
       const a = node.attrs;
-      const id = key(node, pos);
+      const id = blockKey(node, pos);
       const label = typeof a.label === 'string' ? a.label : undefined;
       if (node.type.name === 'theorem')
-        blocks.push({ id, before: 'paragraph', kind: 'theorem', env: a.env, label, blocks: collect(node, pos + 1) });
+        blocks.push({ id, before: 'paragraph', kind: 'theorem', env: a.env, note: a.note ?? undefined, label, blocks: collect(node, pos + 1) });
       else if (node.type.name === 'heading')
         blocks.push({ id, before: 'paragraph', kind: 'heading', level: a.level, numbered: a.numbered, content: hasFootnote(node) ? allInline(node) : [], label });
       else if (node.type.name === 'equation')
         blocks.push({ id, before: 'paragraph', kind: 'equation', env: a.env, numbered: a.numbered, latex: a.latex, label });
       else if (node.type.name === 'raw') blocks.push({ id, before: 'paragraph', kind: 'raw', latex: a.latex });
-      else if (node.type.name === 'paragraph' || node.type.name === 'abstract' || node.type.name === 'list') {
-        // Only for a \label or \footnotemark kept as a piece of its text, a
-        // footnote, or what a list's items hold.
-        let counts = false;
-        node.descendants((n) => void (counts ||= n.type.name === 'equation' || n.type.name === 'raw' || n.type.name === 'footnote' || (n.type.name === 'tex' && /\\(label\{|footnote)/.test(n.attrs.latex))));
-        const data = counts ? nodeData(node) : null;
+      else if (node.type.name === 'paragraph' || node.type.name === 'abstract') {
+        const data = counts(node) ? nodeData(node) : null;
         if (data) blocks.push({ id, before: 'paragraph', ...data } as Block);
+      } else if (node.type.name === 'list') {
+        const items: List['items'] = [];
+        node.forEach((item, there) => {
+          const text = item.child(0);
+          items.push({ label: item.attrs.label ?? undefined, content: counts(text) ? allInline(text) : [], blocks: collect(item, pos + there + 2, 1) });
+        });
+        blocks.push({ id, before: 'paragraph', kind: 'list', list: { style: a.style, options: a.options ?? undefined, items } });
       }
       else if (node.type.name === 'circuit')
         blocks.push({ id, before: 'paragraph', kind: 'circuit', marker: a.marker, qasm: '', placement: null, wide: false, label, caption: captioned(node) });
@@ -290,7 +317,7 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
   const decos: Decoration[] = [];
   const thms = ctx.counting.thms;
   eachBlock(doc, (node, pos) => {
-    const id = key(node, pos);
+    const id = blockKey(node, pos);
     if (node.type.name === 'theorem') {
       // Its heading as the document prints it (TheoremView), and its kind's
       // name for the selected block's tag.
@@ -302,9 +329,10 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
         title: isProof(env) ? 'Proof' : (kind?.title ?? env),
         style: isProof(env) ? 'remark' : (kind?.style ?? 'plain'),
         number: numbers.theorem.get(id) ?? '',
+        note: noteIn(node.attrs.note, thms).note,
         refs: {},
       };
-      for (const n of node.attrs.note ? (parseInline(node.attrs.note as string) ?? []) : []) {
+      for (const n of heading.note ? (parseInline(heading.note) ?? []) : []) {
         if (n.type !== 'ref') continue;
         heading.refs[`${n.command}:${n.key}`] = refText({ numbers, printing: printed, ctx }, n.command, n.key, n.notes);
       }

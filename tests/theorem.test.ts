@@ -4,7 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { addTheoremLines, headLatex, kindOf, noteFits, readHead, theoremsOf } from '../src/latex/theorem.ts';
+import { addTheoremLines, headLatex, kindOf, noteFits, noteIn, readHead, theoremsOf, withNote } from '../src/latex/theorem.ts';
 import { counting, numbering } from '../src/latex/numbering.ts';
 import { readDocument } from '../src/latex/read.ts';
 import { writeDocument } from '../src/latex/write.ts';
@@ -27,7 +27,7 @@ describe('the preamble', () => {
 
   it('reads each \\newtheorem: its name, amsthm style and counter', () => {
     const t = theoremsOf(fixture('theorems-amsthm.tex').split('\\begin{document}')[0]);
-    expect(kindOf(t, 'theorem')).toEqual({ env: 'theorem', title: 'Theorem', style: 'plain', counter: 'theorem' });
+    expect(kindOf(t, 'theorem')).toEqual({ env: 'theorem', title: 'Theorem', style: 'plain', counter: 'theorem', within: 'section' });
     expect(kindOf(t, 'lemma')?.counter).toBe('theorem');
     expect(kindOf(t, 'claim')?.counter).toBeNull(); // \newtheorem*
     expect(kindOf(t, 'definition')?.style).toBe('definition');
@@ -40,6 +40,50 @@ describe('the preamble', () => {
   it('prints every kind in plain style without amsthm', () => {
     const t = theoremsOf('\\documentclass{article}\n\\theoremstyle{definition}\n\\newtheorem{definition}{Definition}\n');
     expect(kindOf(t, 'definition')?.style).toBe('plain');
+  });
+});
+
+// Against the PDFs of both packages, 2026-12-19.
+describe('thmtools and keytheorems', () => {
+  const thmtools = theoremsOf(String.raw`\documentclass{article}\usepackage{amsthm,thmtools}
+\declaretheorem{theorem}\declaretheorem[sibling=theorem]{lemma}\declaretheorem[name=Claim,numberwithin=section]{clm}
+\declaretheorem[style=remark,numbered=no]{rmk}\declaretheorem[numberlike=clm,name={Main result}]{main,mainb}`);
+  const key = theoremsOf('\\documentclass{article}\\usepackage{keytheorems}\n\\newkeytheorem{theorem}[parent=section]\\newkeytheorem{fact}[sibling=theorem]\\newkeytheorem{example}[style=definition, parent=section]');
+
+  it('reads the lines that make their kinds', () => {
+    expect([...thmtools.kinds.values()].map(({ made, ...k }) => (expect(made).toBe('thmtools'), k))).toEqual([
+      { env: 'theorem', title: 'Theorem', style: 'plain', counter: 'theorem' },
+      { env: 'lemma', title: 'Lemma', style: 'plain', counter: 'theorem' },
+      { env: 'clm', title: 'Claim', style: 'plain', counter: 'clm', within: 'section' },
+      { env: 'rmk', title: 'Rmk', style: 'remark', counter: null },
+      { env: 'main', title: 'Main result', style: 'plain', counter: 'clm' },
+      { env: 'mainb', title: 'Main result', style: 'plain', counter: 'clm' },
+    ]);
+    expect([...key.kinds.values()].map((k) => [k.title, k.counter, k.within, k.style].join())).toEqual(['Theorem,theorem,section,plain', 'Fact,theorem,,plain', 'Example,example,section,definition']);
+  });
+  it('shows the note among the options, and only where there are options', () => {
+    const note = (s: string, t = key) => noteIn(s, t);
+    expect(note("note=OAI's main step, store=oai-main")).toEqual({ note: "OAI's main step" });
+    expect(note('note={Ancilla compression},restate=AncillaCompression,label=t1')).toEqual({ note: 'Ancilla compression', label: 't1' });
+    expect(note('restate=SizeDep')).toEqual({ note: null });
+    for (const t of [key, thmtools]) expect(note('The case $A=B=0$', t)).toEqual({ note: 'The case $A=B=0$' });
+    expect(note('name=Named,label=t2', thmtools)).toEqual({ note: 'Named', label: 't2' });
+    // thmtools has no note option: printed as it stands.
+    expect(note('note=A, store=b', thmtools)).toEqual({ note: 'note=A, store=b' });
+    expect(note('name=A', theoremsOf('\\usepackage{amsthm}'))).toEqual({ note: 'name=A' });
+  });
+  it('changes the note and keeps the other options', () => {
+    expect(withNote('note = Old, store=a', 'New', key)).toBe('note = New, store=a');
+    expect(withNote('note={Old},restate=A', 'New, longer', key)).toBe('note={New, longer},restate=A');
+    expect(withNote('restate=A', 'New', key)).toBe('note=New, restate=A');
+    expect(withNote('restate=A', 'New', thmtools)).toBe('name=New, restate=A');
+    expect(withNote('note={Old},restate=A', null, key)).toBe('restate=A');
+    expect(withNote('name=Old', null, thmtools)).toBeNull();
+    expect(withNote('Old', 'New', thmtools)).toBe('New');
+  });
+  it('a label given as an option is the theorem’s', () => {
+    const doc = readDocument('\\documentclass{article}\n\\usepackage{keytheorems}\n\\newkeytheorem{theorem}[parent=section]\n\\begin{document}\n\\section{A}\n\n\\begin{theorem}[note=N,label=t1]\nx\n\\end{theorem}\n\\end{document}\n');
+    expect(numbering(doc.blocks, counting(doc.preamble)).labels.get('t1')).toBe('1.1');
   });
 });
 
