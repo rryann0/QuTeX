@@ -6,7 +6,8 @@ import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import { Ellipsis } from 'lucide-react';
 import { currentKey, currentTopPos } from '../editor/plugins.ts';
-import { deleteBlock, duplicateBlock, moveBlock } from '../editor/blockMenu.ts';
+import { besideUnit, deleteBlock, duplicateBlock, moveBlock } from '../editor/blockMenu.ts';
+import { unitAt } from '../editor/files.ts';
 import type { RowAction, ShowMenu } from './RecentMenu.tsx';
 import { useRelayout } from './useRelayout.ts';
 
@@ -14,14 +15,19 @@ import { useRelayout } from './useRelayout.ts';
 export function blockActions(editor: Editor, pos: number, latexOf: (id: string) => string | null, copy: (text: string) => void): RowAction[] {
   const { doc } = editor.state;
   const index = doc.resolve(pos).index(0);
-  const id = doc.nodeAt(pos)?.attrs.id as string | undefined;
+  // A file's edge stands for the whole file, by the line that brings it in.
+  const file = doc.child(index).type.name === 'file';
+  const id = doc.child(unitAt(doc, index)[0]).attrs.id as string | undefined;
   const view = editor.view;
-  const out: RowAction[] = [
-    { label: 'Delete Block', pick: () => deleteBlock(view, pos) },
-    { label: 'Duplicate', pick: () => duplicateBlock(view, pos) },
-  ];
-  if (index > 0) out.push({ label: 'Move Up', pick: () => moveBlock(view, pos, -1), group: true });
-  if (index < doc.childCount - 1) out.push({ label: 'Move Down', pick: () => moveBlock(view, pos, 1), group: index === 0 });
+  const out: RowAction[] = file
+    ? [{ label: 'Take File Out of Document', pick: () => deleteBlock(view, pos) }]
+    : [
+        { label: 'Delete Block', pick: () => deleteBlock(view, pos) },
+        { label: 'Duplicate', pick: () => duplicateBlock(view, pos) },
+      ];
+  const up = besideUnit(doc, index, -1) !== null;
+  if (up) out.push({ label: 'Move Up', pick: () => moveBlock(view, pos, -1), group: true });
+  if (besideUnit(doc, index, 1)) out.push({ label: 'Move Down', pick: () => moveBlock(view, pos, 1), group: !up });
   const latex = id ? latexOf(id) : null;
   if (latex !== null) out.push({ label: 'Copy LaTeX', pick: () => copy(latex), group: true });
   return out;

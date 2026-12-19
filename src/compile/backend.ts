@@ -6,6 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { listenHere } from '../file/windows.ts';
+import type { FileText } from '../latex/inputs.ts';
 
 // Which TeX compiles (v0.4 step 2): the installed one (latexmk and
 // pdfLaTeX) or the Tectonic inside the app (XeLaTeX).
@@ -32,6 +33,7 @@ export interface CompileRequest {
   name: string; // the file's name, "paper.tex"
   folder: string | null; // the document's folder, where TeX looks for the files it reads
   text: string;
+  files?: FileText[]; // the .tex files it brings in, as the window has them
 }
 
 export interface Compiled {

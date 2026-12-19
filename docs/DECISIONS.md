@@ -516,3 +516,10 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-18: Round 2 of v0.5 step 7 draws math with the paper's own commands, then reads lists whose items have their own labels or displays (his pick, as mine).
 - 2026-12-18: The files a paper brings in with `\input` show inside the main document, in this step (his word: "do #4 as well", over my pick of after the first release).
 - 2026-12-18: Round 1 of v0.5 step 7 is committed on `v0.5-step-7` (his pick, as mine).
+- 2026-12-18: A file brought in with `\input` is edited and saved as its own file; QuTeX never joins a paper's files into one (mine, building his "do #4 as well").
+- 2026-12-18: Taking a file out of the document removes its `\input` line and leaves the file on disk; a cut that would take only one end of a file is refused with a note (mine, so no text is lost by it).
+- 2026-12-18: Only `.tex` files in the document's own folder, or below it, are shown in it. One outside, or one used twice, stays an `\input` line (mine: QuTeX writes nothing outside the document's folder, and one text can't be edited in two places).
+- 2026-12-18: ↩ after a list item with its own label gives the next one, (i) to (ii), where there is a next one (mine).
+- 2026-12-18: Where a file brought in with `\input` starts and ends is look A, a line across the page at each end (his pick, over mine of B); look B goes. A file inside another says which one it is in (his ask: "is there way to denote files inside files"); how it says so is mine: "outer.tex › inner.tex" where it starts, "End of inner.tex, back in outer.tex" where it ends.
+- 2026-12-18: Round 3 of v0.5 step 7 is footnotes as raised numbers with their text, an `\input` shown as soon as it is typed, and the other known limits fixed (his pick: "both and fixing other known limitations").
+- 2026-12-18: Round 2 of v0.5 step 7 is committed on `v0.5-step-7`, not merged and not pushed (his pick, as mine).

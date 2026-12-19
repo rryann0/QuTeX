@@ -3,9 +3,11 @@
 // the uniqueIds plugin, and no label or figure file the two would share.
 
 import { Fragment } from '@tiptap/pm/model';
+import type { Node as PMNode } from '@tiptap/pm/model';
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { copiesFor } from './copies.ts';
+import { unitAt } from './files.ts';
 
 // The top-level block at a point of the window, or null.
 export function topBlockAt(view: EditorView, x: number, y: number): number | null {
@@ -25,9 +27,25 @@ export function selectBlockAt(view: EditorView, pos: number, at?: number) {
   view.dispatch(state.tr.setSelection(sel));
 }
 
+// Where blocks `from` to `to` (indexes) are.
+function spanOf(doc: PMNode, [from, to]: [number, number]): { pos: number; end: number } {
+  let pos = 0;
+  for (let i = 0; i < from; i++) pos += doc.child(i).nodeSize;
+  let end = pos;
+  for (let i = from; i <= to; i++) end += doc.child(i).nodeSize;
+  return { pos, end };
+}
+
+// From a file's edge, the whole file goes: its \input line and its blocks in
+// the page. The file itself stays on the disk.
 export function deleteBlock(view: EditorView, pos: number) {
-  const node = view.state.doc.nodeAt(pos);
-  if (node) view.dispatch(view.state.tr.delete(pos, pos + node.nodeSize).scrollIntoView());
+  const { doc } = view.state;
+  if (!doc.nodeAt(pos)) return;
+  const at = spanOf(doc, unitAt(doc, doc.resolve(pos).index(0)));
+  const tr = view.state.tr.delete(at.pos, at.end);
+  // What came right after it doesn't run into the paragraph above it.
+  if (doc.nodeAt(at.pos)!.attrs.before === 'paragraph' && doc.nodeAt(at.end)?.attrs.before === 'join') tr.setNodeAttribute(at.pos, 'before', 'paragraph');
+  view.dispatch(tr.scrollIntoView());
 }
 
 export function duplicateBlock(view: EditorView, pos: number) {
@@ -38,15 +56,30 @@ export function duplicateBlock(view: EditorView, pos: number) {
   view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(at + 1))).scrollIntoView());
 }
 
+// What block `index` would change places with: the block before (-1) or after
+// (1). A file moves past another whole; any other block steps into it.
+export function besideUnit(doc: PMNode, index: number, dir: -1 | 1): [number, number] | null {
+  const unit = unitAt(doc, index);
+  const next = dir < 0 ? unit[0] - 1 : unit[1] + 1;
+  if (next < 0 || next >= doc.childCount) return null;
+  if (unit[0] === unit[1]) return [next, next];
+  const other = unitAt(doc, next);
+  // The edge of the file it is in: past that edge alone.
+  return other[0] < unit[0] && other[1] > unit[1] ? [next, next] : other;
+}
+
 // Swaps block `pos` with the one before (-1) or after (1); false at an end.
 export function moveBlock(view: EditorView, pos: number, dir: -1 | 1): boolean {
   const { doc } = view.state;
   const index = doc.resolve(pos).index(0);
-  const node = doc.child(index);
-  const other = index + dir;
-  if (other < 0 || other >= doc.childCount) return false;
-  const to = dir < 0 ? pos - doc.child(other).nodeSize : pos + doc.child(other).nodeSize;
-  const tr = view.state.tr.delete(pos, pos + node.nodeSize).insert(to, node);
+  const beside = besideUnit(doc, index, dir);
+  if (!beside) return false;
+  const unit = spanOf(doc, unitAt(doc, index));
+  const other = spanOf(doc, beside);
+  const moved = doc.slice(unit.pos, unit.end).content;
+  const to = dir < 0 ? other.pos : unit.pos + other.end - other.pos;
+  const tr = view.state.tr.delete(unit.pos, unit.end).insert(to, moved);
+  const node = moved.firstChild!;
   view.dispatch(tr.setSelection(node.isTextblock ? TextSelection.create(tr.doc, to + 1) : NodeSelection.create(tr.doc, to)).scrollIntoView());
   return true;
 }

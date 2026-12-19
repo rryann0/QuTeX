@@ -4,6 +4,7 @@
 
 import { CircleAlert } from 'lucide-react';
 import type { TexError } from '../compile/log.ts';
+import type { PlacedError } from '../compile/place.ts';
 import { culprit } from '../compile/log.ts';
 
 export function describe(e: TexError): string {
@@ -12,14 +13,14 @@ export function describe(e: TexError): string {
   return what ? `${message}: ${what}` : message;
 }
 
-export function ErrorNote({ errors }: { errors: TexError[] }) {
+export function ErrorNote({ errors }: { errors: PlacedError[] }) {
   return (
     <>
       {errors.map((e, i) => (
         <div className="err-line" key={i}>
           <CircleAlert size={14} aria-hidden className="err-icon" />
           <span className="err-msg">{describe(e)}</span>
-          {e.line !== null && <span className="err-at">line {e.line}</span>}
+          {e.line !== null && <span className="err-at">{e.part ? `${e.part}, line ${e.line}` : `line ${e.line}`}</span>}
         </div>
       ))}
     </>

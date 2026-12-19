@@ -14,9 +14,9 @@
 //! block (src/compile/).
 
 use crate::{files, tectonic};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -253,22 +253,77 @@ pub fn stop_all() {
     }
 }
 
+/// A file the document brings in with \input, as the window has it, so what
+/// isn't saved yet is in the PDF too. `path` is from the document's folder.
+#[derive(Deserialize, Debug)]
+pub struct InputFile {
+    pub path: String,
+    pub text: String,
+}
+
+/// The names of the input files written into a build folder, one per line.
+const WRITTEN: &str = "qutex-files.txt";
+
+/// A .tex by a plain path below the folder it is joined to.
+fn is_below(path: &str) -> bool {
+    path.ends_with(".tex") && !path.contains('\n') && Path::new(path).components().all(|c| matches!(c, Component::Normal(_)))
+}
+
+/// Writes the files the document brings in into the build folder, where TeX
+/// looks before the document's own folder. The last compile's are taken away
+/// first, or TeX would read an old copy of one the window no longer sends.
+fn write_files(build: &Path, name: &str, files: &[InputFile]) -> Result<(), String> {
+    let list = build.join(WRITTEN);
+    let files: Vec<&InputFile> = files.iter().filter(|f| is_below(&f.path) && f.path != name).collect();
+    for old in fs::read_to_string(&list).unwrap_or_default().lines() {
+        if is_below(old) && old != name && !files.iter().any(|f| f.path == old) {
+            let _ = fs::remove_file(build.join(old));
+        }
+    }
+    if files.is_empty() {
+        let _ = fs::remove_file(&list);
+        return Ok(());
+    }
+    let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    fs::write(&list, names.join("\n")).map_err(|e| format!("Couldn’t write the build copy: {e}."))?;
+    for f in files {
+        let to = build.join(&f.path);
+        if let Some(folder) = to.parent() {
+            fs::create_dir_all(folder).map_err(|e| format!("Couldn’t make the build folder: {e}."))?;
+        }
+        fs::write(&to, &f.text).map_err(|e| format!("Couldn’t write the build copy of {}: {e}.", f.path))?;
+    }
+    Ok(())
+}
+
 /// Compiles `text` as the file `name` in `build`, in the folder `folder`
-/// (the document's; the build folder itself for a document not saved yet).
+/// (the document's; the build folder itself for a document not saved yet),
+/// with `files` as the files it brings in.
 /// `fetching` hears how many files Tectonic has fetched, as it fetches.
-pub fn compile(engine: &Engine, build: &Path, name: &str, folder: Option<&Path>, text: &str, limit: Duration, fetching: &(dyn Fn(usize) + Sync)) -> Result<Compiled, String> {
+#[allow(clippy::too_many_arguments)]
+pub fn compile(
+    engine: &Engine,
+    build: &Path,
+    name: &str,
+    folder: Option<&Path>,
+    text: &str,
+    files: &[InputFile],
+    limit: Duration,
+    fetching: &(dyn Fn(usize) + Sync),
+) -> Result<Compiled, String> {
     match engine {
-        Engine::Installed => compile_latexmk(build, name, folder, text, limit),
-        Engine::Tectonic { program, root } => compile_tectonic(program, root, build, name, folder, text, limit, fetching),
+        Engine::Installed => compile_latexmk(build, name, folder, text, files, limit),
+        Engine::Tectonic { program, root } => compile_tectonic(program, root, build, name, folder, text, files, limit, fetching),
     }
 }
 
-fn compile_latexmk(build: &Path, name: &str, folder: Option<&Path>, text: &str, limit: Duration) -> Result<Compiled, String> {
+fn compile_latexmk(build: &Path, name: &str, folder: Option<&Path>, text: &str, files: &[InputFile], limit: Duration) -> Result<Compiled, String> {
     let latexmk = find("latexmk").ok_or("TeX isn’t installed.")?;
     let _claim = Claim::take(build);
     fs::create_dir_all(build).map_err(|e| format!("Couldn’t make the build folder: {e}."))?;
     let tex = build.join(name);
     fs::write(&tex, text).map_err(|e| format!("Couldn’t write the build copy: {e}."))?;
+    write_files(build, name, files)?;
     let stem = name.strip_suffix(".tex").unwrap_or(name);
     let printed = build.join("latexmk-output.txt");
     let out = fs::File::create(&printed).map_err(|e| e.to_string())?;
@@ -341,6 +396,7 @@ fn compile_tectonic(
     name: &str,
     folder: Option<&Path>,
     text: &str,
+    files: &[InputFile],
     limit: Duration,
     fetching: &(dyn Fn(usize) + Sync),
 ) -> Result<Compiled, String> {
@@ -348,6 +404,7 @@ fn compile_tectonic(
     fs::create_dir_all(build).map_err(|e| format!("Couldn’t make the build folder: {e}."))?;
     let tex = build.join(name);
     fs::write(&tex, text).map_err(|e| format!("Couldn’t write the build copy: {e}."))?;
+    write_files(build, name, files)?;
     let stem = name.strip_suffix(".tex").unwrap_or(name);
     // What the last run left mustn't pass for this one's.
     for ext in ["log", "pdf", "bbl", "synctex.gz"] {
@@ -441,7 +498,7 @@ pub fn circuit_picture(engine: &Engine, cache: &Path, text: &str, limit: Duratio
     {
         return Ok(bytes);
     }
-    let done = compile(engine, &build, name, None, text, limit, &|_| {})?;
+    let done = compile(engine, &build, name, None, text, &[], limit, &|_| {})?;
     let Some(pdf) = done.pdf else {
         return Err(if done.timed_out {
             "TeX took too long to draw the circuit.".into()
@@ -562,6 +619,52 @@ mod tests {
         assert!(!is_shown_pdf(cache, Path::new("/c/builds/view.pdf")));
     }
 
+    fn input(path: &str, text: &str) -> InputFile {
+        InputFile { path: path.into(), text: text.into() }
+    }
+
+    #[test]
+    fn keeps_input_files_in_the_build_folder() {
+        for bad in ["../a.tex", "/tmp/a.tex", "a/../../b.tex", "./a.tex", "a.sty", "a\nb.tex", ""] {
+            assert!(!is_below(bad), "{bad}");
+        }
+        let dir = scratch();
+        let build = dir.join("build");
+        fs::create_dir_all(&build).unwrap();
+        fs::write(build.join("paper.tex"), "main").unwrap();
+        write_files(&build, "paper.tex", &[input("sections/a.tex", "one"), input("b.tex", "two"), input("../c.tex", "out"), input("paper.tex", "no")]).unwrap();
+        assert_eq!(fs::read_to_string(build.join("sections/a.tex")).unwrap(), "one");
+        assert!(!dir.join("c.tex").exists());
+        assert_eq!(fs::read_to_string(build.join("paper.tex")).unwrap(), "main");
+        write_files(&build, "paper.tex", &[input("b.tex", "three")]).unwrap();
+        assert!(!build.join("sections/a.tex").exists());
+        assert_eq!(fs::read_to_string(build.join("b.tex")).unwrap(), "three");
+        write_files(&build, "paper.tex", &[]).unwrap();
+        assert!(!build.join("b.tex").exists());
+    }
+
+    #[test]
+    fn compiles_what_the_window_has_of_an_input_file() {
+        let dir = scratch();
+        let folder = dir.join("paper");
+        fs::create_dir_all(folder.join("sections")).unwrap();
+        fs::write(folder.join("sections/a.tex"), "saved\\n").unwrap();
+        let text = "\\documentclass{article}\n\\begin{document}\n\\input{sections/a}\n\\end{document}\n";
+        let files = [input("sections/a.tex", "\\typeout{not saved yet}Text.\n\n\\oops\n")];
+        let mut engines = vec![];
+        if has_tex() {
+            engines.push(Engine::Installed);
+        }
+        engines.extend(tectonic_engine());
+        for engine in engines {
+            let build = build_dir(&dir, "k", "paper.tex");
+            let done = compile(&engine, &build, "paper.tex", Some(&folder), text, &files, TIME_LIMIT, &|_| {}).unwrap();
+            assert!(done.log.contains("not saved yet"), "{}", done.log);
+            assert_eq!(done.exit, Some(12), "{}", done.output);
+            assert!(done.log.contains("sections/a.tex:3:") || done.diagnostics.contains("sections/a:3:"), "{}{}", done.log, done.diagnostics);
+        }
+    }
+
     #[test]
     fn compiles_in_the_documents_folder() {
         if !has_tex() {
@@ -572,7 +675,7 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("part.tex"), "from the folder\n").unwrap();
         let build = build_dir(&dir, "k", "my paper.tex");
-        let done = compile(&Engine::Installed, &build, "my paper.tex", Some(&folder), GOOD, TIME_LIMIT, &|_| {}).unwrap();
+        let done = compile(&Engine::Installed, &build, "my paper.tex", Some(&folder), GOOD, &[], TIME_LIMIT, &|_| {}).unwrap();
         assert_eq!(done.exit, Some(0), "{}", done.output);
         assert!(done.log.contains("part.tex"), "{}", done.log);
         let pdf = PathBuf::from(done.pdf.unwrap());
@@ -591,13 +694,13 @@ mod tests {
         }
         let dir = scratch();
         let build = build_dir(&dir, "k", "paper.tex");
-        let good = compile(&Engine::Installed, &build, "paper.tex", None, "\\documentclass{article}\n\\begin{document}\nGood.\n\\end{document}\n", TIME_LIMIT, &|_| {}).unwrap();
+        let good = compile(&Engine::Installed, &build, "paper.tex", None, "\\documentclass{article}\n\\begin{document}\nGood.\n\\end{document}\n", &[], TIME_LIMIT, &|_| {}).unwrap();
         let shown = fs::read(good.pdf.as_ref().unwrap()).unwrap();
         // SyncTeX's record of it, beside it and naming the build copy.
         let record = synctex_of(Path::new(good.pdf.as_ref().unwrap())).unwrap();
         assert!(record.starts_with(&[0x1f, 0x8b]));
         let bad = "\\documentclass{article}\n\\begin{document}\n\nAn error: \\foo{} here.\n\n\\end{document}\n";
-        let done = compile(&Engine::Installed, &build, "paper.tex", None, bad, TIME_LIMIT, &|_| {}).unwrap();
+        let done = compile(&Engine::Installed, &build, "paper.tex", None, bad, &[], TIME_LIMIT, &|_| {}).unwrap();
         assert_eq!(done.exit, Some(12));
         assert!(done.pdf.is_none());
         assert!(done.log.contains(&format!("{}:4: Undefined control sequence.", done.source)), "{}", done.log);
@@ -607,7 +710,7 @@ mod tests {
         assert!(build.join("paper.synctex.gz").exists());
         // Asked again with the same text, latexmk doesn't run TeX but still
         // says there are errors, and the log still has them.
-        let again = compile(&Engine::Installed, &build, "paper.tex", None, bad, TIME_LIMIT, &|_| {}).unwrap();
+        let again = compile(&Engine::Installed, &build, "paper.tex", None, bad, &[], TIME_LIMIT, &|_| {}).unwrap();
         assert_eq!(again.exit, Some(12));
         assert!(again.log.contains("paper.tex:4: Undefined control sequence."));
     }
@@ -622,8 +725,8 @@ mod tests {
         let text = |n: usize| format!("\\documentclass{{article}}\n\\begin{{document}}\n{}\n\\end{{document}}\n", "Words. ".repeat(200 * n));
         let (a, b) = (text(1), text(3));
         let build2 = build.clone();
-        let other = std::thread::spawn(move || compile(&Engine::Installed, &build2, "paper.tex", None, &b, TIME_LIMIT, &|_| {}).unwrap());
-        let first = compile(&Engine::Installed, &build, "paper.tex", None, &a, TIME_LIMIT, &|_| {}).unwrap();
+        let other = std::thread::spawn(move || compile(&Engine::Installed, &build2, "paper.tex", None, &b, &[], TIME_LIMIT, &|_| {}).unwrap());
+        let first = compile(&Engine::Installed, &build, "paper.tex", None, &a, &[], TIME_LIMIT, &|_| {}).unwrap();
         let second = other.join().unwrap();
         // Each made a whole PDF: one cross-reference table, at the end.
         for done in [first, second] {
@@ -647,7 +750,7 @@ mod tests {
         fs::write(folder.join("latexmkrc"), format!("system('touch {}');\n", marker.display())).unwrap();
         fs::write(folder.join(".latexmkrc"), format!("system('touch {}');\n", marker.display())).unwrap();
         fs::write(folder.join("part.tex"), "x\n").unwrap();
-        let done = compile(&Engine::Installed, &build_dir(&dir, "k", "a.tex"), "a.tex", Some(&folder), GOOD, TIME_LIMIT, &|_| {}).unwrap();
+        let done = compile(&Engine::Installed, &build_dir(&dir, "k", "a.tex"), "a.tex", Some(&folder), GOOD, &[], TIME_LIMIT, &|_| {}).unwrap();
         assert_eq!(done.exit, Some(0), "{}", done.output);
         assert!(!marker.exists());
     }
@@ -706,7 +809,7 @@ mod tests {
         let dir = scratch();
         let looping = "\\documentclass{article}\n\\begin{document}\n\\def\\a{\\a}\\a\n\\end{document}\n";
         let start = Instant::now();
-        let done = compile(&Engine::Installed, &build_dir(&dir, "k", "loop.tex"), "loop.tex", None, looping, Duration::from_secs(2), &|_| {}).unwrap();
+        let done = compile(&Engine::Installed, &build_dir(&dir, "k", "loop.tex"), "loop.tex", None, looping, &[], Duration::from_secs(2), &|_| {}).unwrap();
         assert!(done.timed_out);
         assert_eq!(done.exit, None);
         assert!(start.elapsed() < Duration::from_secs(10));
@@ -737,7 +840,7 @@ mod tests {
         fs::write(folder.join("refs.bib"), "@book{nc, author = {Nielsen, Michael A. and Chuang, Isaac L.}, title = {Quantum Computation}, year = {2000}, publisher = {CUP}}\n").unwrap();
         let text = "\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\nHello \\input{part} world~\\cite{nc}.\n\\includegraphics[width=2cm]{figures/g.png}\n\\bibliographystyle{plain}\n\\bibliography{refs}\n\\end{document}\n";
         let build = build_dir(&dir, "k", "my paper.tex");
-        let done = compile(&engine, &build, "my paper.tex", Some(&folder), text, TIME_LIMIT, &|_| {}).unwrap();
+        let done = compile(&engine, &build, "my paper.tex", Some(&folder), text, &[], TIME_LIMIT, &|_| {}).unwrap();
         assert_eq!(done.exit, Some(0), "{}", done.output);
         assert_eq!(done.engine, "tectonic");
         assert!(done.bbl.as_deref().is_some_and(|b| b.contains("\\bibitem{nc}")), "{:?}", done.bbl);
@@ -754,12 +857,12 @@ mod tests {
         let Some(engine) = tectonic_engine() else { return };
         let dir = scratch();
         let build = build_dir(&dir, "k", "paper.tex");
-        let good = compile(&engine, &build, "paper.tex", None, "\\documentclass{article}\n\\begin{document}\nGood.\n\\end{document}\n", TIME_LIMIT, &|_| {}).unwrap();
+        let good = compile(&engine, &build, "paper.tex", None, "\\documentclass{article}\n\\begin{document}\nGood.\n\\end{document}\n", &[], TIME_LIMIT, &|_| {}).unwrap();
         let shown = fs::read(good.pdf.as_ref().unwrap()).unwrap();
         let record = synctex_of(Path::new(good.pdf.as_ref().unwrap())).unwrap();
         assert!(record.starts_with(&[0x1f, 0x8b]));
         let bad = "\\documentclass{article}\n\\begin{document}\n\nAn error: \\foo{} here.\n\nAnd \\bar{} there.\n\n\\end{document}\n";
-        let done = compile(&engine, &build, "paper.tex", None, bad, TIME_LIMIT, &|_| {}).unwrap();
+        let done = compile(&engine, &build, "paper.tex", None, bad, &[], TIME_LIMIT, &|_| {}).unwrap();
         assert_eq!(done.exit, Some(12));
         assert!(done.pdf.is_none());
         assert!(done.diagnostics.contains("error: paper.tex:4: Undefined control sequence"), "{}", done.diagnostics);
@@ -791,7 +894,7 @@ mod tests {
         let dir = scratch();
         let looping = "\\documentclass{article}\n\\begin{document}\n\\def\\a{\\a}\\a\n\\end{document}\n";
         let start = Instant::now();
-        let done = compile(&engine, &build_dir(&dir, "k", "loop.tex"), "loop.tex", None, looping, Duration::from_secs(2), &|_| {}).unwrap();
+        let done = compile(&engine, &build_dir(&dir, "k", "loop.tex"), "loop.tex", None, looping, &[], Duration::from_secs(2), &|_| {}).unwrap();
         assert!(done.timed_out);
         assert_eq!(done.exit, None);
         assert!(start.elapsed() < Duration::from_secs(10));

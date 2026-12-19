@@ -44,8 +44,12 @@ function copies(content: Fragment, labels: Set<string>, files: Set<string>): Fra
 // `content` as copies to put into `state`'s document.
 export const copiesFor = (state: EditorState, content: Fragment): Fragment => copies(content, takenLabels(state), new Set(takenFigures(state)));
 
-// A pasted slice, as it goes in: what it replaces is gone by then.
+// A pasted slice, as it goes in: what it replaces is gone by then. The blocks
+// of a file the document brings in (files.ts) are pasted without its edges,
+// into whichever file the cursor is in.
 export function copiedSlice(state: EditorState, slice: Slice): Slice {
   const after = state.selection.empty ? state : state.apply(state.tr.deleteSelection());
-  return new Slice(copiesFor(after, slice.content), slice.openStart, slice.openEnd);
+  const content = Fragment.from(slice.content.content.filter((n) => n.type.name !== 'file'));
+  const edge = (n: PMNode | null) => n?.type.name === 'file';
+  return new Slice(copiesFor(after, content), edge(slice.content.firstChild) ? 0 : slice.openStart, edge(slice.content.lastChild) ? 0 : slice.openEnd);
 }

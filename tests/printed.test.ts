@@ -4,7 +4,8 @@
 // was checked against pdfLaTeX (TeX Live 2026, siunitx 3).
 
 import { describe, expect, it } from 'vitest';
-import { macrosOf, printed } from '../src/latex/printed.ts';
+import katex from 'katex';
+import { macrosOf, mathSource, printed } from '../src/latex/printed.ts';
 import type { Printed } from '../src/latex/printed.ts';
 import { printedHtml } from '../src/editor/texCells.ts';
 
@@ -148,5 +149,40 @@ describe('the HTML drawn', () => {
   it('is null when math or a ref can\u2019t be drawn', () => {
     expect(html('$bad$')).toBeNull();
     expect(html('\\ref{none}')).toBeNull();
+  });
+});
+
+describe('math with the paper’s own commands', () => {
+  const math = (latex: string, preamble: string) => mathSource(latex, macrosOf(preamble)).replace(/\s+/g, ' ').trim();
+  it('from \\newcommand, \\def with arguments and \\DeclarePairedDelimiter', () => {
+    const own = '\\newcommand{\\norm}[1]{\\|#1\\|}\\def\\amp#1#2{a_{#1}^{#2}}\\DeclarePairedDelimiter{\\abs}{\\lvert}{\\rvert}';
+    expect(math('\\norm{x}+\\amp{1}{2}', own)).toBe('\\|x\\|+a_{1}^{2}');
+    expect(math('\\abs{x}', own)).toBe('\\lvert x \\rvert');
+    expect(math('\\abs*{x}', own)).toBe('\\left\\lvert x \\right\\rvert');
+    expect(math('\\abs[\\big]{x}', own)).toBe('\\bigl\\lvert x \\bigr\\rvert');
+  });
+  it('physics, when the preamble loads it, and never over the paper’s own', () => {
+    const physics = '\\usepackage{amsmath, physics}';
+    expect(math('\\norm{x}', '')).toBe('\\norm{x}');
+    expect(math('\\qty(\\frac{a}{(b)})', physics)).toBe('\\left( \\frac{a}{(b)} \\right)');
+    expect(math('\\dv[2]{f}{x}', physics)).toBe('\\frac{\\mathrm{d}^{2} f}{\\mathrm{d} x^{2}}');
+    expect(math('\\pdv{x}', physics)).toBe('\\frac{\\partial}{\\partial x}');
+    expect(math('\\braket{a}{b}', physics)).toBe('\\left\\langle a | b \\right\\rangle');
+    expect(math('\\ev{A}{\\psi}', physics)).toBe('\\left\\langle \\psi | A | \\psi \\right\\rangle');
+    expect(math('\\Tr x', `${physics}\\newcommand{\\Tr}{T}`)).toBe('T x');
+  });
+  it('siunitx’s numbers and units in math', () => {
+    expect(math('t=\\SI{20}{\\nano\\second}', '')).toBe('t={20\\,\\text{ns}}');
+    expect(math('\\qty{5}{\\metre\\per\\second\\squared}', '\\usepackage{physics}')).toContain('\\text{m}');
+  });
+  it('all of it is LaTeX KaTeX draws', () => {
+    const all = '\\qty[x] \\qty{x} \\qty|x| \\abs{x} \\norm{x} \\order{x} \\comm{a}{b} \\acomm{a}{b} \\vb{x} \\va{x} \\vu{x} \\dd{x} \\dd[3]{x} \\dv{f}{x} \\pdv{f}{x}{y} \\ket{a} \\bra{a} \\braket{a} \\ev{A} \\mel{a}{B}{c} \\dyad{a} \\dyad{a}{b} \\Tr \\tr \\rank \\Res \\grad \\laplacian \\mathds{1} \\mathbbm{1} \\openone \\ensuremath{x} \\SI{1.5e3}{\\micro\\metre} \\ang{90} \\num{1.2(3)}';
+    expect(() => katex.renderToString(math(all, '\\usepackage{physics}'), { throwOnError: true, strict: 'ignore' })).not.toThrow();
+  });
+
+  it('keeps a command apart from the letter that comes after it', () => {
+    const m = macrosOf('\\newcommand{\\ket}[1]{\\lvert#1\\rangle}\\newcommand{\\g}{\\gamma}\\newcommand{\\h}[1]{#1x}');
+    expect(mathSource('\\ket{j}V', m)).toBe('\\lvert j\\rangle V');
+    expect(mathSource('\\ket{0}1 \\bf\\h{\\g}', m)).toBe('\\lvert0\\rangle1 \\bf\\gamma x');
   });
 });

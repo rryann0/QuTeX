@@ -1,13 +1,15 @@
 // The list block's toolbar, on the selected list as in the approved mockup
 // (mockups/src/Blocks.tsx): bullets, numbers or letters for the list holding
-// the cursor, and indent and outdent for its item.
+// the cursor, and indent, outdent and a label of its own for its item.
 
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import { List, ListIndentDecrease, ListIndentIncrease, ListOrdered } from 'lucide-react';
 import type { ListStyle } from '../latex/model.ts';
-import { currentListStyle, indentItem, outdentItem, setListStyle } from '../editor/commands.ts';
+import { currentItemLabel, currentListStyle, indentItem, outdentItem, setItemLabel, setListStyle } from '../editor/commands.ts';
 import { currentKey, currentTopPos } from '../editor/plugins.ts';
+import { itemLabelProblem } from '../latex/itemLabel.ts';
+import { TextField } from './CircuitFields.tsx';
 import { useRelayout } from './useRelayout.ts';
 
 const OPTIONS: { style: ListStyle; label: string; icon: React.ReactNode }[] = [
@@ -25,10 +27,10 @@ export function ListToolbar({ editor, sheet }: { editor: Editor; sheet: HTMLElem
       if (!currentKey.getState(e.state)?.active) return null;
       const pos = currentTopPos(e.state);
       if (pos === null || e.state.doc.nodeAt(pos)?.type.name !== 'list') return null;
-      return { pos, style: currentListStyle(e.state), doc: e.state.doc };
+      return { pos, style: currentListStyle(e.state), label: currentItemLabel(e.state) ?? '', cursor: e.state.selection.from, doc: e.state.doc };
     },
     // The document is compared by identity: any change can move the list.
-    equalityFn: (a, b) => a === b || (!!a && !!b && a.pos === b.pos && a.style === b.style && a.doc === b.doc),
+    equalityFn: (a, b) => a === b || (!!a && !!b && a.pos === b.pos && a.style === b.style && a.label === b.label && a.cursor === b.cursor && a.doc === b.doc),
   });
   useRelayout(editor, at !== null);
   // The editor has drawn the change by the time this renders, so the list's
@@ -74,6 +76,8 @@ export function ListToolbar({ editor, sheet }: { editor: Editor; sheet: HTMLElem
       >
         <ListIndentDecrease size={14} aria-hidden />
       </button>
+      <span className="sep" />
+      <TextField key={at.cursor} label="Item label" name="item-label" value={at.label} problem={itemLabelProblem} onValue={(v) => setItemLabel(editor, v)} />
     </div>
   );
 }

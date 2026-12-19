@@ -1,0 +1,14 @@
+\section{The algorithm}
+
+The search starts in the uniform superposition
+\begin{equation}
+  \ket{s} = \frac{1}{\sqrt{N}} \sum_{x=0}^{N-1} \ket{x}. \label{eq:start}
+\end{equation}
+
+\begin{lem}
+Each iteration turns the state by $2\theta$, where $\sin\theta = 1/\sqrt{N}$.
+\end{lem}
+
+\input{sections/oracle}
+
+The two reflections are repeated until the state is close to $\ket{\good}$.

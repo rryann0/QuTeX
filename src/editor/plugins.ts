@@ -23,12 +23,14 @@ import { nodeData } from './convert.ts';
 import { enterCaption, pasteQasm } from './circuits.ts';
 import { enterTable } from './tables.ts';
 import { copiedSlice } from './copies.ts';
+import { filesPlugin } from './files.ts';
 import { pasteLatex } from './pasteLatex.ts';
 import { looksLikeQiskit } from '../circuit/qiskit.ts';
 import { fileSource } from '../file/images.ts';
 import type { ImageSource } from '../file/images.ts';
 import type { DropAt } from './images.ts';
 import { FIGURES } from './schema.ts';
+import { setMathMacros } from './katex.ts';
 import { isProof, kindOf } from '../latex/theorem.ts';
 import { parseInline } from '../latex/inline.ts';
 import type { TheoremLook, TheoremStyle } from '../latex/theorem.ts';
@@ -108,8 +110,8 @@ export function leaveNode(view: EditorView, pos: number, dir: 1 | -1, storage: Q
 
 // ---- Block ids ------------------------------------------------------------
 
-// Every top-level block, and every block in a theorem, has an id of its
-// own. A block made by splitting another (Enter in the middle of a
+// Every top-level block, and every block in a theorem or a list's item, has
+// an id of its own. A block made by splitting another (Enter in the middle of a
 // paragraph) or pasted gets a new one.
 const uniqueIds = new Plugin({
   key: new PluginKey('uniqueIds'),
@@ -187,6 +189,7 @@ export interface PieceContext {
 const REFS_IN = /\\([A-Za-z]+)\s*\{([^{}\\%]*)\}/g;
 
 export function setNumbering(view: EditorView, ctx: NumberingContext) {
+  setMathMacros(ctx.macros);
   view.dispatch(view.state.tr.setMeta(numbersKey, ctx).setMeta('addToHistory', false));
 }
 
@@ -217,11 +220,13 @@ export interface TheoremHeading {
   refs: Record<string, string>;
 }
 
-// Every block, top level first, then a theorem's own blocks after it.
-export function eachBlock(doc: PMNode, f: (node: PMNode, pos: number, parent: PMNode | null) => void) {
-  doc.forEach((node, pos) => {
-    f(node, pos, null);
-    if (node.type.name === 'theorem') node.forEach((child, at) => f(child, pos + 1 + at, node));
+// Every block in order: each of the document's, and after it those inside it
+// (a theorem's, and those after the first paragraph of a list's item).
+export function eachBlock(parent: PMNode, f: (node: PMNode, pos: number) => void, start = 0) {
+  parent.forEach((node, at, i) => {
+    const name = node.type.name;
+    if (name !== 'listItem' && !(i === 0 && parent.type.name === 'listItem')) f(node, start + at);
+    if (name === 'theorem' || name === 'list' || name === 'listItem') eachBlock(node, f, start + at + 1);
   });
 }
 
@@ -244,10 +249,11 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
         blocks.push({ id, before: 'paragraph', kind: 'equation', env: a.env, numbered: a.numbered, latex: a.latex, label });
       else if (node.type.name === 'raw') blocks.push({ id, before: 'paragraph', kind: 'raw', latex: a.latex });
       else if (node.type.name === 'paragraph' || node.type.name === 'abstract' || node.type.name === 'list') {
-        // Only for a \label kept as a piece of its text.
-        let labelled = false;
-        node.descendants((n) => void (labelled ||= n.type.name === 'tex' && /\\label\{/.test(n.attrs.latex)));
-        const data = labelled ? nodeData(node) : null;
+        // Only for a \label kept as a piece of its text, or what a list's
+        // items hold.
+        let counts = false;
+        node.descendants((n) => void (counts ||= n.type.name === 'equation' || n.type.name === 'raw' || (n.type.name === 'tex' && /\\label\{/.test(n.attrs.latex))));
+        const data = counts ? nodeData(node) : null;
         if (data) blocks.push({ id, before: 'paragraph', ...data } as Block);
       }
       else if (node.type.name === 'circuit')
@@ -301,7 +307,9 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
       const n = numbers.heading.get(id);
       if (n) decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': n }));
     } else if (node.type.name === 'equation') {
-      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { nums: numbers.equation.get(id) ?? [] }));
+      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { nums: numbers.equation.get(id) ?? [], macros: ctx.macros }));
+    } else if (node.type.name === 'title' || node.type.name === 'front') {
+      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { macros: ctx.macros })); // drawn again when they change
     } else if (FIGURES.has(node.type.name)) {
       decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { figure: numbers.figure.get(id) ?? '' }));
     } else if (node.type.name === 'table') {
@@ -325,6 +333,7 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
       decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { piece: { refs, macros: ctx.macros } satisfies PieceContext }));
       return;
     }
+    if (node.type.name === 'math' && ctx.macros?.size) decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { macros: ctx.macros }));
     if (node.type.name !== 'ref') return;
     const { command, key: label } = node.attrs;
     // What LaTeX prints: the number, ?? for an unknown label; a cite's
@@ -401,13 +410,10 @@ export function setFocusBlock(view: EditorView, focusId: string | null) {
 export function currentTopPos(state: EditorState): number | null {
   const cur = currentKey.getState(state);
   if (cur?.focusId) {
-    // An equation or raw LaTeX block in a theorem: the theorem is the block.
+    // An equation or raw LaTeX block in a theorem or a list: that is the block.
     let found: number | null = null;
-    state.doc.forEach((node, pos) => {
-      if (node.attrs.id === cur.focusId) found = pos;
-      else if (node.type.name === 'theorem') node.forEach((child) => void (child.attrs.id === cur.focusId && (found = pos)));
-    });
-    if (found !== null) return found;
+    eachBlock(state.doc, (node, pos) => void (node.attrs.id === cur.focusId && (found = pos)));
+    if (found !== null) return state.doc.resolve(found).depth ? state.doc.resolve(found).before(1) : found;
   }
   const sel = state.selection;
   if (sel instanceof NodeSelection && sel.$from.depth === 0) return sel.from;
@@ -447,7 +453,7 @@ const currentPlugin = new Plugin<Current>({
 
 // ---- Typing -----------------------------------------------------------------
 
-const BLOCK_ATOMS = new Set(['title', 'equation', 'raw', 'circuit', 'histogram', 'image', 'bloch', 'references']);
+const BLOCK_ATOMS = new Set(['title', 'equation', 'raw', 'circuit', 'histogram', 'image', 'bloch', 'references', 'file']);
 const OPENS_QUOTE = /[\s([{\u00a0\u201c\u2018\u2014\u2013/]/; // space, brackets, opening quotes, dashes
 
 // Inline math holding `latex`, for putting in at `from`: it takes the text's
@@ -663,7 +669,7 @@ export const QutexPlugins = Extension.create<object, QutexStorage>({
   addStorage: () => ({ handles: new WeakMap(), openOnMount: new Set(), openInlineAt: null, openSlot: null, slashKeys: null, openDocument: null, note: null, images: null, bloch: null, references: null, qiskit: null }),
   addProseMirrorPlugins() {
     const storage = () => this.storage;
-    return [uniqueIds, numbersPlugin, currentPlugin, textInputPlugin(storage), keysPlugin(storage), openOnPress(storage), pastePlugin(storage), hangPlugin];
+    return [uniqueIds, numbersPlugin, currentPlugin, textInputPlugin(storage), keysPlugin(storage), openOnPress(storage), pastePlugin(storage), hangPlugin, filesPlugin(() => storage().note)];
   },
 });
 

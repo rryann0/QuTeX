@@ -23,10 +23,12 @@ import { isTauri } from '@tauri-apps/api/core';
 import { listenHere } from '../file/windows.ts';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { Node as PMNode } from '@tiptap/pm/model';
+import { ownBlocks } from '../editor/files.ts';
 import { mapPosition } from '../editor/place.ts';
 import { editMenu } from '../editor/editMenu.ts';
 import type { EditAction } from '../editor/editMenu.ts';
 import type { TexDocument } from '../latex/model.ts';
+import { unpack, wholePreamble, writeAll } from '../latex/inputs.ts';
 import { emptyLayout, writeDocument } from '../latex/write.ts';
 import type { Session } from '../file/session.ts';
 import type { Compiler } from '../compile/compiler.ts';
@@ -537,8 +539,7 @@ export function Window(props: {
     }
     const marks = gitSync.takeMarks();
     if (marks) {
-      const ids: string[] = [];
-      editor.state.doc.forEach((node) => void ids.push(node.attrs.id as string));
+      const ids = ownBlocks(editor.state.doc).map((node) => node.attrs.id as string);
       // The picks waiting stay outlined; a tag isn't put on their blocks.
       const clashes = gitMarksOf(editor).filter((m) => 'clash' in m);
       const onPick = new Set(clashes.map((m) => m.id));
@@ -713,18 +714,18 @@ export function Window(props: {
 
   // "Reloaded", as the file changed in another app.
   useEffect(() => {
-    if (status.reloaded) showNote(`Reloaded: ${status.name} was changed in another app`);
-  }, [status.reloaded, status.name, showNote]);
+    if (status.reloaded) showNote(`Reloaded: ${status.reloaded} was changed in another app`);
+  }, [status.reloaded, showNote]);
 
   // The session compares the file as it would be saved now with the file on
   // disk, and the compiler compiles it; both hear of every change.
   useEffect(() => {
     if (!editor) return;
-    const detachSession = session.attach(() => writeDocument(fromEditor(editor.state.doc, doc, preambleNow.current)));
+    const detachSession = session.attach(() => writeAll(fromEditor(editor.state.doc, doc, preambleNow.current)));
     const detachCompiler = compiler.attach(() => {
       const layout = emptyLayout();
       const now = editor.state.doc;
-      const text = writeDocument(fromEditor(now, doc, preambleNow.current), layout);
+      const text = writeAll(fromEditor(now, doc, preambleNow.current), layout);
       return { text, layout, doc: now };
     });
     const changed = () => {
@@ -1110,10 +1111,14 @@ export function Window(props: {
     };
   }, [editor, addReferencesBlock, openReferences]);
   // What numbering needs from outside the document: the preamble's
-  // theorems and counters, and the .bbl of the last compile.
-  const countingNow = useMemo(() => counting(preamble), [preamble]);
+  // theorems and counters, its own files' included, and the .bbl of the last
+  // compile.
+  const wholeNow = useMemo(() => wholePreamble(preamble, doc.files), [preamble, doc]);
+  const countingNow = useMemo(() => counting(wholeNow), [wholeNow]);
+  // Where the title block is drawn from: a .sty only says how \title prints.
+  const titlesNow = useMemo(() => wholePreamble(preamble, doc.files?.filter((f) => f.path.endsWith('.tex'))), [preamble, doc]);
   // How the class prints the paper, for the page's headings and title block.
-  const lookNow = useMemo(() => lookOf(preamble), [preamble]);
+  const lookNow = useMemo(() => lookOf(wholeNow), [wholeNow]);
   // The title, authors and date set after \begin{document}, for the panel.
   const frontNow = useEditorState({ editor, selector: ({ editor: e }) => (e ? ((frontNode(e.state.doc)?.node.attrs.latex as string | undefined) ?? null) : null) });
   // `what` names the field or action, so each starts its own step of undo.
@@ -1126,9 +1131,9 @@ export function Window(props: {
     },
     [editor],
   );
-  const natbibNow = useMemo(() => natbibSetup(preamble), [preamble]);
-  const bstNow = styleIn(preamble);
-  const macrosNow = useMemo(() => macrosOf(preamble ?? ''), [preamble]);
+  const natbibNow = useMemo(() => natbibSetup(wholeNow), [wholeNow]);
+  const bstNow = styleIn(wholeNow);
+  const macrosNow = useMemo(() => macrosOf(wholeNow ?? ''), [wholeNow]);
   useEffect(() => {
     if (editor && !editor.isDestroyed) setNumbering(editor.view, { counting: countingNow, bbl: compile.bbl, natbib: natbibNow, bst: bstNow, macros: macrosNow });
   }, [editor, countingNow, compile.bbl, natbibNow, bstNow, macrosNow]);
@@ -1237,12 +1242,14 @@ export function Window(props: {
   useEffect(() => {
     if (!editor) return;
     const heard = ({ editor: e, transaction }: { editor: Editor; transaction: Transaction }) => {
-      if (preambleNow.current === null) return;
-      const missing = missingAfter(transaction, e.state.doc, preambleNow.current);
+      if (preambleNow.current === null || !transaction.docChanged) return;
+      // What a file the preamble brings in loads or defines is there too.
+      const whole = wholePreamble(preambleNow.current, doc.files)!;
+      const missing = missingAfter(transaction, e.state.doc, whole);
       // A theorem of a kind the preamble doesn't define gets its \newtheorem
       // line, and amsthm when it needs it (theorem.ts).
-      const thm = addTheoremLines(preambleNow.current, theoremEnvsAfter(transaction, e.state.doc, preambleNow.current));
-      if (thm.amsthm && !provides(thm.preamble, 'amsthm')) missing.push('amsthm');
+      const thm = addTheoremLines(preambleNow.current, theoremEnvsAfter(transaction, e.state.doc, whole));
+      if (thm.amsthm && !provides(whole, 'amsthm')) missing.push('amsthm');
       if (!missing.length && !thm.added.length) return;
       const next = addPackages(thm.preamble, missing);
       setPreamble(next);
@@ -1253,7 +1260,7 @@ export function Window(props: {
     };
     editor.on('transaction', heard);
     return () => void editor.off('transaction', heard);
-  }, [editor, setPreamble, showNote]);
+  }, [editor, doc, setPreamble, showNote]);
 
   // The last compile's errors, on their blocks.
   useEffect(() => {
@@ -1302,7 +1309,7 @@ export function Window(props: {
   useEffect(() => {
     if (!import.meta.env.DEV || !editor) return;
     const w = window as unknown as { currentTex?: () => string; qutexEditor?: Editor };
-    w.currentTex = () => writeDocument(fromEditor(editor.state.doc, doc, preambleNow.current));
+    w.currentTex = () => writeAll(fromEditor(editor.state.doc, doc, preambleNow.current));
     w.qutexEditor = editor;
     return () => {
       delete w.currentTex;
@@ -1361,7 +1368,7 @@ export function Window(props: {
     },
   });
   const columns = twoColumn(preamble, rawTexts ? [rawTexts] : []);
-  const search = useMemo(() => graphicsPath(preamble), [preamble]);
+  const search = useMemo(() => graphicsPath(wholeNow), [wholeNow]);
   // Part (b): the picks waiting, outlined on the page and under their
   // figures, kept beside the tags of what came in.
   const picking = gitStatus.picking;
@@ -1452,9 +1459,11 @@ export function Window(props: {
   const latexOf = (id: string): string | null => {
     if (!editor) return null;
     const layout = emptyLayout();
-    const text = writeDocument(fromEditor(editor.state.doc, doc, preambleNow.current), layout);
+    const text = writeAll(fromEditor(editor.state.doc, doc, preambleNow.current), layout);
     const b = layout.blocks.find((x) => x.id === id);
-    return b && b.from !== undefined && b.to !== undefined ? text.slice(b.from, b.to) : null;
+    if (!b || b.from === undefined || b.to === undefined) return null;
+    const { main, files } = unpack(text);
+    return (b.file ? (files.find((f) => f.path === b.file)?.text ?? '') : main).slice(b.from, b.to);
   };
   const showBlockMenu = (pos: number, x: number, y: number) => {
     if (editor) actions.showMenu(blockActions(editor, pos, latexOf, (t) => void actions.copyText(t)), x, y);
@@ -1573,7 +1582,7 @@ export function Window(props: {
           >
             {/* Before the text, so ⇧Tab from it gets there. */}
             {editor && <BlockTag editor={editor} sheet={sheet} show={showBlockMenu} />}
-            <PreambleContext.Provider value={preamble}>
+            <PreambleContext.Provider value={titlesNow}>
               <EditorContent editor={editor} className="blocks" />
             </PreambleContext.Provider>
             {editor && <AddAtEnd editor={editor} />}

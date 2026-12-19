@@ -4,9 +4,10 @@
 
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { Block, TexDocument } from '../src/latex/model.ts';
+import type { Block } from '../src/latex/model.ts';
 import { readDocument } from '../src/latex/read.ts';
 import { blockLatex, writeDocument } from '../src/latex/write.ts';
+import { allEdited, bare as data } from '../scripts/blocks.ts';
 
 const dir = new URL('./fixtures/', import.meta.url);
 const files = readdirSync(dir)
@@ -17,28 +18,6 @@ const files = readdirSync(dir)
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const bytes = (f: string) => readFileSync(new URL(f, dir));
 const load = (f: string) => decoder.decode(bytes(f));
-
-// A block's data, without what only the app or the file's layout knows. A
-// circuit or histogram written fresh is rewritten from its data, so it is no
-// longer edited by hand.
-// A theorem's own blocks the same way, and not the text at its end.
-function data(b: Block): unknown {
-  const { id: _id, source: _s, sourceBefore: _sb, ...rest } = b;
-  if (rest.kind === 'circuit' || rest.kind === 'histogram') delete rest.handEdited;
-  if (rest.kind === 'theorem') {
-    delete rest.trailing;
-    return { ...rest, blocks: rest.blocks.map(data) };
-  }
-  return rest;
-}
-
-// As if every block had been edited: each is written fresh from its data,
-// a theorem's own blocks too.
-const fresh = (b: Block): Block =>
-  ({ ...b, source: undefined, sourceBefore: undefined, ...(b.kind === 'theorem' && { blocks: b.blocks.map(fresh), trailing: undefined }) }) as Block;
-function allEdited(doc: TexDocument): TexDocument {
-  return { ...doc, blocks: doc.blocks.map(fresh) };
-}
 
 describe('the sample files', () => {
   it('include at least the files docs/SPEC.md asks for', () => {
@@ -306,8 +285,10 @@ describe('block data', () => {
     const bullets = find('list', 0);
     if (bullets.kind !== 'list') throw new Error();
     expect(bullets.list.style).toBe('bullet');
-    expect(bullets.list.items[1].children?.style).toBe('numbered');
-    expect(bullets.list.items[1].children?.items).toHaveLength(2);
+    const nested = bullets.list.items[1].blocks?.[0];
+    if (nested?.kind !== 'list') throw new Error();
+    expect(nested.list.style).toBe('numbered');
+    expect(nested.list.items).toHaveLength(2);
     const letters = find('list', 1);
     if (letters.kind !== 'list') throw new Error();
     expect(letters.list.style).toBe('lettered');

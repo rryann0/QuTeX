@@ -45,6 +45,7 @@ import { LabelRenames } from './labels.ts';
 import { SyncFlash } from './sync.ts';
 import { PrintedHeadings } from './printedHeadings.ts';
 import { GitMarks } from './gitMarks.ts';
+import { redrawMath } from './redraw.ts';
 
 // A block view's outer element carries what the CSS and the outline need:
 // the block's id, how it joins the block above, and its kind. Tiptap's React
@@ -61,7 +62,7 @@ function blockView(component: ComponentType<ReactNodeViewProps>, className: stri
     className: `block ${className}`,
     // The caption follows "Figure n:" on its line.
     ...(kind === 'figure' && { contentDOMElementTag: 'span' }),
-    ...(kind !== null && redraw),
+    ...(kind === 'equation' ? { update: redrawMath } : kind !== null && redraw),
     attrs: ({ node }) => ({
       'data-id': String(node.attrs.id ?? ''),
       'data-before': String(node.attrs.before),
@@ -73,8 +74,8 @@ function blockView(component: ComponentType<ReactNodeViewProps>, className: stri
 const VIEWS: Record<string, () => ReturnType<typeof ReactNodeViewRenderer>> = {
   equation: () => blockView(EquationView, 'b-eqblock', 'equation'),
   raw: () => blockView(RawView, 'b-raw'),
-  title: () => blockView(TitleView, 'b-title'),
-  front: () => blockView(FrontView, 'b-title'),
+  title: () => blockView(TitleView, 'b-title', 'redraw'),
+  front: () => blockView(FrontView, 'b-title', 'redraw'),
   circuit: () => blockView(CircuitView, 'b-circuit', 'figure'),
   histogram: () => blockView(HistogramView, 'b-histogram', 'figure'),
   image: () => blockView(ImageView, 'b-image', 'figure'),
@@ -85,9 +86,9 @@ const VIEWS: Record<string, () => ReturnType<typeof ReactNodeViewRenderer>> = {
   theorem: () => blockView(TheoremView, 'b-thm', 'theorem'),
   // Drawn again with its decorations: its toolbar.
   table: () => blockView(TableView, 'b-table', 'redraw'),
-  math: () => ReactNodeViewRenderer(MathView, { as: 'span', className: 'math' }),
-  // Drawn again with its decorations: the numbers and macros in it.
-  tex: () => ReactNodeViewRenderer(TexView, { as: 'span', className: 'tex', update: ({ updateProps }) => (updateProps(), true) }),
+  // Both drawn again with their decorations: the numbers and macros in them.
+  math: () => ReactNodeViewRenderer(MathView, { as: 'span', className: 'math', update: redrawMath }),
+  tex: () => ReactNodeViewRenderer(TexView, { as: 'span', className: 'tex', update: redrawMath }),
 };
 
 const withViews: AnyExtension[] = schemaExtensions.map((ext) =>

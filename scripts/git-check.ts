@@ -109,6 +109,9 @@ repo('paper.git', { 'main.tex': DOC, 'refs.bib': '@misc{a, title={A}}\n' });
 const CLASH_DOC =
   '\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\n\\section{First}\nAlpha paragraph here.\n\n\\section{Second}\nBeta paragraph here.\n\n' +
   '\\begin{figure}[ht]\n  \\centering\n  \\includegraphics[width=0.5\\linewidth]{fig.png}\n  \\caption{A figure.}\n\\end{figure}\n\n\\section{Third}\nGamma paragraph here.\n\\end{document}\n';
+const PARTS_DOC = '\\documentclass{article}\n\\begin{document}\n\\input{chapter}\n\nLast paragraph.\n\\end{document}\n';
+const CHAPTER = '\\section{Chapter}\nChapter paragraph.\n\nSecond chapter paragraph.\n';
+repo('parts.git', { 'main.tex': PARTS_DOC, 'chapter.tex': CHAPTER });
 const BIB = '@misc{a,\n  title = {A},\n}\n\n@misc{b,\n  title = {B},\n}\n';
 const [GREY, MINE_PNG, THEIRS_PNG] = [png(200, 200, 200), png(40, 90, 200), png(220, 120, 30)];
 repo('clash.git', { 'main.tex': CLASH_DOC, 'refs.bib': BIB });
@@ -504,6 +507,35 @@ try {
   check('…the server has the document as it is here', there === readFileSync(clashTex, 'utf8').trim(), there);
   check('…with every pick', there.includes('\\usepackage{braket}\n\\usepackage{amsmath}') && there.includes('Alpha, theirs.') && !there.includes('Beta') && there.includes('Delta, theirs.\n\nDelta, mine.'));
   check('…their reference and their picture', fileThere('clash.git', 'refs.bib').includes('{A, theirs}') && execFileSync('git', ['--git-dir', join(served, 'clash.git'), 'show', 'main:fig.png']).equals(THEIRS_PNG));
+
+  // ---- A document in several files (v0.5 step 7): one it brings in is sent,
+  // and a clash in it is picked in the Document panel ------------------------------
+  const partsDir = join(home, 'Documents', 'parts');
+  sh(['clone', '-q', join(served, 'parts.git'), partsDir]);
+  sh(['remote', 'set-url', 'origin', url('parts.git')], partsDir);
+  const partsTex = join(partsDir, 'main.tex');
+  await inPage(page, (q, [p, t]: string[]) => q.fake.put(p, t), [join(partsDir, 'chapter.tex'), CHAPTER]);
+  await openDoc(page, partsTex, PARTS_DOC);
+  check('the file it brings in is on the page', await waitFor(async () => (await page.locator('.ProseMirror h2').allInnerTexts()).join().includes('Chapter'), 5000));
+  await pressSync(page);
+  await typeInto(page, 'Chapter paragraph', ' Mine.');
+  theirChange('parts.git', 'main.tex', (t) => t.replace('Last paragraph.', 'Last paragraph, theirs.'));
+  await pressSync(page);
+  check('a change in a file it brings in is sent', await waitFor(async () => fileThere('parts.git', 'chapter.tex').includes('Chapter paragraph. Mine.'), 5000), fileThere('parts.git', 'chapter.tex'));
+  check('…and theirs in the document is tagged on its own block', await waitFor(async () => (await page.locator('.came-in').allInnerTexts()).join('|').includes('Last paragraph, theirs.') && (await page.locator('.came-in').count()) === 1, 5000), (await page.locator('.came-in').allInnerTexts()).join('|'));
+  theirChange('parts.git', 'chapter.tex', (t) => t.replace('Mine.', 'Theirs now.'));
+  await typeInto(page, 'Chapter paragraph', ' Mine too.');
+  await syncToClash(page);
+  if (!(await page.locator('.dp-picks').count())) await page.locator('.titlebar .docname').click();
+  const chapterPick = page.locator('.dp-pick').filter({ hasText: 'chapter.tex' });
+  check('a clash in that file waits in the Document panel', await waitFor(async () => (await chapterPick.count()) === 1, 5000));
+  await typeInto(page, 'Second chapter', ' Typed while it waited.');
+  await chapterPick.locator('button:has-text("Keep 127.0.0.1’s")').click();
+  const chapterNow = () => inPage(page, (q, p: string) => q.fake.files.get(p)?.text ?? '', join(partsDir, 'chapter.tex'));
+  check('Keep theirs changes that file and keeps what was typed since', await waitFor(async () => /Theirs now\./.test(await chapterNow()) && !/Mine too/.test(await chapterNow()) && (await chapterNow()).includes('Typed while it waited.'), 5000), await chapterNow());
+  check('…and the page shows it', await waitFor(async () => (await page.locator('.ProseMirror').innerText()).includes('Theirs now.'), 5000));
+  await pressSync(page);
+  check('Sync sends it', await waitFor(async () => fileThere('parts.git', 'chapter.tex') === readFileSync(join(partsDir, 'chapter.tex'), 'utf8').trim() && fileThere('parts.git', 'chapter.tex').includes('Theirs now.'), 5000), fileThere('parts.git', 'chapter.tex'));
 
   // ---- A Git folder QuTeX hasn't synced: its first Sync asks ------------------
   // Got with Git itself, so QuTeX has no record of syncing it.

@@ -371,16 +371,25 @@ struct Fetching {
 
 /// Compiles the document's text as the window shows it. `key` names its
 /// build folder (the file's path, or "sample"); `folder` is the document's
-/// folder, where TeX looks for the files it reads. How many files Tectonic
-/// has fetched goes to the window that asked.
+/// folder, where TeX looks for the files it reads; `files` are the ones it
+/// brings in that the window shows. How many files Tectonic has fetched goes
+/// to the window that asked.
 #[tauri::command]
-async fn compile<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>, key: String, name: String, folder: Option<String>, text: String) -> Result<compile::Compiled, String> {
+async fn compile<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    key: String,
+    name: String,
+    folder: Option<String>,
+    text: String,
+    files: Option<Vec<compile::InputFile>>,
+) -> Result<compile::Compiled, String> {
     let build = compile::build_dir(&cache_dir(&app)?, &key, &name);
     let engine = engine_now(&app)?;
     let label = window.label().to_string();
     tauri::async_runtime::spawn_blocking(move || {
         let fetching = |files: usize| drop(app.emit_to(label.as_str(), "tex-fetching", Fetching { key: key.clone(), files }));
-        compile::compile(&engine, &build, &name, folder.as_deref().map(Path::new), &text, compile::TIME_LIMIT, &fetching)
+        compile::compile(&engine, &build, &name, folder.as_deref().map(Path::new), &text, &files.unwrap_or_default(), compile::TIME_LIMIT, &fetching)
     })
     .await
     .map_err(|e| e.to_string())?

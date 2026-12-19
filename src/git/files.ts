@@ -2,9 +2,12 @@
 // it (his pick of 2026-12-15): the `.tex` itself, the `.bib` files its
 // \bibliography or \addbibresource names, the images \includegraphics names
 // (figures and Bloch spheres), and the files \input and \include bring in.
-// Read from the saved text, so raw LaTeX counts too. A name without an
+// Read from the saved text, so raw LaTeX counts too, and from that of the
+// files shown in the page with it (src/latex/inputs.ts). A name without an
 // extension is given with each extension TeX would try; the back end sends
 // only files that are there.
+
+import { unpack } from '../latex/inputs.ts';
 
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
 const resolve = (doc: string, name: string) => (name.startsWith('/') ? name : folderOf(doc) + name.replace(/^\.\//, ''));
@@ -16,7 +19,8 @@ const uncommented = (text: string) => text.replace(/(^|[^\\])%.*$/gm, '$1');
 const IMAGE_EXTS = ['.pdf', '.png', '.jpg', '.jpeg', '.eps'];
 
 export function docFiles(path: string, text: string): string[] {
-  const t = uncommented(text);
+  const { main, files } = unpack(text);
+  const t = [main, ...files.filter((f) => f.path.endsWith('.tex')).map((f) => f.text)].map(uncommented).join('\n');
   const out = new Set<string>([path]);
   const add = (name: string, exts: string[]) => {
     const n = name.trim();

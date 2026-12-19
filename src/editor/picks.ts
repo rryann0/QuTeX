@@ -10,7 +10,8 @@ import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { TexDocument } from '../latex/model.ts';
 import { readDocument, gapKind } from '../latex/read.ts';
-import { emptyLayout, writeDocument } from '../latex/write.ts';
+import { mainText, writeAll } from '../latex/inputs.ts';
+import { emptyLayout } from '../latex/write.ts';
 import { adoptBlocks, blockJSON, fromEditor } from './convert.ts';
 import { findBlock } from './sync.ts';
 import { inPlace, locate } from '../git/merge.ts';
@@ -22,13 +23,15 @@ import type { Pick, Picking } from '../git/docSync.ts';
 // that text isn't there any more (changed here since).
 export function blocksOf(pm: PMNode, doc: TexDocument, preamble: string | null, part: Part): string[] | null {
   const layout = emptyLayout();
-  const text = writeDocument(fromEditor(pm, doc, preamble), layout);
+  const now = fromEditor(pm, doc, preamble);
+  const text = mainText(writeAll(now, layout));
   const kept = inPlace(part);
   const at = locate(text, kept, part.at);
   if (at < 0) return null;
   const end = at + kept.length;
-  const ids = layout.blocks.filter((b) => b.from !== undefined && b.to! > at && b.from < end).map((b) => b.id);
-  return ids.length ? ids : null;
+  const ids = layout.blocks.filter((b) => !b.file && b.from !== undefined && b.to! > at && b.from < end).map((b) => b.id);
+  // With a line that brings in a file among them, it is picked in the card.
+  return ids.length && !now.blocks.some((b) => b.kind === 'file' && ids.includes(b.id)) ? ids : null;
 }
 
 // The other side's blocks, as read, for the place of the first.

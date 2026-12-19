@@ -145,6 +145,7 @@ my-paper.bib      from v0.3, when it cites something
 figures/          from v0.3, when it has histograms, Bloch spheres or images
 ```
 
+- A paper in several files (`\input{sections/intro}`) is one document in the window, and each file is saved in its own place ("Files a document brings in").
 - Each file is named after the document, so a paper can have a folder to itself and a course's homework can share one.
 - LaTeX's build files (`.aux`, `.log`, `.synctex.gz`) go to the app's cache folder (`~/Library/Caches/<app id>/builds/`), not next to the document.
 - The app opens any UTF-8 `.tex` file. Other encodings get a message, not a guess.
@@ -173,13 +174,13 @@ This is risk 1 in `docs/RESEARCH.md`. The file is split into the preamble (up to
    - `equation`, `equation*`, `align`, `align*`: an equation block;
    - `abstract`: an abstract block;
    - `acknowledgments`, `abstract*` and `IEEEkeywords`: the same block under its own name (v0.5 step 7);
-   - `itemize` or `enumerate`, with no options, exactly `[label=(\alph*)]`, or only enumitem's spacing settings (`nosep`, `leftmargin=*`; kept as read), whose items hold only the inline markup below and nested lists: a list block;
+   - `itemize` or `enumerate`, with no options, exactly `[label=(\alph*)]`, or only enumitem's spacing settings (`nosep`, `leftmargin=*`; kept as read), whose items hold the inline markup below, nested lists, labels of their own, and blocks (v0.5 step 7, "List"): a list block;
    - `figure` in exactly the shape the app writes: a figure block (v0.3);
    - anything else: a raw LaTeX block.
 3. `\[ … \]`: an equation block (kept as `\[ \]` until edited).
 4. `\section{…}`, `\subsection{…}`, `\subsubsection{…}` or their starred forms, with nothing after it but its `\label{…}`: a heading block. The label may also be in the title or alone on the next line, and the title may run over several lines (v0.5 step 7). A line starting with a sectioning command that doesn't fit (a short title in `[…]`, a comment after it, `\chapter`) becomes a raw LaTeX block of its own.
    `\paragraph{…}` starting a paragraph, its title on the same line and holding only the inline markup below, is a run-in title: the paragraph block keeps it and shows it in bold at the start of its first line, as LaTeX prints it (step 2). Any other `\paragraph` line becomes a raw LaTeX block of its own.
-5. `\maketitle` alone on a line: the title block.
+5. `\maketitle` alone on a line: the title block. `\input{…}` or `\include{…}` alone on a line: a block of its own, which shows the file in its place when it can (v0.5 step 7, "Files a document brings in").
 6. Any other lines are grouped into paragraphs at blank lines. One with text in it becomes a paragraph block; a command in it beyond the inline markup below is kept in its place as a piece of LaTeX (next paragraph). One of commands only (`\newpage`), a comment line, and one with a display, a definition or a page break in it become a raw LaTeX block.
 
 **Pieces of LaTeX in text (v0.5 step 7).** Until then one unknown command made its whole paragraph raw LaTeX. Now the command with its arguments, or a comment to the end of its line, is an inline piece (`tex`), and the text around it is text: `\SI{5}{\nano\second}`, `\footnote{…}`, the paper's own macros, `{\bf …}`, `\\`. The same holds in headings, captions, abstracts and list items; a table's cell is still kept whole, as it was. Whatever may be the command's argument belongs to it, past a space or a comment too (`\footnote {…}`): read as text it would lose its braces. A piece is written back as it was read. A piece shows as printed where that can be worked out (`src/latex/printed.ts`, as in a table's cell, with the preamble's macros); one that prints nothing in the line (a comment, a `\label`, a footnote) is a small tag; any other shows its LaTeX. A click or ↩ opens it to type; ↩, Esc or a click elsewhere closes it, and what was typed becomes text when the editor knows all of it. A brace left open keeps the typing out of the document. Accents (`\"{o}`), `\,` and `\-` are read as their characters, unless the preamble gives that name a meaning of its own (`\renewcommand{\v}` for a bold vector). An edited block writes accented letters as typed, or as commands where the preamble sets an encoding other than UTF-8 and in a chapter's own file that has none typed.
@@ -292,7 +293,7 @@ A paragraph may start with a run-in title (`runIn`, inline), shown in bold like 
 
 ### Equation (v0.1)
 
-`latex`, `numbered`, optional `label`, and `env`: `equation` (one line) or `align` (several lines). Shown with KaTeX. Typed in MathLive, with a LaTeX button that switches to typing the source in CodeMirror. If KaTeX can't draw it (a macro it doesn't know), the block shows the source and a note that it is drawn in the PDF (the second half left out when TeX reports an error on it).
+`latex`, `numbered`, optional `label`, and `env`: `equation` (one line) or `align` (several lines). Shown with KaTeX, with the commands the paper defines itself put in (`\newcommand`, `\def`, `\DeclareMathOperator`, `\DeclarePairedDelimiter`, from the preamble and from the paper's own `.sty` and `\input` files), and the commands of physics, dsfont and bbm that papers use most (`src/latex/mathCommands.ts`; v0.5 step 7). The file keeps the paper's own commands; only the drawing has them put in. Typed in MathLive, with a LaTeX button that switches to typing the source in CodeMirror. If KaTeX can't draw it (a macro it doesn't know), the block shows the source and a note that it is drawn in the PDF (the second half left out when TeX reports an error on it).
 
 ```latex
 Start from the uniform superposition
@@ -317,7 +318,14 @@ Unnumbered equations use `equation*` or `align*`. A new equation block joins the
 \end{enumerate}
 ```
 
-Bullets write `itemize`, numbers `enumerate`, letters `enumerate` with `[label=(\alph*)]` (and `\usepackage{enumitem}` in the preamble). A list item holding a paragraph break or a display, or its own label (`\item[(i)]`), makes the whole list a raw LaTeX block when read back.
+Bullets write `itemize`, numbers `enumerate`, letters `enumerate` with `[label=(\alph*)]` (and `\usepackage{enumitem}` in the preamble).
+
+Since v0.5 step 7 (round 2) an item may also have:
+
+- its own label, `\item[(i)]`, drawn in the marker's place as LaTeX prints it, and not counted by the numbers. It is changed in the list's toolbar (Item label; empty takes it off). ↩ at the end of such an item gives the new one the next label where there is one: (i) to (ii), (b) to (c), Step 1: to Step 2:.
+- more than a line of text: paragraphs, equations and other blocks after it, in the order the file has them. An equation inserted with the cursor in an item goes into that item. What QuTeX can't read there is raw LaTeX inside the item, and the rest of the list stays a list.
+
+`description` lists, and lists whose options set a label format other than (a), (b), (c), are still raw LaTeX.
 
 ### Raw LaTeX (v0.1)
 
@@ -706,6 +714,21 @@ Three panes' Selected block has "Table n", the cursor's row and column, Row ▾,
 
 The title bar's toolbar makes room for the Table button: its buttons are 23 px wide when it shows icons only (were 26), and the second row's buttons show icons only below about 790 wide (before, they kept their words down to 720, the window's narrowest). At 1470 the sample keeps its one row, with 10 px to spare as before.
 
+## Files a document brings in
+
+Built in v0.5 step 7, round 2 (his "do #4 as well"). A paper split over files, its main file full of `\input{sections/intro}` lines, opens as one document: each file's blocks stand where its `\input` line is, files in files too. Sections, equations, figures, theorems and citations are numbered across all of them, and the outline and the references menu list the whole. Files loaded in the preamble, and the paper's own `.sty` files beside it, are read for the commands, theorem kinds and packages they give, and never written.
+
+- Each block belongs to one file. Typing in it changes and saves that file alone; the others aren't touched, down to their dates. An unedited file is written back byte for byte, as a document is.
+- Where a file starts and ends is marked by a line across the page with its name (look A of round 2, his pick of 2026-12-18). A file inside another says so: "sections/algorithm.tex › sections/oracle.tex" where it starts, "End of sections/oracle.tex, back in sections/algorithm.tex" where it ends. A file that ends right where another starts, or where the outer one ends, has no end line of its own unless it is selected. The mark's ⋯ and right-click menu have Take File Out of Document (the `\input` line goes, the file stays on disk), Move Up, Move Down and Copy LaTeX.
+- A file's two ends stay together. A cut or deletion across one of them alone is refused, with a note saying why; one that covers the whole file takes the `\input` line out, and the file stays on disk.
+- TeX compiles what is in the window: text not saved yet goes to a copy of each file in the build folder, read before the document's own folder. Errors land on their block and name the file and its line ("sections/algorithm.tex, line 16"). Going between the PDF and the text works in every file.
+- A change by another app to any of the files is taken in as for the document itself, and the note or the question names the file.
+- Git sync sends all of them. A clash inside a brought-in file is settled block by block, as in the main one.
+
+What stays a plain `\input` line: a file outside the document's folder (`../`, or a full path), one that isn't a `.tex` (`.bbl`, `.tikz`), the second use of the same file, one with its own `\begin{document}`, an empty or missing one, and an `\input` inside an environment. An `\input{…}` typed in QuTeX shows its file the next time the document is opened.
+
+How it works (`src/latex/inputs.ts`, `src/file/inputs.ts`): the document and its files travel between disk and window as one text, so saving, undo, recovery copies and Git compare one thing. Line numbers are counted as if each file's text stood where its `\input` is, so the PDF's record and the errors needed a map and nothing else.
+
 ## Compiling
 
 - v0.1 runs `latexmk -pdf` with the installed TeX (pdfLaTeX). A Mac app doesn't get the terminal's PATH, so the app also looks in `/Library/TeX/texbin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/texbin`. Built in step 4.
@@ -713,7 +736,7 @@ The title bar's toolbar makes room for the Table button: its buttons are 23 px w
 - When: as the document opens, a second after typing stops, and at once on ⌘↩, File > Compile or the toolbar's Compile. One compile at a time; one asked for during a compile starts when it ends.
 - The PDF is copied next to the `.tex` once the text it was made from is the text in the file: at once with autosave, at ⌘S with autosave off. The sample (not a file) gets no PDF beside it.
 - The toolbar says where the PDF stands: Compiling…, PDF up to date, PDF out of date (edited since), N errors, Couldn't compile (TeX stopped without an error in its log; pressing it says why) or No TeX found. The status bar names TeX ("pdfLaTeX, TeX Live 2026"), the last compile's time, the error count and the PDF's pages.
-- Errors: the log is read (`-file-line-error`, long lines), and each error is put on the block whose lines it names, from where each block sits in the file the app wrote. An error on the blank line after a block belongs to that block. The block gets a red outline, the same shape as the selected block's blue one, and TeX's message under it with the command it didn't know and the line (decision of 2026-12-05). Errors in the preamble, at `\end{document}`, in a file read with `\input`, or with no line are listed only in the toolbar: pressing the error count lists every error with where it is, and picking one goes to its block. The last PDF made without errors stays in view; before there is one, the PDF pane says "The PDF appears once TeX’s errors are fixed."
+- Errors: the log is read (`-file-line-error`, long lines), and each error is put on the block whose lines it names, from where each block sits in the file the app wrote. An error on the blank line after a block belongs to that block. The block gets a red outline, the same shape as the selected block's blue one, and TeX's message under it with the command it didn't know and the line (decision of 2026-12-05). Errors in the preamble, at `\end{document}`, in a file that isn't shown in the document, or with no line are listed only in the toolbar: pressing the error count lists every error with where it is, and picking one goes to its block. The last PDF made without errors stays in view; before there is one, the PDF pane says "The PDF appears once TeX’s errors are fixed."
 - Without TeX (since v0.4 step 2, only when Settings picks the installed TeX and there is none): the toolbar and the PDF pane say so, and pressing either asks whether to open MacTeX's page (https://www.tug.org/mactex/) in the browser.
 - The PDF: drawn by pdf.js, fit to the pane's width (zoom 50% to 200% at the top right), with the page shown. A new PDF replaces each page once drawn, so the pane doesn't flash, and the scroll position stays. In Page it opens in its own window (Open PDF), which follows the file shown and each new PDF.
 - Circuits compile on their own for their picture in the block, kept until they change, so typing never waits on TikZ (see "Circuit"; built in v0.2 step 2).

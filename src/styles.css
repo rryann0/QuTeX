@@ -909,6 +909,33 @@ ol.b-list ol.b-list ol.b-list ol.b-list > li::before {
 ol.b-list[data-style='lettered'] > li::before {
   content: '(' counter(item, lower-alpha) ')' !important;
 }
+/* An item's own label, \item[(i)], drawn in the marker's place; it doesn't
+   count. One wider than the markers' column pushes its item's text in. */
+.b-list > li[data-label] {
+  counter-increment: none;
+  grid-template-columns: fit-content(50%) 1fr;
+}
+.b-list > li[data-label]::before {
+  content: none !important;
+}
+.b-list li > .li-label {
+  min-width: 26px;
+  grid-column: 1;
+  grid-row: 1;
+  text-align: right;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.li-label code {
+  font: 13px var(--mono);
+}
+/* What comes after an item's first paragraph, as in a theorem. */
+.b-list li > .block ~ .block[data-before='paragraph'] {
+  margin-top: 8px;
+}
+.b-list li > .block ~ .block[data-before='join'] {
+  margin-top: 2px;
+}
 /* Room at the top of the selected list for its toolbar. */
 .ProseMirror > .b-list.selected {
   padding-top: 48px;
@@ -928,6 +955,29 @@ ol.b-list[data-style='lettered'] > li::before {
   border-radius: 8px;
   user-select: none;
   -webkit-user-select: none;
+}
+.block-toolbar .field {
+  position: relative;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 0 4px 0 6px;
+  white-space: nowrap;
+}
+.block-toolbar .field input[type='text'] {
+  width: 84px;
+  height: 26px;
+}
+.block-toolbar .field .field-problem {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 260px;
+  white-space: normal;
+  padding: 6px 8px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
 }
 .block-toolbar.floating {
   position: absolute;
@@ -5145,7 +5195,7 @@ canvas.clash-picture {
 
 /* ---- v0.5 step 7: LaTeX kept in a line of text (TexView.tsx). Drawn, it
    reads as the text around it; what prints nothing there is a small grey tag;
-   what can't be drawn, its LaTeX. Round 1 shows two looks (src/looks/tex.ts). */
+   what can't be drawn, its LaTeX. */
 .tex-piece {
   cursor: text;
   border-radius: 3px;
@@ -5181,20 +5231,56 @@ canvas.clash-picture {
   border-color: var(--danger);
   outline-color: var(--danger);
 }
-/* Look B: every piece marked. */
-[data-tex-look='b'] .tex-piece[data-look='drawn'] {
-  border-radius: 0;
-  border-bottom: 1px dotted var(--k-raw);
+
+/* ---- The files a document brings in (files.ts) ---- */
+/* A line across the page where a file starts, with its name, and one where
+   it ends and the file that brings it in goes on. */
+.b-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 12px/1.4 var(--ui);
+  color: var(--muted);
+  cursor: default;
 }
-[data-tex-look='b'] .tex-piece[data-look='tag'] {
-  width: 5px;
-  height: 0.8em;
-  padding: 0;
+.b-file::after {
+  content: '';
+  flex: 1;
+  order: 2;
+  height: 1px;
+  background: var(--line-strong);
+}
+/* [data-edge] outweighs the space after a selected block, so selecting the
+   block above doesn't move the page. */
+.ProseMirror > .b-file.block[data-before][data-edge] {
+  margin-top: 24px;
+}
+.ProseMirror > .b-file[data-edge] + .block[data-before] {
+  margin-top: 16px;
+}
+.ProseMirror > .b-file.selected {
+  outline-offset: 4px;
+}
+/* A file inside another (data-in, files.ts): "outer.tex › inner.tex" where it
+   starts, "End of inner.tex, back in outer.tex" where it ends. */
+.b-file[data-in]::before {
+  content: attr(data-in) ' ›';
+  min-width: 0;
+  margin-right: -6px;
   overflow: hidden;
-  color: transparent;
-  border: 0;
-  border-radius: 1px;
-  background: var(--k-raw);
-  opacity: 0.55;
-  vertical-align: -0.05em;
+  text-overflow: ellipsis;
+  white-space: pre;
+  font-weight: 400;
+}
+.b-file[data-in][data-edge='end']::before {
+  content: ', back in ' attr(data-in);
+  order: 1;
+  margin: 0 0 0 -10px;
+}
+/* A file that ends where another starts or the outer one ends: that one's
+   line says enough. */
+.ProseMirror > .b-file[data-edge='end']:not(.selected):has(+ .b-file) {
+  height: 0;
+  margin-top: 0;
+  overflow: hidden;
 }

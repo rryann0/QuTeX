@@ -15,6 +15,7 @@
 // block sits in it; the app gives it the builder (backend.ts) and the file.
 
 import { fileName } from '../file/backend.ts';
+import { unpack } from '../latex/inputs.ts';
 import type { Layout } from '../latex/write.ts';
 import { NO_TEX_INFO } from './backend.ts';
 import type { Builder, TexInfo } from './backend.ts';
@@ -26,7 +27,7 @@ import type { PlacedError } from './place.ts';
 export const COMPILE_DELAY = 1000;
 
 export interface Snapshot {
-  text: string;
+  text: string; // with the files it brings in (src/latex/inputs.ts)
   layout: Layout;
   doc?: unknown; // the editor's document it was written from
 }
@@ -239,12 +240,15 @@ export class Compiler {
     this.firstFetch = this.tex.engine === 'tectonic' && !this.tex.ready;
     this.fetching = this.firstFetch ? 0 : null;
     this.update();
+    const { main, files: brought } = unpack(snap.text);
+    const inputs = brought.filter((f) => f.path.endsWith('.tex'));
     try {
       const done = await this.builder.compile({
         key: path ?? 'sample',
         name: path ? fileName(path) : name,
         folder: path ? folderOf(path) : null,
-        text: snap.text,
+        text: main,
+        ...(inputs.length > 0 && { files: inputs }),
       });
       if (this.closed) return;
       this.compiledText = snap.text;

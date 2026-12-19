@@ -17,7 +17,7 @@ import type { PdfAsk } from '../pdfLink.ts';
 import { followSetting, onFollowChange, setFollowSetting } from '../settings.ts';
 import { boxesOf, endBefore } from '../sync/boxes.ts';
 import type { Placing } from '../sync/boxes.ts';
-import { blockAtLine, keepFor, linesOf } from '../sync/lines.ts';
+import { asOneFile, blockAtLine, keepFor, linesOf } from '../sync/lines.ts';
 import type { PaneSync, PdfMark, PdfSpot } from '../sync/marks.ts';
 import { textIn } from '../sync/pdfText.ts';
 import { gunzip, lineAt, readSynctex, tagOf } from '../sync/synctex.ts';
@@ -25,6 +25,7 @@ import type { PageRect, Synctex } from '../sync/synctex.ts';
 import { loadPdf } from './PdfView.tsx';
 import { headingKey, setPrinted } from '../editor/printed.ts';
 import { restyledHeadings } from '../latex/headingStyle.ts';
+import { unpack, wholePreamble } from '../latex/inputs.ts';
 import { cutOut, lineSpan, textArea } from '../sync/cut.ts';
 import type { ReadPdf } from './PdfView.tsx';
 
@@ -89,7 +90,7 @@ export function useSync(opts: {
           .then((text) => {
             const sync = readSynctex(text);
             const tag = tagOf(sync, source);
-            return tag === null ? null : { pdf: p, sync, tag };
+            return tag === null ? null : { pdf: p, sync: asOneFile(sync, tag, source, p.layout!), tag };
           })
           .catch(() => null);
         records.current.set(p.serial, got);
@@ -131,7 +132,8 @@ export function useSync(opts: {
   useEffect(() => {
     if (!editor || !pdf?.layout || !(pdf.doc instanceof PMNode)) return;
     const { layout, doc: compiled } = pdf;
-    const restyled = restyledHeadings((pdf.text ?? '').split('\\begin{document}')[0]);
+    const { main, files } = unpack(pdf.text ?? '');
+    const restyled = restyledHeadings(wholePreamble(main.split('\\begin{document}')[0], files)!);
     const keys = new Map<string, string>();
     for (const { id } of [...layout.blocks, ...(layout.inner ?? [])]) {
       const node = findBlock(compiled, id)?.node;

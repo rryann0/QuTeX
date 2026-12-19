@@ -38,7 +38,7 @@ import type { DocGit, GitApi, Login, Problem, Synced } from './api.ts';
 import { blockChanges, cameText, commitMessage, startMessage } from './changes.ts';
 import { applyPick, changedBy, mergeFile } from './merge.ts';
 import type { Choice, Part } from './merge.ts';
-import { readDocument } from '../latex/read.ts';
+import { readAll, unpack } from '../latex/inputs.ts';
 import { counted } from './status.ts';
 import { docFiles } from './files.ts';
 import { readLink } from './remote.ts';
@@ -592,11 +592,15 @@ export class DocSync {
   private async pickInFile(path: string, item: Pick, choice: Choice): Promise<boolean> {
     const docRel = this.git ? relTo(this.git.root, path) : null;
     const isDoc = docRel === item.file;
-    const text = isDoc ? (this.session.savedText() ?? '') : (this.texts.get(item.file) ?? '');
+    // A file the page shows with the document is this window's to save too.
+    const saved = unpack(this.session.savedText() ?? '');
+    const folder = docRel?.slice(0, docRel.lastIndexOf('/') + 1) ?? '';
+    const shown = saved.files.find((f) => folder + f.path === item.file);
+    const text = isDoc ? saved.main : (shown?.text ?? this.texts.get(item.file) ?? '');
     const next = applyPick(text, item.part, choice);
     if (next === null) return false;
     const gone = item.part.region === 'whole' && choice === 'delete';
-    if (isDoc) await this.session.withFile((p) => this.api.writeFile(p, item.file, next));
+    if (isDoc || shown) await this.session.withFile((p) => this.api.writeFile(p, item.file, gone ? null : next));
     else await this.api.writeFile(path, item.file, gone ? null : next);
     this.texts.set(item.file, next);
     return true;
@@ -668,7 +672,7 @@ function figureUses(text: string, dir: string, rel: string): string | null {
     }
     return out.join('/');
   };
-  for (const b of readDocument(text).blocks) {
+  for (const b of readAll(text).blocks) {
     if (b.kind !== 'image') continue;
     const at = norm(dir ? `${dir}/${b.path}` : b.path);
     if (rel === at || rel.startsWith(`${at}.`)) return b.path;

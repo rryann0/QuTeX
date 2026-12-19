@@ -86,7 +86,7 @@ function info(choice: string | null) {
 // Compiles in one build folder take turns, as in the app.
 const turns = new Map<string, Promise<unknown>>();
 
-type Request = { key: string; name: string; folder: string | null; text: string; choice?: string };
+type Request = { key: string; name: string; folder: string | null; text: string; files?: { path: string; text: string }[]; choice?: string };
 
 function compile(req: Request, build = buildDir(req.key, req.name)): Promise<object> {
   const engine = engineFor(req.choice);
@@ -94,6 +94,21 @@ function compile(req: Request, build = buildDir(req.key, req.name)): Promise<obj
   const turn = (turns.get(build) ?? Promise.resolve()).then(() => (engine === 'tectonic' ? compileTectonic(req, build) : compileNow(req, build)));
   turns.set(build, turn.catch(() => {}));
   return turn;
+}
+
+// The files the document brings in, as the page has them (compile.rs:
+// write_files).
+function writeFiles(build: string, name: string, files: { path: string; text: string }[] = []) {
+  const list = join(build, 'qutex-files.txt');
+  const below = (p: string) => p.endsWith('.tex') && p !== name && p.split('/').every((s) => s && s !== '.' && s !== '..');
+  const old = existsSync(list) ? readFileSync(list, 'utf8').split('\n') : [];
+  for (const p of old) if (below(p)) rmSync(join(build, p), { force: true });
+  const kept = files.filter((f) => below(f.path));
+  writeFileSync(list, kept.map((f) => f.path).join('\n'));
+  for (const f of kept) {
+    mkdirSync(dirname(join(build, f.path)), { recursive: true });
+    writeFileSync(join(build, f.path), f.text);
+  }
 }
 
 // ---- Tectonic (tectonic.rs) ----
@@ -117,6 +132,7 @@ function tectonicRun(req: Request, build: string, root: string): Promise<object>
   mkdirSync(build, { recursive: true });
   const tex = join(build, req.name);
   writeFileSync(tex, req.text);
+  writeFiles(build, req.name, req.files);
   const stem = req.name.replace(/\.tex$/, '');
   for (const ext of ['log', 'pdf', 'bbl', 'synctex.gz']) if (existsSync(join(build, `${stem}.${ext}`))) unlinkSync(join(build, `${stem}.${ext}`));
   const extra = prepareTectonic(root);
@@ -208,12 +224,13 @@ function show(build: string, stem: string): string | null {
 
 // ---- latexmk ----
 
-function compileNow(req: { name: string; folder: string | null; text: string }, build: string): Promise<object> {
+function compileNow(req: Pick<Request, 'name' | 'folder' | 'text' | 'files'>, build: string): Promise<object> {
   const latexmk = find('latexmk');
   if (!latexmk) return Promise.reject(new Error("TeX isn’t installed."));
   mkdirSync(build, { recursive: true });
   const tex = join(build, req.name);
   writeFileSync(tex, req.text);
+  writeFiles(build, req.name, req.files);
   const stem = req.name.replace(/\.tex$/, '');
   const printed = join(build, 'latexmk-output.txt');
   const out = openSync(printed, 'w');

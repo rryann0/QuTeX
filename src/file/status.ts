@@ -38,7 +38,7 @@ export function saveLine(s: Status): SaveLine {
       detail: p.message,
     };
   if (s.path === null) return { text: 'Sample, not saved: ⌘S saves a copy', warn: false };
-  if (s.reloaded && !s.dirty) return { text: `Reloaded: ${s.name} was changed in another app`, warn: false };
+  if (s.reloaded && !s.dirty) return { text: `Reloaded: ${s.reloaded} was changed in another app`, warn: false };
   if (s.autosave) return { text: 'Saved automatically', warn: false };
   return { text: s.dirty ? 'Not saved: ⌘S saves' : 'Saved', warn: false };
 }

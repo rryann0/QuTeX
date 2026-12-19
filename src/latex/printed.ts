@@ -6,6 +6,8 @@
 // KaTeX where it is shown) and \ref and \cite (their numbers, from the
 // editor). Anything else gives null, and the cell shows its LaTeX as code.
 
+import { packageCommands, paired } from './mathCommands.ts';
+
 export type Style = 'bold' | 'italic' | 'slanted' | 'upright' | 'medium' | 'tt' | 'sc' | 'sf' | 'rm' | 'underline' | 'sup' | 'sub';
 export type Size = 'tiny' | 'scriptsize' | 'footnotesize' | 'small' | 'normalsize' | 'large' | 'Large' | 'LARGE' | 'huge' | 'Huge';
 
@@ -28,21 +30,35 @@ export interface Macro {
   args: number;
   optional?: string; // the first argument's default, when it is optional
   body: string;
+  // A command that reads its arguments its own way (mathCommands.ts): what it
+  // stands for, or null to leave it as it is.
+  run?: (read: Args) => string | null;
 }
 export type Macros = Map<string, Macro>;
+
+// What a command finds after it, each taken off in turn.
+export interface Args {
+  star: () => boolean;
+  opt: () => string | null;
+  arg: () => string | null; // a brace group's inside, or one token
+  braced: () => string | null; // a brace group's inside, if one is next
+  delimited: () => [open: string, inside: string, close: string] | null; // (x), [x], {x} or |x|
+}
 
 // ---- The preamble's own macros ---------------------------------------------------
 
 // The macros the preamble defines with \newcommand, \renewcommand,
-// \providecommand, \def (without parameters) and \DeclareMathOperator.
+// \providecommand, \def, \DeclareMathOperator and mathtools'
+// \DeclarePairedDelimiter, after those of the packages it loads that the
+// editor knows (mathCommands.ts).
 export function macrosOf(preamble: string): Macros {
-  const out: Macros = new Map();
   const s = preamble.replace(/(^|[^\\])%.*$/gm, '$1');
-  const re = /\\(?:(?:(?:re)?new|provide)command\*?|DeclareRobustCommand\*?)\s*(?:\{\s*\\([A-Za-z]+)\s*\}|\\([A-Za-z]+))|\\def\s*\\([A-Za-z]+)(?=\s*\{)|\\DeclareMathOperator(\*?)\s*\{\s*\\([A-Za-z]+)\s*\}/g;
+  const out = packageCommands(s);
+  const re = /\\(?:(?:(?:re)?new|provide)command\*?|DeclareRobustCommand\*?)\s*(?:\{\s*\\([A-Za-z]+)\s*\}|\\([A-Za-z]+))|\\def\s*\\([A-Za-z]+)((?:#\d)*)(?=\s*\{)|\\DeclareMathOperator(\*?)\s*\{\s*\\([A-Za-z]+)\s*\}|\\DeclarePairedDelimiter\s*\{?\s*\\([A-Za-z]+)\s*\}?/g;
   for (const m of s.matchAll(re)) {
     let i = m.index + m[0].length;
-    const name = m[1] ?? m[2] ?? m[3] ?? m[5];
-    let args = 0;
+    const name = m[1] ?? m[2] ?? m[3] ?? m[6] ?? m[7];
+    let args = (m[4] ?? '').length / 2;
     let optional: string | undefined;
     if (m[1] || m[2]) {
       const n = /^\s*\[(\d)\]/.exec(s.slice(i));
@@ -64,7 +80,10 @@ export function macrosOf(preamble: string): Macros {
     const end = braceEnd(s, start);
     if (end < 0) continue;
     const body = s.slice(start + 1, end);
-    out.set(name, m[5] ? { args: 0, body: `\\operatorname${m[4]}{${body}}` } : { args, optional, body });
+    if (m[7]) {
+      const close = argAt(s, end + 1);
+      if (close) out.set(name, paired(body, close.text));
+    } else out.set(name, m[6] ? { args: 0, body: `\\operatorname${m[5]}{${body}}` } : { args, optional, body });
   }
   return out;
 }
@@ -88,6 +107,22 @@ function bracketEnd(s: string, open: number): number {
     else if (s[j] === '{') depth++;
     else if (s[j] === '}') depth--;
     else if (s[j] === ']' && depth === 0) return j;
+  }
+  return -1;
+}
+
+// The `close` that ends the bracket at `open` (others of its kind inside it
+// are counted, and what is in braces isn't looked at), or -1.
+function closing(s: string, open: number, close: string): number {
+  if (s[open] === '{') return braceEnd(s, open);
+  let depth = 0;
+  for (let j = open + 1; j < s.length; j++) {
+    if (s[j] === '\\') j++;
+    else if (s[j] === '{') {
+      j = braceEnd(s, j);
+      if (j < 0) return -1;
+    } else if (s[j] === close && depth-- === 0) return j;
+    else if (s[j] === s[open]) depth++;
   }
   return -1;
 }
@@ -117,6 +152,9 @@ function optAt(s: string, i: number): { text: string; next: number } | null {
   return end < 0 ? null : { text: s.slice(j + 1, end), next: end + 1 };
 }
 
+// Two pieces side by side: \lvert and then j stay a command and a letter.
+const beside = (a: string, b: string) => (/^[A-Za-z]/.test(b) && /(?<!\\)(?:\\\\)*\\[A-Za-z]+$/.test(a.slice(-60)) ? `${a} ${b}` : a + b);
+
 // The text with the preamble's macros put in, or null when that runs away
 // (a macro that calls itself).
 export function expandMacros(src: string, macros: Macros): string | null {
@@ -141,6 +179,35 @@ export function expandMacros(src: string, macros: Macros): string | null {
         continue;
       }
       let j = i + hit[0].length;
+      if (def.run) {
+        const take = (a: { text: string; next: number } | null) => {
+          if (a) j = a.next;
+          return a && a.text;
+        };
+        const next = () => /^\s*/.exec(s.slice(j))![0].length + j;
+        const stands = def.run({
+          star: () => s[j] === '*' && !!++j,
+          opt: () => take(optAt(s, j)),
+          arg: () => take(argAt(s, j)),
+          braced: () => (s[next()] === '{' ? take(argAt(s, j)) : null),
+          delimited: () => {
+            const at = next();
+            const close = { '(': ')', '[': ']', '{': '}', '|': '|' }[s[at]];
+            const end = close ? closing(s, at, close) : -1;
+            if (end < 0) return null;
+            j = end + 1;
+            return [s[at], s.slice(at + 1, end), close!];
+          },
+        });
+        out = beside(out, stands ?? hit[0]);
+        if (stands === null) i += hit[0].length;
+        else {
+          if (/^[A-Za-z]/.test(s.slice(j, j + 1))) out = beside(out, 'x').slice(0, -1);
+          i = j;
+          changed = true;
+        }
+        continue;
+      }
       const args: string[] = [];
       for (let k = 0; k < def.args; k++) {
         if (k === 0 && def.optional !== undefined) {
@@ -154,10 +221,12 @@ export function expandMacros(src: string, macros: Macros): string | null {
         args.push(a.text);
         j = a.next;
       }
-      out += def.body.replace(/#(\d)/g, (_all, n: string) => args[Number(n) - 1] ?? '');
+      const body = def.body.split(/#(\d)/).reduce((a, part, k) => beside(a, k % 2 ? (args[Number(part) - 1] ?? '') : part), '');
+      out = beside(out, body);
       // A macro named by letters eats the space after it, as TeX does.
       if (def.args === 0 && /^ +[A-Za-z]/.test(s.slice(j))) out += ' ';
       while (def.args === 0 && s[j] === ' ') j++;
+      if (/^[A-Za-z]/.test(s.slice(j, j + 1))) out = beside(out, 'x').slice(0, -1);
       i = j;
       changed = true;
     }
@@ -167,6 +236,50 @@ export function expandMacros(src: string, macros: Macros): string | null {
   }
   return null;
 }
+
+// ---- Math, for KaTeX ---------------------------------------------------------------
+
+// Math as KaTeX can draw it: the paper's commands put in, siunitx's numbers
+// and units as plain math, and a few names KaTeX has under another name.
+const ALIASES: Record<string, string> = { mathds: '\\mathbb', mathbbm: '\\mathbb', openone: '\\mathbb{1}', ensuremath: ' ', xspace: ' ', textup: '\\text', textnormal: '\\text' };
+const NEEDS_WORK = new RegExp(`\\\\(?:${Object.keys(ALIASES).join('|')}|SI|si|num|unit|qty|ang|SIrange|qtyrange|numrange)(?![A-Za-z])`);
+export function mathSource(latex: string, macros: Macros): string {
+  const src = expandMacros(latex, macros) ?? latex;
+  if (!NEEDS_WORK.test(src)) return src;
+  let out = '';
+  for (let i = 0; i < src.length; ) {
+    const m = src[i] === '\\' ? /^\\([A-Za-z]+|[^])/.exec(src.slice(i)) : null;
+    if (!m) {
+      out += src[i++];
+      continue;
+    }
+    let next = i + m[0].length;
+    const take = (a: { text: string; next: number } | null) => {
+      if (a) next = a.next;
+      return a?.text ?? null;
+    };
+    let si: Printed[] | null = null;
+    try {
+      si = siunitx(m[1], () => take(argAt(src, next)) ?? stop(), () => take(optAt(src, next)));
+    } catch {
+      next = i + m[0].length; // not one siunitx prints: as it stands
+    }
+    out += si ? `{${siMath(si)}}` : Object.hasOwn(ALIASES, m[1]) ? ALIASES[m[1]] : m[0];
+    i = next;
+  }
+  return out;
+}
+const siMath = (list: Printed[]): string =>
+  list
+    .map((p) => {
+      if (typeof p === 'string') return /^[\d.,+\-−±×() ]*$/.test(p) ? p.replace(/−/g, '-') : `\\text{${p.replace(/[%#&_$]/g, '\\$&')}}`;
+      if ('math' in p) return p.math;
+      if ('space' in p) return '\\,';
+      if (!('children' in p)) return '';
+      const inside = siMath(p.children);
+      return 'style' in p && p.style === 'sup' ? `^{${inside}}` : 'style' in p && p.style === 'sub' ? `_{${inside}}` : inside;
+    })
+    .join('');
 
 // ---- What prints ------------------------------------------------------------------
 

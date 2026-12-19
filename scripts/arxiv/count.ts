@@ -9,7 +9,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { readDocument } from '../../src/latex/read.ts';
-import type { Block } from '../../src/latex/model.ts';
+import { innerBlocks, type Block } from '../../src/latex/model.ts';
 import { findEnvEnd, readEnvName } from '../../src/latex/scan.ts';
 import { readTableWhy } from '../../src/latex/table.ts';
 
@@ -87,6 +87,11 @@ function countWords(blocks: Block[], paper: string) {
     }
     const n = wordsIn(b.source ?? '');
     words.all += n;
+    for (const x of innerBlocks(b)) {
+      if (x.kind !== 'raw') continue;
+      words.raw += wordsIn(x.latex);
+      t.rawWords.add('in a list', paper, wordsIn(x.latex));
+    }
     if (b.kind !== 'raw') continue;
     words.raw += n;
     t.rawWords.add(/^\\begin\{[^}]+\}/.exec(b.latex.trimStart())?.[0] ?? 'text and commands', paper, n);

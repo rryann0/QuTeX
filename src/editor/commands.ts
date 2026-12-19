@@ -7,6 +7,7 @@ import { AllSelection, NodeSelection, Selection, TextSelection } from '@tiptap/p
 import type { EditorState } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { liftListItem, sinkListItem, splitListItem } from '@tiptap/pm/schema-list';
+import { nextItemLabel } from '../latex/itemLabel.ts';
 import { newId } from '../latex/model.ts';
 import type { ListStyle } from '../latex/model.ts';
 import { currentKey, currentTopPos, startInlineMath, storageOf } from './plugins.ts';
@@ -101,7 +102,13 @@ export function insertBlock(editor: Editor, kind: InsertKind, latex = '') {
   let from: number;
   let to: number;
   if (sel.$from.depth === 0) from = to = sel instanceof NodeSelection ? sel.to : sel.from;
-  else {
+  else if ((kind === 'equation' || kind === 'raw') && itemAt(state)) {
+    // In a list's item: after the cursor's line, in the item. An empty line
+    // goes, unless it is the item's first, which every item has.
+    const d = itemAt(state)!.depth + 1;
+    from = to = sel.$from.after(d);
+    if (sel.$from.index(d - 1) > 0 && sel.$from.node(d).type.name === 'paragraph' && !sel.$from.node(d).content.size) from = sel.$from.before(d);
+  } else {
     const top = sel.$from.node(1);
     const start = sel.$from.before(1);
     if (top.type.name === 'paragraph' && top.content.size === 0) [from, to] = [start, start + top.nodeSize];
@@ -167,7 +174,7 @@ export function indentItem(view: EditorView): boolean {
     const inner = listAt(view.state.apply(tr));
     if (inner && inner.depth > outer.depth && inner.node.childCount === 1) {
       const style = outer.node.attrs.style === 'bullet' ? 'bullet' : 'numbered';
-      tr.setNodeMarkup(tr.mapping.map(inner.pos), undefined, { ...inner.node.attrs, style });
+      tr.setNodeMarkup(tr.mapping.map(inner.pos), undefined, { ...inner.node.attrs, style, before: 'join' });
     }
     view.dispatch(tr);
     done = true;
@@ -176,7 +183,42 @@ export function indentItem(view: EditorView): boolean {
 }
 
 export const outdentItem = (view: EditorView): boolean => liftListItem(itemType(view.state))(view.state, view.dispatch);
-export const splitItem = (view: EditorView): boolean => splitListItem(itemType(view.state))(view.state, view.dispatch);
+
+// ↩ in an item: what follows the cursor is the next item, with the next label
+// when this one has its own. On an empty line after something else in the
+// item (an equation), that line is the next item.
+export function splitItem(view: EditorView): boolean {
+  const { state } = view;
+  const item = itemAt(state);
+  const label = item?.node.attrs.label as string | null | undefined;
+  const attrs = label == null ? undefined : { label: nextItemLabel(label, item!.above) };
+  const { $from, empty } = state.selection;
+  if (item && empty && $from.depth === item.depth + 1 && $from.parent.content.size === 0 && $from.index(-1) > 0 && $from.indexAfter(-1) === item.node.childCount) {
+    view.dispatch(state.tr.split($from.before(), 1, [{ type: itemType(state), attrs }]).scrollIntoView());
+    return true;
+  }
+  return splitListItem(itemType(state), attrs)(state, view.dispatch);
+}
+
+// The item holding the cursor, and the label of the one above it.
+function itemAt(state: EditorState): { node: PMNode; pos: number; depth: number; above: string | null } | null {
+  const { $from } = state.selection;
+  for (let d = $from.depth; d > 0; d--) {
+    if ($from.node(d).type.name !== 'listItem') continue;
+    const i = $from.index(d - 1);
+    return { node: $from.node(d), pos: $from.before(d), depth: d, above: i ? $from.node(d - 1).child(i - 1).attrs.label : null };
+  }
+  return null;
+}
+// null outside a list; '' for an item LaTeX numbers or marks itself.
+export const currentItemLabel = (state: EditorState): string | null => {
+  const item = itemAt(state);
+  return item && ((item.node.attrs.label as string | null) ?? '');
+};
+export function setItemLabel(editor: Editor, label: string) {
+  const item = itemAt(editor.state);
+  if (item) editor.view.dispatch(editor.state.tr.setNodeMarkup(item.pos, undefined, { label: label || null }));
+}
 export const inList = (state: EditorState) => listAt(state) !== null;
 
 // ↩ on an empty last line of a theorem or an abstract leaves it, as ↩ on an

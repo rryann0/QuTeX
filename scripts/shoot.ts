@@ -28,7 +28,7 @@
 //   node scripts/shoot.ts v0.5-step-6-part-b git-b  v0.5 step 6, part b: clashes settled block by block, for real, on the same server
 //   node scripts/shoot.ts v0.5-step-6-part-c git-c  v0.5 step 6, part c: GitHub's sign-in, the list and Put on GitHub, against a server on this Mac standing in for GitHub
 //   node scripts/shoot.ts v0.5-bug-pass pass  the block menu's ⋯, adding at the end, the cursor at a block's start, and the bugs fixed in the pass
-//   node scripts/shoot.ts v0.5-step-7-round-1 pieces  v0.5 step 7, round 1: LaTeX kept in a line of text, in two looks (?tex=a, ?tex=b)
+//   node scripts/shoot.ts v0.5-step-7 pieces  v0.5 step 7: LaTeX kept in a line of text (with round 1's look B: v0.5-step-7-round-1; lists and \input files: scripts/list-check.ts and input-check.ts take theirs)
 //   node scripts/shoot.ts v0.5-raw-print-round-2 raw  raw LaTeX and restyled headings shown as printed, on the resume layout and test files
 //   node scripts/shoot.ts v0.5-step-4 tables  v0.5 step 4: table blocks beside each class's PDF, their toolbar, and cells kept as LaTeX drawn as printed (round 1, with look B: v0.5-step-4-round-1)
 //
@@ -4346,7 +4346,7 @@ const pass: CompileShot[] = [
   },
 ];
 
-// ---- v0.5 step 7, round 1: LaTeX kept in a line of text, in two looks ----
+// ---- v0.5 step 7: LaTeX kept in a line of text ----
 
 const OTHERS = readFileSync(new URL('../tests/fixtures/others.tex', import.meta.url), 'utf8').replace('draws first.', 'draws first. \\oops{x} is a command QuTeX doesn’t know.');
 // \\oops is defined out of the reader's sight, so TeX takes it.
@@ -4358,21 +4358,13 @@ const openOthers = async (page: Page) => {
 const pieceOf = (page: Page, text: string) => page.locator('.tex-piece', { hasText: text }).first();
 const pieces: CompileShot[] = [
   {
-    png: 'a.png',
-    url: '?tex=a',
-    about: 'Look A, words: what QuTeX can draw reads as the text around it (35 ns, Grover in small capitals, bold by {\\bf}, the file’s own \\todo). What prints nothing in the line, a footnote or a comment, is a small grey tag with its words. A command it can’t draw shows its LaTeX.',
+    png: 'pieces.png',
+    about: 'What QuTeX can draw reads as the text around it (35 ns, Grover in small capitals, bold by {\\bf}, the file’s own \\todo). What prints nothing in the line, a footnote or a comment, is a small grey tag with its words. A command it can’t draw shows its LaTeX.',
     run: openOthers,
   },
   {
-    png: 'b.png',
-    url: '?tex=b',
-    about: 'Look B, marks: the same page. A dotted line under everything kept as LaTeX, and a small orange mark, without words, where nothing prints; the pointer over it shows what it is.',
-    run: openOthers,
-  },
-  {
-    png: 'a-open.png',
-    url: '?tex=a',
-    about: 'Both looks: a click on 35 ns opens its LaTeX in the line. ↩, Esc or a click elsewhere closes it.',
+    png: 'pieces-open.png',
+    about: 'A click on 35 ns opens its LaTeX in the line. ↩, Esc or a click elsewhere closes it.',
     run: async (page) => {
       await openOthers(page);
       await pieceOf(page, '35').click();
@@ -4380,8 +4372,7 @@ const pieces: CompileShot[] = [
     },
   },
   {
-    png: 'a-footnote.png',
-    url: '?tex=a',
+    png: 'pieces-footnote.png',
     about: 'A click on the footnote’s tag: its whole text to edit, on more than one line when it is long.',
     run: async (page) => {
       await openOthers(page);
@@ -4390,9 +4381,8 @@ const pieces: CompileShot[] = [
     },
   },
   {
-    png: 'a-hover.png',
-    url: '?tex=a',
-    about: 'Look A, the pointer over 35 ns: a light tint says it opens.',
+    png: 'pieces-hover.png',
+    about: 'The pointer over 35 ns: a light tint says it opens.',
     run: async (page) => {
       await openOthers(page);
       await pieceOf(page, '35').hover();

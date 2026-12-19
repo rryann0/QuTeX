@@ -44,8 +44,11 @@ export interface List {
   items: ListItem[];
 }
 export interface ListItem {
-  content: Inline[];
-  children?: List;
+  label?: string; // its own, \item[(i)], as LaTeX
+  content: Inline[]; // its first paragraph
+  // What comes after that: paragraphs, equations, lists and raw LaTeX, each
+  // keeping its own source, as a theorem's blocks do.
+  blocks?: Block[];
 }
 
 export interface BlockBase {
@@ -80,7 +83,18 @@ export type BlockData =
   | ReferencesData
   | TheoremData
   | TableData
+  | FileEdge
   | { kind: 'raw'; latex: string };
+
+// Where a file that \input or \include brings in starts and ends (docs/SPEC.md,
+// "Files a document brings in"; inputs.ts): its blocks are the ones between
+// the two. Only in the page; each file is written on its own.
+export interface FileEdge {
+  kind: 'file';
+  edge: 'start' | 'end';
+  path: string; // from the document's folder: sections/intro.tex
+  latex: string; // start: the line that brings it in, \input{sections/intro}
+}
 
 // A theorem-like environment or a proof (docs/SPEC.md, "Theorem";
 // theorem.ts): its kind, the note in brackets after \begin, its own \label,
@@ -93,6 +107,15 @@ export interface TheoremData {
   label?: string;
   blocks: Block[];
   trailing?: string; // as read: the text after its last block, before \end
+}
+
+// The blocks inside a block (a theorem's, and those in a list's items), and
+// the block with each of them changed by `f`.
+export const innerBlocks = (b: BlockData): Block[] => (b.kind === 'theorem' ? b.blocks : b.kind === 'list' ? b.list.items.flatMap((it) => it.blocks ?? []) : []);
+export function mapInner<B extends BlockData>(b: B, f: (b: Block) => Block): B {
+  if (b.kind === 'theorem') return { ...b, blocks: b.blocks.map(f) };
+  if (b.kind === 'list') return { ...b, list: { ...b.list, items: b.list.items.map((it) => (it.blocks ? { ...it, blocks: it.blocks.map(f) } : it)) } };
+  return b;
 }
 
 // One \bibitem of a thebibliography written in the file.
@@ -222,6 +245,10 @@ export interface TexDocument {
   end: string; // \end{document} and everything after it; '' when absent
   newline: '\n' | '\r\n'; // used for text written fresh
   letters?: boolean; // a file without a preamble had letters like ö typed in it
+  // The document's own files it brings in, as read: those shown in the page
+  // (`shown`: all of the file but its blocks, which are in this document's),
+  // and the rest, such as a .sty beside it, known for the commands they define.
+  files?: { path: string; text: string; shown?: TexDocument }[];
 }
 
 let lastId = 0;

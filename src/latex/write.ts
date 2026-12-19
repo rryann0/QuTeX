@@ -3,6 +3,7 @@
 // that stood before it; only edited blocks are written fresh from their data,
 // in the LaTeX shown in docs/SPEC.md ("Blocks").
 
+import { innerBlocks } from './model.ts';
 import type { Block, Inline, List, TexDocument, TheoremData } from './model.ts';
 import { asCommands, writeInline } from './inline.ts';
 import { circuitLatex } from './circuit.ts';
@@ -26,15 +27,27 @@ function indent(text: string, nl: string, by = '  '): string {
 // A comment at a block's end needs no line break of its own: one follows.
 const ended = (text: string) => text.replace(/\r?\n$/, '');
 
-function listLatex(list: List, nl: string): string {
+// A list, its lines after the first going in by `by`. Raw LaTeX in it is
+// written as it is, its spaces included (it may hold a verbatim).
+function listLatex(list: List, nl: string, by = ''): string {
   const env = list.style === 'bullet' ? 'itemize' : 'enumerate';
   const option = list.style === 'lettered' ? '[label=(\\alph*)]' : list.options !== undefined ? `[${list.options}]` : '';
+  const into = `${by}  `;
   const items = list.items.map((item) => {
     const text = ended(writeInline(item.content, nl));
-    const children = item.children ? nl + indent(listLatex(item.children, '\n'), nl) : '';
-    return `  \\item${text ? ' ' + text : ''}${children}`;
+    let out = `${into}\\item${item.label !== undefined ? `[${item.label}]` : ''}`;
+    // Text that starts with [ would be read as the item's label.
+    if (text) out += `${item.label === undefined && text.startsWith('[') ? '{}' : ' '}${text}`;
+    (item.blocks ?? []).forEach((b, i) => {
+      const first = i === 0 && !text;
+      const asRead = b.sourceBefore && (first || gapKind(b.sourceBefore, false) === b.before) ? b.sourceBefore : null;
+      out += asRead ?? (first ? ' ' : b.before === 'join' ? nl : nl + nl);
+      if (b.source === undefined && b.kind !== 'raw' && out.endsWith('\n')) out += into;
+      out += b.source ?? (b.kind === 'raw' ? b.latex : b.kind === 'list' ? listLatex(b.list, nl, into) : indent(blockLatex(b, '\n'), nl, into).slice(into.length));
+    });
+    return out;
   });
-  return [`\\begin{${env}}${option}`, ...items, `\\end{${env}}`].join(nl);
+  return [`\\begin{${env}}${option}`, ...items, `${by}\\end{${env}}`].join(nl);
 }
 
 const paragraphsLatex = (paragraphs: Inline[][], nl: string) => paragraphs.map((p) => ended(writeInline(p, nl))).join(nl + nl);
@@ -85,6 +98,7 @@ export function blockLatex(b: Block, nl = '\n'): string {
     case 'table':
       return tableLatex(b, nl);
     case 'raw':
+    case 'file':
       return b.latex;
   }
 }
@@ -118,18 +132,24 @@ function gapLatex(doc: TexDocument, index: number): string {
 export interface Layout {
   preambleEnd: number; // the line \begin{document} is on; 0 when there is no preamble
   // The line each block's text starts on, and where its text starts and
-  // ends in the file, by character (Git sync's picks, part b).
-  blocks: { id: string; line: number; from?: number; to?: number }[];
+  // ends in the file, by character (Git sync's picks, part b). `file`: the
+  // file it is in, when the document brings that one in (inputs.ts).
+  blocks: { id: string; line: number; from?: number; to?: number; file?: string }[];
   endLine: number; // the line \end{document} is on; past the last line when there is none
-  // The blocks inside each theorem (v0.5 step 3, for going from the PDF to
-  // a block): the line each one's text starts on, and its theorem's id.
+  // The blocks inside each theorem and list (v0.5 step 3, for going from the
+  // PDF to a block): the line each one's text starts on, and the id of the
+  // document's block they are in.
   inner?: { id: string; line: number; parent: string }[];
+  // With files brought in, the lines above count as if each file's text stood
+  // where its \input is; these say where a run of a file's own lines is in
+  // that count (line + add). No `file`: the document's own.
+  runs?: { file?: string; from: number; to: number; add: number }[];
 }
 
 // May an edited block hold letters like ö typed as themselves? Not when the
 // preamble sets an encoding other than UTF-8, nor in a file without one (a
 // chapter another file \input's) that had none when it was read.
-const typesLetters = (doc: TexDocument): boolean =>
+export const typesLetters = (doc: TexDocument): boolean =>
   doc.preamble === null
     ? !!doc.letters
     : !/^[^%\n]*(?:\\UseRawInputEncoding|\\usepackage\s*\[(?!\s*utf8x?\s*\])[^\]]*\]\s*\{inputenc\})/m.test(doc.preamble);
@@ -155,19 +175,24 @@ export function writeDocument(doc: TexDocument, layout?: Layout): string {
   const endAt = out.length;
   out += doc.end;
   if (layout) {
-    // A theorem's own blocks, each found in its text in turn: written as
+    // A theorem's own blocks, and those in a list's items, each found in its text in turn: written as
     // read when unedited, or as theoremLatex writes them.
     const inner: { id: string; parent: string; at: number }[] = [];
     doc.blocks.forEach((b, i) => {
-      if (b.kind !== 'theorem') return;
-      let from = starts[i];
-      for (const own of b.blocks) {
-        const text = own.source ?? fresh(own);
-        const at = text ? out.indexOf(text, from) : -1;
-        if (at === -1 || at + text.length > ends[i]) continue;
-        inner.push({ id: own.id, parent: b.id, at });
-        from = at + text.length;
-      }
+      const find = (block: Block, start: number) => {
+        let from = start;
+        for (const own of innerBlocks(block)) {
+          // One written fresh into a list is indented there: its first line.
+          const whole = own.source ?? fresh(own);
+          const text = block.kind === 'list' && own.source === undefined ? whole.split(/\r?\n/)[0] : whole;
+          const at = text ? out.indexOf(text, from) : -1;
+          if (at === -1 || at + text.length > ends[i]) continue;
+          inner.push({ id: own.id, parent: b.id, at });
+          find(own, at);
+          from = at + text.length;
+        }
+      };
+      find(b, starts[i]);
     });
     // One walk through the text, counting line breaks up to each offset in turn.
     let line = 1;

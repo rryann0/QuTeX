@@ -20,6 +20,7 @@
 
 import type { Dialogs, Disk } from './backend.ts';
 import { fileName, textHash } from './backend.ts';
+import { changedFiles } from '../latex/inputs.ts';
 
 export const DELAYS = { autosave: 1000, recovery: 2000, look: 1000, reloadedNote: 6000 };
 
@@ -37,7 +38,7 @@ export interface Status {
   autosave: boolean;
   dirty: boolean; // the text differs from the file's
   problem: Problem | null;
-  reloaded: boolean; // just reloaded after another app changed the file
+  reloaded: string | null; // just reloaded after another app changed a file: which
 }
 
 type Reason = 'auto' | 'user' | 'close';
@@ -61,7 +62,7 @@ export class Session {
   private stamp: string | null;
   private autosave: boolean;
   private problem: Problem | null = null;
-  private reloaded = false;
+  private reloaded: string | null = null;
   private quiet = false; // a reload from Sync: its own notice says what came in
   private waiting: (() => void)[] = []; // shown()'s, until an editor attaches
   private current: (() => string) | null = null;
@@ -124,7 +125,7 @@ export class Session {
 
   // Called on every change to the document.
   edited() {
-    this.reloaded = false;
+    this.reloaded = null;
     this.schedule();
   }
 
@@ -377,7 +378,9 @@ export class Session {
     // Another app changed the file.
     const mine = this.text();
     const unsaved = mine !== this.diskText && mine !== text;
-    const choice = unsaved ? await this.o.dialogs.changedElsewhere(this.name) : 'reload';
+    // Named when it is one the document brings in.
+    const which = changedFiles(this.diskText ?? '', text)[0] ?? this.name;
+    const choice = unsaved ? await this.o.dialogs.changedElsewhere(which) : 'reload';
     this.diskText = text;
     if (choice === 'keep') {
       this.update();
@@ -387,19 +390,19 @@ export class Session {
       this.update();
       return 'same';
     }
-    await this.reload(text);
+    await this.reload(text, which);
     return 'reloaded';
   }
 
-  private async reload(text: string) {
+  private async reload(text: string, which: string) {
     this.clear('autosave');
     this.clear('recovery');
     this.current = null; // until the new editor attaches
     this.clear('note');
     if (!this.quiet) {
-      this.reloaded = true;
+      this.reloaded = which;
       this.timers.note = setTimeout(() => {
-        this.reloaded = false;
+        this.reloaded = null;
         this.update();
       }, DELAYS.reloadedNote);
     }

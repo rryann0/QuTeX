@@ -190,18 +190,22 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
   return answer.ok as T;
 }
 
-// The document's text from the in-memory disk onto the real one.
+// The in-memory files in the document's folder: its own and those it brings in.
+const beside = (path: string) => (fake ? [...fake.files.keys()].filter((p) => p.startsWith(path.slice(0, path.lastIndexOf('/') + 1))) : []);
+
+// Their texts from the in-memory disk onto the real one.
 async function toDisk(path: string) {
-  const f = fake?.files.get(path);
-  if (f) await fetch('/__qutex/git-file', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, text: f.text }) });
+  for (const p of beside(path)) await fetch('/__qutex/git-file', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: p, text: fake!.files.get(p)!.text }) });
 }
 
-// The real file's text onto the in-memory disk, when it differs.
+// The real files' texts onto the in-memory disk, where they differ.
 async function fromDisk(path: string) {
-  const res = await fetch('/__qutex/git-file', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) });
-  if (!res.ok || !fake) return;
-  const { text } = (await res.json()) as { text: string | null };
-  if (text !== null && fake.files.get(path)?.text !== text) fake.put(path, text);
+  for (const p of new Set([path, ...beside(path)])) {
+    const res = await fetch('/__qutex/git-file', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: p }) });
+    if (!res.ok || !fake) return;
+    const { text } = (await res.json()) as { text: string | null };
+    if (text !== null && fake.files.get(p)?.text !== text) fake.put(p, text);
+  }
 }
 
 // The files on the in-memory disk at `rel` from some folder, from the real one.

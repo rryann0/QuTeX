@@ -99,6 +99,22 @@ function build(state: EditorState, editing: number | null, ns: NumbersState | un
       return false;
     });
   });
+  // A list item's own label, in its number's place (docs/SPEC.md, "List").
+  state.doc.descendants((item, pos) => {
+    if (item.type.name !== 'listItem' || item.attrs.label === null) return !item.isTextblock;
+    const label = item.attrs.label as string;
+    const pieces = printed(label, macros);
+    const html = (pieces && printedHtml(pieces, ref)) ?? `<code>${escape(label)}</code>`;
+    const mark = () => {
+      const el = document.createElement('span');
+      el.className = 'li-label';
+      el.contentEditable = 'false';
+      el.innerHTML = html;
+      return el;
+    };
+    decos.push(Decoration.widget(pos + 1, mark, { side: -1, key: `item:${html}`, ignoreSelection: true }));
+    return true;
+  });
   return DecorationSet.create(state.doc, decos);
 }
 

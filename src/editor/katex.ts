@@ -2,11 +2,17 @@
 
 import katex from 'katex';
 import { alignRows } from '../latex/numbering.ts';
+import { type Macros, mathSource } from '../latex/printed.ts';
+
+// The document's own commands, from its preamble (setNumbering). A window
+// holds one document, so its math, title and outline all read them here.
+let own: Macros = new Map();
+export const setMathMacros = (macros: Macros | undefined) => void (own = macros ?? new Map());
 
 // KaTeX's HTML for some LaTeX, or null when KaTeX can't draw it.
 export function mathHtml(latex: string, display: boolean): string | null {
   try {
-    return katex.renderToString(latex, { displayMode: display, throwOnError: true });
+    return katex.renderToString(mathSource(latex, own), { displayMode: display, throwOnError: true, strict: 'ignore' });
   } catch {
     return null;
   }

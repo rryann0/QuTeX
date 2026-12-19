@@ -234,20 +234,24 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
     });
 
   // A \label kept as a piece of a paragraph takes the number from before it;
-  // in a numbered list's item, the item's (another list's isn't worked out).
+  // in a numbered list's item, the item's (another list's isn't worked out,
+  // nor one's inside another, nor a \label in an item with its own label).
   const labelsIn = (nodes: Inline[]) => {
     for (const n of nodes) if (n.type === 'tex') for (const m of n.latex.matchAll(LABEL)) mark(m[1]);
   };
-  const itemLabels = (list: List) => {
-    if (list.style !== 'numbered' || list.options) return;
+  const listItems = (list: List, outer: boolean) => {
     const before = current;
-    list.items.forEach((it, i) => {
-      current = { n: String(i + 1), counter: 'item' };
-      labelsIn(it.content);
-    });
+    let n = 0;
+    for (const it of list.items) {
+      if (it.label === undefined && outer && list.style === 'numbered' && !list.options) {
+        current = { n: String(++n), counter: 'item' };
+        labelsIn(it.content);
+      }
+      walk(it.blocks ?? [], false);
+    }
     current = before;
   };
-  const walk = (blocks: Block[]) => {
+  const walk = (blocks: Block[], outer = true) => {
     for (const b of blocks) {
       if (b.kind === 'theorem') {
         // An environment: its number (a kind the preamble doesn't define, as
@@ -286,7 +290,7 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
         current = before;
       } else if (b.kind === 'paragraph') labelsIn(b.content);
       else if (b.kind === 'abstract') b.paragraphs.forEach(labelsIn);
-      else if (b.kind === 'list') itemLabels(b.list);
+      else if (b.kind === 'list') listItems(b.list, outer);
       else if (b.kind === 'raw') {
         // Each environment keeps the number from before it, given back at its
         // end; a float's \caption steps its counter, outside a subfigure.

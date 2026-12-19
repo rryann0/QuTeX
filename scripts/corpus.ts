@@ -9,9 +9,10 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Block, TexDocument } from '../src/latex/model.ts';
+import type { Block } from '../src/latex/model.ts';
 import { readDocument } from '../src/latex/read.ts';
 import { writeDocument } from '../src/latex/write.ts';
+import { allEdited, bare } from './blocks.ts';
 
 function texDocFolder(): string {
   const kpse = '/Library/TeX/texbin/kpsewhich';
@@ -28,21 +29,7 @@ function* texFiles(dir: string): Generator<string> {
   }
 }
 
-// A block's data, a theorem's own blocks included, without what only the
-// app or the file's layout knows.
-const bare = (b: Block): unknown => {
-  const { id: _id, source: _s, sourceBefore: _sb, ...rest } = b;
-  if (rest.kind === 'theorem') {
-    const { trailing: _t, ...thm } = rest;
-    return { ...thm, blocks: thm.blocks.map(bare) };
-  }
-  return rest;
-};
 const data = (b: Block) => JSON.stringify(bare(b));
-// Every block written fresh, a theorem's own blocks too.
-const fresh = (b: Block): Block =>
-  ({ ...b, source: undefined, sourceBefore: undefined, ...(b.kind === 'theorem' && { blocks: b.blocks.map(fresh), trailing: undefined }) }) as Block;
-const allEdited = (doc: TexDocument): TexDocument => ({ ...doc, blocks: doc.blocks.map(fresh) });
 
 const root = process.argv[2] ?? texDocFolder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });

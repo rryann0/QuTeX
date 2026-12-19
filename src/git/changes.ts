@@ -10,6 +10,7 @@
 // heading “Setup”", "a paragraph in “One iteration”", "equation (2)",
 // "Figure 1", "Table 2", "the preamble".
 
+import { mainText } from '../latex/inputs.ts';
 import { readDocument } from '../latex/read.ts';
 import { counting, numbering } from '../latex/numbering.ts';
 import { plainText } from '../latex/inline.ts';
@@ -99,10 +100,11 @@ export function names(doc: TexDocument): { name: string; kind: string }[] {
   });
 }
 
-// The blocks changed from `before` to `after`, in the order they come.
+// The blocks changed from `before` to `after`, in the order they come: the
+// document's own .tex, not the files it brings in.
 export function blockChanges(before: string, after: string): Change[] {
-  const a = readDocument(before);
-  const b = readDocument(after);
+  const a = readDocument(mainText(before));
+  const b = readDocument(mainText(after));
   const out: Change[] = [];
   if ((a.preamble ?? '') !== (b.preamble ?? '')) out.push({ verb: 'changed', name: 'the preamble', kind: 'preamble', at: null });
   const at = a.blocks.map(blockText);

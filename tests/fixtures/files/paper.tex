@@ -1,0 +1,23 @@
+% Sample content: a paper in several files.
+\documentclass{article}
+\usepackage{amsmath,amssymb,amsthm}
+\input{commands}
+
+\title{Grover's search, in several files}
+\author{Sample content}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\input{sections/intro}
+
+\section{How many queries}
+
+Counting the reflections gives the number of queries, $O(\sqrt{N})$.
+
+\input{sections/algorithm} % the main part
+\input{sections/summary}
+
+\end{document}

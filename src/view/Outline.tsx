@@ -62,6 +62,8 @@ function outlineItems(state: EditorState): Item[] {
       items.push({ kind: name, label: plainText(text) || 'Heading', text, num: numbers.heading.get(id) ?? '', depth: node.attrs.level - 1, pos, active: false });
     } else if (name === 'equation' && node.attrs.numbered) {
       equationRow(node, pos);
+    } else if (name === 'list') {
+      node.descendants((child, at) => void (child.type.name === 'equation' && child.attrs.numbered && equationRow(child, pos + 1 + at)));
     } else if (name === 'theorem') {
       const env = node.attrs.env as string;
       const first = items.length;
@@ -72,7 +74,7 @@ function outlineItems(state: EditorState): Item[] {
         const text = note.length ? [plain(`${title} (`), ...note, plain(')')] : [plain(title)];
         items.push({ kind: name, label: plainText(text), text, num: '', depth: 1, pos, active: false });
       }
-      node.forEach((child, at) => void (child.type.name === 'equation' && child.attrs.numbered && equationRow(child, pos + 1 + at)));
+      node.descendants((child, at) => void (child.type.name === 'equation' && child.attrs.numbered && equationRow(child, pos + 1 + at)));
       // With the cursor in it: the last of its rows at or before the cursor
       // (an equation it is in or past), as at the top level.
       if (here === null || pos > here) return;

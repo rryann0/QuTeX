@@ -4,8 +4,33 @@
 // block's, as for errors (src/compile/place.ts); a theorem's own blocks
 // share out its lines the same way, the last one keeping its \end line.
 
+import { lineIn } from '../latex/inputs.ts';
 import type { Layout } from '../latex/write.ts';
-import type { Keep } from './synctex.ts';
+import type { Keep, SyncNode, Synctex } from './synctex.ts';
+
+// The record with every line of a file the document brings in given as the
+// main file's (`tag`), in the layout's count (src/latex/inputs.ts), so all
+// else here sees one file. `source`: the main file's path, as TeX has it.
+export function asOneFile(sync: Synctex, tag: number, source: string, layout: Layout): Synctex {
+  if (!layout.runs) return sync;
+  const folder = source.slice(0, source.lastIndexOf('/') + 1);
+  const files = new Map<number, string | undefined>([[tag, undefined]]);
+  for (const [t, path] of sync.inputs) {
+    const clean = path.replace(/\/(?:\.\/)+/g, '/');
+    if (t !== tag && clean.startsWith(folder)) files.set(t, clean.slice(folder.length));
+  }
+  const move = (t: number, line: number): [number, number] => {
+    const to = files.has(t) ? lineIn(layout, line, files.get(t)) : null;
+    return to === null ? [t, line] : [tag, to];
+  };
+  const visit = (n: SyncNode) => {
+    [n.tag, n.line] = move(n.tag, n.line);
+    [n.ownerTag, n.owner] = move(n.ownerTag, n.owner);
+    n.kids?.forEach(visit);
+  };
+  for (const p of sync.pages.values()) p.roots.forEach(visit);
+  return sync;
+}
 
 export interface Lines {
   from: number;

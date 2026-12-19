@@ -10,7 +10,7 @@ import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
 import { NEW_CIRCUIT_QASM } from '../latex/circuit.ts';
 import type { AbstractEnv } from '../latex/model.ts';
 
-export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'front', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram', 'image', 'bloch', 'references', 'theorem', 'table'] as const;
+export const BLOCK_TYPES = ['paragraph', 'heading', 'title', 'front', 'abstract', 'equation', 'list', 'raw', 'circuit', 'histogram', 'image', 'bloch', 'references', 'theorem', 'table', 'file'] as const;
 
 // The blocks that are figures with a caption typed under their picture.
 export const FIGURES = new Set(['circuit', 'histogram', 'image', 'bloch']);
@@ -33,6 +33,8 @@ export function kindLabel(type: string, attrs: Record<string, unknown>): string 
       return 'Raw LaTeX';
     case 'bloch':
       return 'Bloch sphere';
+    case 'file':
+      return attrs.edge === 'end' ? 'File ends' : 'File';
     case 'front':
       return 'Title';
     case 'abstract':
@@ -147,6 +149,27 @@ const Front = Node.create({
   renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes({ class: 'block b-title', 'data-type': 'front', 'data-kind': 'Title' }, HTMLAttributes)],
 });
 
+// Where a file \input or \include brings in starts and ends (files.ts keeps the
+// two together). At the end, the line says which file goes on.
+const FileEdge = Node.create({
+  name: 'file',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  draggable: false,
+  addAttributes: () => ({
+    edge: { default: 'start', parseHTML: data('edge'), renderHTML: (a) => ({ 'data-edge': a.edge }) },
+    path: { default: '', parseHTML: data('path'), renderHTML: (a) => ({ 'data-path': a.path }) },
+    latex: { default: '', parseHTML: (el) => el.getAttribute('data-latex') ?? '', renderHTML: (a) => (a.latex ? { 'data-latex': a.latex } : {}) },
+  }),
+  parseHTML: () => [{ tag: 'div[data-type="file"]' }],
+  renderHTML: ({ node, HTMLAttributes }) => [
+    'div',
+    mergeAttributes({ class: 'block b-file', 'data-type': 'file', 'data-kind': kindLabel('file', node.attrs) }, HTMLAttributes),
+    ['span', { class: 'file-name' }, node.attrs.edge === 'end' ? `End of ${node.attrs.path}` : node.attrs.path],
+  ],
+});
+
 // The abstract; with env IEEEkeywords, IEEE's keywords ("Index Terms").
 const Abstract = Node.create({
   name: 'abstract',
@@ -213,8 +236,9 @@ const Equation = Node.create({
   ],
 });
 
-// Lists: <ul> for bullets, <ol> for numbers and letters. An item holds one
-// line of text and, after it, at most one list of its own.
+// Lists: <ul> for bullets, <ol> for numbers and letters. An item holds a
+// paragraph and what comes after it (more paragraphs, equations, a list of
+// its own, raw LaTeX), and may have its own label, \item[(i)].
 const List = Node.create({
   name: 'list',
   group: 'block',
@@ -238,10 +262,13 @@ const List = Node.create({
 
 const ListItem = Node.create({
   name: 'listItem',
-  content: 'paragraph list?',
+  content: 'paragraph (paragraph | equation | list | raw)*',
   defining: true,
+  addAttributes: () => ({
+    label: { default: null, parseHTML: data('label'), renderHTML: (a) => (a.label != null ? { 'data-label': a.label } : {}) },
+  }),
   parseHTML: () => [{ tag: 'li' }],
-  renderHTML: () => ['li', 0],
+  renderHTML: ({ HTMLAttributes }) => ['li', HTMLAttributes, 0],
 });
 
 // Raw LaTeX. `circuit`: a circuit figure edited by hand (docs/SPEC.md,
@@ -617,6 +644,7 @@ export const schemaExtensions = [
   Bloch,
   References,
   Table,
+  FileEdge,
   TableCaption,
   TableGrid,
   TableRow,

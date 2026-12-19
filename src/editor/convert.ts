@@ -10,7 +10,7 @@
 
 import type { JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { newId } from '../latex/model.ts';
+import { innerBlocks, mapInner, newId } from '../latex/model.ts';
 import type { BlochData, Block, BlockData, CircuitData, HistogramData, ImageData, Inline, List, Mark, ReferencesData, TexDocument } from '../latex/model.ts';
 import { normalize } from '../latex/inline.ts';
 import { blockLatex } from '../latex/write.ts';
@@ -50,7 +50,8 @@ function listJSON(list: List, attrs: Record<string, unknown> = {}): JSONContent 
     attrs: { ...attrs, style: list.style, options: list.options ?? null },
     content: list.items.map((item) => ({
       type: 'listItem',
-      content: [paragraphJSON(item.content), ...(item.children ? [listJSON(item.children)] : [])],
+      attrs: { label: item.label ?? null },
+      content: [paragraphJSON(item.content), ...(item.blocks ?? []).map(blockJSON)],
     })),
   };
 }
@@ -105,6 +106,8 @@ export function blockJSON(b: Block): JSONContent {
       return tableNodeJSON(b, attrs);
     case 'raw':
       return { type: 'raw', attrs: { ...attrs, latex: b.latex } };
+    case 'file':
+      return { type: 'file', attrs: { ...attrs, edge: b.edge, path: b.path, latex: b.latex } };
   }
 }
 
@@ -266,11 +269,22 @@ function inlineFrom(textblock: PMNode, runInAllowed: boolean): { runIn: Inline[]
 
 const allInline = (textblock: PMNode) => inlineFrom(textblock, false).content;
 
+// The blocks a theorem or a list's item holds, each with its id (to find its
+// source again).
+function blocksFrom(node: PMNode, from = 0): Block[] {
+  const blocks: Block[] = [];
+  node.forEach((child, _at, i) => {
+    const d = i < from ? null : nodeData(child);
+    if (d) blocks.push({ id: child.attrs.id ?? newId(), before: child.attrs.before, ...d } as Block);
+  });
+  return blocks;
+}
+
 function listFrom(node: PMNode): List {
   const items: List['items'] = [];
   node.forEach((item) => {
-    const nested = item.childCount > 1 ? item.child(1) : null;
-    items.push({ content: allInline(item.child(0)), ...(nested && { children: listFrom(nested) }) });
+    const blocks = blocksFrom(item, 1);
+    items.push({ ...(item.attrs.label != null && { label: item.attrs.label as string }), content: allInline(item.child(0)), ...(blocks.length && { blocks }) });
   });
   return { style: node.attrs.style, ...(node.attrs.options != null && node.attrs.style !== 'lettered' && { options: node.attrs.options as string }), items };
 }
@@ -313,6 +327,8 @@ export function nodeData(node: PMNode): BlockData | null {
     case 'raw':
       if ((a.latex as string).trim() === '') return null;
       return { kind: 'raw', latex: a.latex };
+    case 'file':
+      return { kind: 'file', edge: a.edge, path: a.path, latex: a.latex };
     case 'circuit': {
       const caption = allInline(node);
       return {
@@ -381,12 +397,7 @@ export function nodeData(node: PMNode): BlockData | null {
     case 'references':
       return { kind: 'references', form: a.form, name: a.name, style: a.style, styleAfter: a.styleAfter, head: a.head, items: a.items, end: a.end };
     case 'theorem': {
-      // Its body's blocks, each with its id (to find its source again).
-      const blocks: Block[] = [];
-      node.forEach((child) => {
-        const d = nodeData(child);
-        if (d) blocks.push({ id: child.attrs.id ?? newId(), before: child.attrs.before, ...d } as Block);
-      });
+      const blocks = blocksFrom(node);
       // A theorem with nothing in it, not even a note or label, is gone.
       if (!blocks.length && a.note == null && a.label == null) return null;
       return { kind: 'theorem', env: a.env, ...(a.note != null && { note: a.note as string }), ...withLabel(a.label), blocks };
@@ -461,9 +472,9 @@ function canonInline(nodes: Inline[]): unknown[] {
   return out;
 }
 
-function canonList(l: List): unknown {
-  return [l.style, l.options ?? null, l.items.map((it) => [canonInline(it.content), it.children ? canonList(it.children) : null])];
-}
+// How each block joins the one above counts, but not the first's.
+const canonBlocks = (blocks: Block[], first: boolean) => blocks.map((b, i) => [i || !first ? b.before : null, canon(b)]);
+const canonList = (l: List): unknown => [l.style, l.options ?? null, l.items.map((it) => [it.label ?? null, canonInline(it.content), canonBlocks(it.blocks ?? [], !it.content.length)])];
 
 function canon(d: BlockData): string {
   switch (d.kind) {
@@ -555,8 +566,7 @@ function canon(d: BlockData): string {
         d.end,
       ]);
     case 'theorem':
-      // How each block joins the one above counts, but not the first's.
-      return JSON.stringify(['theorem', d.env, d.note ?? null, d.label ?? null, d.blocks.map((b, i) => [i ? b.before : null, canon(b)])]);
+      return JSON.stringify(['theorem', d.env, d.note ?? null, d.label ?? null, canonBlocks(d.blocks, true)]);
     case 'table':
       return JSON.stringify([
         'table',
@@ -573,6 +583,8 @@ function canon(d: BlockData): string {
       ]);
     case 'raw':
       return JSON.stringify(['raw', d.latex]);
+    case 'file':
+      return JSON.stringify(['file', d.edge, d.path, d.latex]);
   }
 }
 
@@ -590,12 +602,12 @@ export function adoptBlocks(doc: TexDocument, blocks: Block[]): void {
 // each unchanged block its exact source. `preamble`: as the Document panel
 // left it; unchanged, it is the text as read, written back byte for byte.
 export function fromEditor(pm: PMNode, base: TexDocument, preamble = base.preamble): TexDocument {
-  // Every block as read, a theorem's own blocks included.
+  // Every block as read, those in a theorem or a list included.
   const originals = new Map<string, Block>();
   const remember = (bs: Block[]) =>
     bs.forEach((b) => {
       originals.set(b.id, b);
-      if (b.kind === 'theorem') remember(b.blocks);
+      remember(innerBlocks(b));
     });
   remember(base.blocks);
   remember(adopted.get(base) ?? []);
@@ -607,8 +619,8 @@ export function fromEditor(pm: PMNode, base: TexDocument, preamble = base.preamb
     // stays as it was read while its LaTeX is untouched.
     const untouchedCircuit = (original?.kind === 'circuit' || original?.kind === 'histogram') && data.kind === 'raw' && data.latex === original.source;
     if (original && (sameData(original, data) || untouchedCircuit)) return { ...original, before };
-    // In an edited theorem, each of its blocks is kept the same way.
-    const fresh = data.kind === 'theorem' ? { ...data, blocks: data.blocks.map((b) => kept(b.id, b.before, b)) } : data;
+    // In an edited theorem or list, each of its blocks is kept the same way.
+    const fresh = mapInner(data, (b) => kept(b.id, b.before, b));
     return {
       id,
       before,

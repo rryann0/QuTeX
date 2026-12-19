@@ -17,7 +17,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { TexDocument } from './latex/model.ts';
 import type { FieldName } from './latex/preamble.ts';
-import { readDocument } from './latex/read.ts';
+import { readAll } from './latex/inputs.ts';
 import type { Dialogs, Disk, Opened, RecentFile, Recovery } from './file/backend.ts';
 import { fileName, tauriDialogs, tauriDisk, textHash } from './file/backend.ts';
 import { setWindowTitle } from './view/title.ts';
@@ -26,6 +26,7 @@ import { devImages, tauriImages } from './file/images.ts';
 import { devBib, tauriBib } from './file/bib.ts';
 import { devOpened } from './file/python.ts';
 import { refreshPython } from './view/pythonStatus.ts';
+import { withInputs } from './file/inputs.ts';
 import { Session } from './file/session.ts';
 import { fakeWindows, listenHere, sampleKey, tauriWindows } from './file/windows.ts';
 import type { Windows } from './file/windows.ts';
@@ -74,7 +75,7 @@ interface Shown {
 // held in memory.
 const tauri = isTauri();
 const fake = import.meta.env.DEV && !tauri ? makeFake() : null;
-const disk: Disk = fake ? fake.disk : tauriDisk;
+const disk: Disk = withInputs(fake ? fake.disk : tauriDisk);
 const dialogs: Dialogs = fake ? fake.dialogs : tauriDialogs;
 const builder: Builder = fake ? devBuilder(fake.placed) : tauriBuilder;
 const windows: Windows = fake ? fakeWindows(fake.windows, fake.elsewhere) : tauriWindows;
@@ -104,7 +105,7 @@ function newSession(path: string | null, name: string, diskText: string | null, 
     disk,
     dialogs,
     onReload: (text) => {
-      if (latest?.session === session) show({ ...latest, doc: readDocument(text), serial: ++serial, place: currentPlace(), panel: null });
+      if (latest?.session === session) show({ ...latest, doc: readAll(text), serial: ++serial, place: currentPlace(), panel: null });
     },
   });
   return session;
@@ -135,7 +136,7 @@ const shownFor = (session: Session, text: string, layout: LayoutName, panel: Fie
   session,
   compiler: new Compiler(builder, session),
   sync: docSync(session),
-  doc: readDocument(text),
+  doc: readAll(text),
   serial: ++serial,
   place: null,
   layout,

@@ -163,18 +163,20 @@ function theoremData(env: string, inner: string): BlockData | null {
     env,
     ...(head.note !== undefined && { note: head.note }),
     ...(head.label !== undefined && { label: head.label }),
-    blocks: blocks.map((b) =>
-      INSIDE.has(b.kind) ? b : ({ id: b.id, before: b.before, source: b.source, sourceBefore: b.sourceBefore, kind: 'raw', latex: b.source ?? '' } as Block),
-    ),
+    blocks: blocks.map(held),
     trailing,
   };
 }
 
+// A block as a theorem or a list's item can hold it.
+const held = (b: Block): Block =>
+  INSIDE.has(b.kind) ? b : ({ id: b.id, before: b.before, source: b.source, sourceBefore: b.sourceBefore, kind: 'raw', latex: b.source ?? '' } as Block);
+
 const LETTERED = '[label=(\\alph*)]';
 const SPACING = /^\s*(?:(?:nosep|noitemsep|(?:leftmargin|rightmargin|itemsep|topsep|parsep|partopsep|itemindent|labelsep|labelwidth|labelindent|listparindent|align|wide)\s*(?:=\s*[^,=[\]{}]+)?)\s*(?:,\s*|$))+$/;
 
-// A list environment's contents: \item after \item, each holding inline
-// markup and, at its end, at most one nested list.
+// A list environment's contents: \item after \item, each with its own label
+// ([…]) or none.
 function listData(envName: string, s: string, innerStart: number, innerEnd: number): List | null {
   let pos = innerStart;
   let style: List['style'] = envName === 'itemize' ? 'bullet' : 'numbered';
@@ -195,11 +197,17 @@ function listData(envName: string, s: string, innerStart: number, innerEnd: numb
   while (pos < innerEnd) {
     if (!isControlWord(s, pos, 'item')) return null;
     pos = skipSpace(s, pos + 5, innerEnd);
-    if (s[pos] === '[') return null;
-    const item = readItem(s, pos, innerEnd);
-    if (!item) return null;
-    items.push(item.item);
-    pos = item.next;
+    let label: string | undefined;
+    if (s[pos] === '[') {
+      const close = labelEnd(s, pos, innerEnd);
+      if (close === null) return null;
+      label = s.slice(pos + 1, close);
+      pos = skipSpace(s, close + 1, innerEnd);
+    }
+    const end = itemEnd(s, pos, innerEnd);
+    if (end === null) return null;
+    items.push({ ...(label !== undefined && { label }), ...readItem(s.slice(pos, end)) });
+    pos = end;
   }
   return { style, ...(options !== undefined && { options }), items };
 }
@@ -209,50 +217,73 @@ function skipSpace(s: string, i: number, to: number): number {
   return i;
 }
 
-function readItem(s: string, from: number, to: number): { item: ListItem; next: number } | null {
+// The ] that ends the label opened at `open`, or null for one with a comment
+// or a blank line in it.
+function labelEnd(s: string, open: number, to: number): number | null {
+  let depth = 0;
+  for (let i = open + 1; i < to; i++) {
+    if (s[i] === '\\') i++;
+    else if (s[i] === '{') depth++;
+    else if (s[i] === '}') depth--;
+    else if (s[i] === ']' && depth === 0) return /%|\n[ \t\r]*\n/.test(s.slice(open, i)) ? null : i;
+  }
+  return null;
+}
+
+// Where the item whose text starts at `from` ends: at the next \item of its
+// own list, or at `to`. null when an environment in it doesn't close.
+function itemEnd(s: string, from: number, to: number): number | null {
   let depth = 0;
   let i = from;
-  let textEnd = to;
-  let children: List | undefined;
-  let next = to;
   while (i < to) {
     const c = s[i];
     if (c === '%') {
-      // A comment: kept as a piece of the item's text (inline.ts).
       i = lineContentEnd(s, i);
       continue;
     }
     if (c === '{') depth++;
     else if (c === '}') depth--;
     else if (c === '\\') {
-      if (depth === 0 && isControlWord(s, i, 'item')) {
-        textEnd = next = i;
-        break;
-      }
+      if (depth === 0 && isControlWord(s, i, 'item')) return i;
       if (s.startsWith('\\begin{', i)) {
         const name = readEnvName(s, i + 7);
-        if (!name) return null;
-        const afterBegin = i + 8 + name.length;
-        const end = findEnvEnd(s, afterBegin, name, to);
+        const end = name ? findEnvEnd(s, i + 8 + name.length, name, to) : null;
         if (!end) return null;
-        if (depth !== 0 || (name !== 'itemize' && name !== 'enumerate')) return null;
-        const nested = listData(name, s, afterBegin, end.start);
-        if (!nested) return null;
-        textEnd = i;
-        children = nested;
-        // Only spaces may follow the nested list, up to the next \item.
-        next = skipSpace(s, end.end, to);
-        if (next < to && !isControlWord(s, next, 'item')) return null;
-        break;
+        i = end.end;
+        continue;
       }
       i += 2;
       continue;
     }
     i++;
   }
-  const content = parseInline(s.slice(from, textEnd));
-  if (!content) return null;
-  return { item: { content, ...(children && { children }) }, next };
+  return to;
+}
+
+// An item's text without the blank lines at its end, which print nothing.
+const withoutBlankEnd = (s: string) => s.replace(/(\r?\n)(?:[ \t]*\r?\n)+[ \t]*$/, '$1');
+
+// An item's text: its first paragraph, then what follows it as blocks. A
+// nested list may start on the paragraph's last line.
+function readItem(text: string): ListItem {
+  const begin = /\\begin\{(itemize|enumerate)\}/.exec(text);
+  if (begin) {
+    const afterBegin = begin.index + begin[0].length;
+    const end = findEnvEnd(text, afterBegin, begin[1]);
+    const content = parseInline(withoutBlankEnd(text.slice(0, begin.index)));
+    const list = end && content && isBlank(text.slice(end.end)) ? listData(begin[1], text, afterBegin, end.start) : null;
+    if (end && content && list) {
+      const sourceBefore = /\s*$/.exec(text.slice(0, begin.index))![0];
+      return { content, blocks: [{ id: newId(), before: gapKind(sourceBefore, false), source: text.slice(begin.index, end.end), sourceBefore, kind: 'list', list }] };
+    }
+  } else {
+    const content = parseInline(withoutBlankEnd(text));
+    if (content) return { content };
+  }
+  const blocks = readBody(text, true, null).blocks.map(held);
+  const first = blocks[0];
+  if (first?.kind !== 'paragraph' || first.runIn) return { content: [], blocks };
+  return { content: first.content, ...(blocks.length > 1 && { blocks: blocks.slice(1) }) };
 }
 
 // ---- Recognizing blocks ------------------------------------------------
@@ -423,7 +454,8 @@ class BodyReader {
     if (t.trimEnd() === '\\maketitle') return { last: i, data: { kind: 'title' } };
     // \appendix on a line of its own is raw LaTeX by itself, so the text
     // above it stays text.
-    if (/^\\(appendix\*?|appendices)\s*$/.test(t)) return this.raw(i, i);
+    // So is a line that brings in a file (inputs.ts shows its blocks there).
+    if (/^\\(appendix\*?|appendices)\s*$/.test(t) || INPUT_LINE.test(t)) return this.raw(i, i);
     if (/^\\(title|author)(?![A-Za-z])/.test(t)) {
       const end = frontRunEnd(this.s, at);
       if (end !== null) {
@@ -496,8 +528,14 @@ function readBody(body: string, inFragment: boolean, thms: Theorems | null): { b
   return { blocks, trailing: body.slice(gapStart) };
 }
 
+// A line that only brings in a file: \input{sections/intro} or \include{…},
+// a comment after it allowed.
+export const INPUT_LINE = /^\s*\\(?:input|include)\s*\{([^{}]*)\}\s*(?:%.*)?$/;
+
 // Reads a .tex file's text (already decoded from UTF-8) into a document.
-export function readDocument(input: string): TexDocument {
+// `whole`: the preamble with what its own files define (inputs.ts), for the
+// theorem kinds and renamed commands; by default the text's own.
+export function readDocument(input: string, whole?: string): TexDocument {
   const bom = input.startsWith('﻿');
   const text = bom ? input.slice(1) : input;
   const firstBreak = text.indexOf('\n');
@@ -505,7 +543,7 @@ export function readDocument(input: string): TexDocument {
 
   const begin = findToken(text, '\\begin{document}');
   if (begin === null) {
-    const { blocks, trailing } = readBody(text, true, theoremsOf(null));
+    const { blocks, trailing } = withNames(namesIn(whole ?? ''), () => readBody(text, true, theoremsOf(whole ?? null)));
     return { bom, preamble: null, blocks, trailing, end: '', newline, letters: /[\u00c0-\u1fff\u2c00-\ufffd]/.test(text) };
   }
   let preambleEnd = begin + '\\begin{document}'.length;
@@ -513,7 +551,8 @@ export function readDocument(input: string): TexDocument {
   if (/^[ \t]*(%.*)?$/.test(text.slice(preambleEnd, lineEnd))) preambleEnd = lineEnd;
   const endDoc = findEnvEnd(text, preambleEnd, 'document');
   const endStart = endDoc ? endDoc.start : text.length;
-  const { blocks, trailing } = withNames(namesIn(text.slice(0, preambleEnd)), () => readBody(text.slice(preambleEnd, endStart), false, theoremsOf(text.slice(0, preambleEnd))));
+  const setting = whole ?? text.slice(0, preambleEnd);
+  const { blocks, trailing } = withNames(namesIn(setting), () => readBody(text.slice(preambleEnd, endStart), false, theoremsOf(setting)));
   return {
     bom,
     preamble: text.slice(0, preambleEnd),

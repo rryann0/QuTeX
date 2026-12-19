@@ -1,0 +1,74 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{enumitem}
+\usepackage{siunitx}
+\newtheorem{lemma}{Lemma}
+\newcommand{\norm}[1]{\left\lVert #1\right\rVert}
+\newcommand{\poly}{\operatorname{poly}}
+\def\amp#1{\alpha_{#1}}
+
+\title{Lists with displays and labels of their own}
+\author{Sample}
+
+\begin{document}
+\maketitle
+
+\section{Conditions}
+A state $|\psi\rangle$ is written out here as a list of conditions.
+
+\begin{enumerate}
+  \item[(i)] The amplitudes are normalized,
+  \begin{equation}\label{eq:norm}
+    \sum_x |\amp{x}|^2 = 1 .
+  \end{equation}
+  \item[(ii)] The norm $\norm{\psi}$ is kept by every gate.
+
+  A second paragraph says why: each gate is unitary.
+
+  \item[(iii)]
+  The circuit has $\poly(n)$ gates, see \eqref{eq:norm}.
+\end{enumerate}
+
+\subsection{Steps}
+\begin{enumerate}
+    \item Prepare the uniform state in \SI{20}{\nano\second}.
+
+    \item Apply the oracle:
+    \[
+      O\,|x\rangle = (-1)^{f(x)} |x\rangle .
+    \]
+    Then reflect about the mean.
+    \item Repeat:
+      \begin{itemize}
+        \item for one marked item;
+        \item[$\star$] for several, with
+        \begin{align}
+          k &= \left\lfloor \frac{\pi}{4\theta} \right\rfloor \label{eq:k} \\
+          \theta &= \arcsin\sqrt{M/N} \nonumber
+        \end{align}
+      \end{itemize}
+    \item \begin{equation*}
+      N = 2^n
+    \end{equation*}
+\end{enumerate}
+
+\begin{lemma}\label{lem:three}
+The following hold.
+\begin{enumerate}[leftmargin=2em]
+\item[\textbf{Step 1:}] The first claim.
+\item[a)] The second, with \verb|verbatim| in it.
+\begin{verbatim}
+  kept   as it is
+\end{verbatim}
+\end{enumerate}
+\end{lemma}
+
+\begin{itemize}
+  \item {[1]} starts with a bracket.
+  \item Equation~\eqref{eq:k} is in a list in a list.
+\end{itemize}
+
+\end{document}
