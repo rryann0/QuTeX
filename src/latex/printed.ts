@@ -312,7 +312,7 @@ const DECLARED: Record<string, Style> = {
 const SIZES = new Set<string>(['tiny', 'scriptsize', 'footnotesize', 'small', 'normalsize', 'large', 'Large', 'LARGE', 'huge', 'Huge']);
 const SILENT = new Set<string>(['relax', 'strut', 'null', 'noindent', 'centering', 'raggedright', 'raggedleft', 'protect', 'nobreak', 'xspace', 'unskip', 'ignorespaces', 'leavevmode', 'allowbreak', 'hfil', 'hfill', 'hss', 'selectfont', 'smallskip', 'medskip', 'bigskip', 'nolinebreak', 'mathstrut']);
 const SILENT_ARG = new Set<string>(['vspace', 'vphantom', 'label', 'index', 'hypertarget', 'phantomsection']);
-const REFS = /^(?:ref|eqref|cite|citep|citet|citealp|citealt|citenum|onlinecite)$/;
+const REFS = /^(?:ref|eqref|cite|citep|citet|citealp|citealt|citenum|citetalias|citepalias|onlinecite)$/;
 const COLORS: Record<string, string> = {
   red: '#ff0000', green: '#00ff00', blue: '#0000ff', cyan: '#00ffff', magenta: '#ff00ff', yellow: '#ffff00', black: '#000000', white: '#ffffff',
   gray: '#808080', darkgray: '#404040', lightgray: '#bfbfbf', brown: '#bf8040', lime: '#bfff00', olive: '#808000', orange: '#ff8000',
@@ -606,6 +606,17 @@ function lines(s: string): Printed[][] {
 
 // \begin{tabular}[pos]{one column}…\end{tabular}: lines stacked.
 function environment(s: string, next: number, env: string): Done {
+  if (env === 'minipage') {
+    // A paragraph of its own as wide as its cell, as Pandoc writes a header's.
+    let at = next;
+    for (let o = optAt(s, at); o; o = optAt(s, at)) at = o.next;
+    const width = argAt(s, at);
+    const end = s.indexOf('\\end{minipage}', at);
+    if (!width || !/^\\(?:linewidth|hsize)$/.test(width.text) || end < 0) return stop();
+    const body = s.slice(width.next, end);
+    if (/\\\\|\\begin|\n\s*\n/.test(body)) return stop();
+    return { out: sequence(body.trim()), next: end + '\\end{minipage}'.length };
+  }
   if (env !== 'tabular') return stop();
   const pos = optAt(s, next);
   if (pos) next = pos.next;

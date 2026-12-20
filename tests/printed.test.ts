@@ -107,6 +107,10 @@ describe('text', () => {
     expect(show('Before\\newline after')).toBe('Before\nafter');
     expect(show('\\phantom{0}5')).toBe('<phantom>0</phantom>5');
   });
+  it('shows the paragraph Pandoc puts a header cell in', () => {
+    expect(show('\\begin{minipage}[b]{\\linewidth}\\raggedright\nGate \\textbf{used}\n\\end{minipage}')).toBe(show('Gate \\textbf{used}'));
+    expect(show('\\begin{minipage}{3cm}Gate\\end{minipage}')).toBe(show('\\foo'));
+  });
   it('stacks the lines of a one-column tabular, \\shortstack and \\makecell', () => {
     expect(show('\\begin{tabular}[c]{@{}c@{}}Bits sent \\\\by Bob\\end{tabular}')).toBe('{Bits sent / by Bob}');
     expect(show('\\shortstack{Power\\\\(kW\\,cm$^{-2}$)}')).toBe(`{Power / (kW${THIN}cm$^{-2}$)}`);

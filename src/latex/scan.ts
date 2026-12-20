@@ -166,6 +166,25 @@ export function hasComment(s: string): boolean {
   return false;
 }
 
+// `s` as TeX reads it, without its comments, each with the line break after
+// it and the next line's indent; and the comments, each with where it stood
+// in that text. A bare % isn't one: it only keeps a line break out.
+export function uncomment(s: string): { text: string; comments: { at: number; text: string }[] } {
+  let text = '';
+  const comments: { at: number; text: string }[] = [];
+  for (let i = 0; i < s.length; ) {
+    if (s[i] === '\\') {
+      text += s.slice(i, i + 2);
+      i += 2;
+    } else if (s[i] === '%') {
+      const m = /^(.*)(?:\r?\n[ \t]*)?/.exec(s.slice(i))!;
+      if (m[1].trim() !== '%') comments.push({ at: text.length, text: m[1].trim() });
+      i += m[0].length;
+    } else text += s[i++];
+  }
+  return { text, comments };
+}
+
 // Are the braces in `s` balanced (ignoring \{ and \})?
 export function bracesBalanced(s: string): boolean {
   let depth = 0;

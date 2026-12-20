@@ -1,7 +1,7 @@
 % Table blocks (sample content, v0.5 step 4): booktabs and \hline rules,
 % l, c, r and p columns with | and @{} between, a size and spacing lines,
 % the caption above and below, a label in the caption, cells the inline
-% markup doesn't cover, and two tables that stay raw LaTeX.
+% markup doesn't cover, merged cells and a comment.
 \documentclass{article}
 \usepackage{amsmath}
 \usepackage{braket}
@@ -72,7 +72,7 @@ $n$ & $N = 2^n$ & Iterations \\ \hline
   \end{tabular}
 \end{table}
 
-These two stay raw LaTeX: one merges cells, the other has a comment.
+One of these merges cells, the other has a comment.
 
 \begin{table}[ht]
   \centering

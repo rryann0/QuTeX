@@ -47,6 +47,8 @@ export const CITE_COMMANDS = [
   'Citealt*',
   'Citealp*',
   'Citeauthor*',
+  'citetalias', // the name \defcitealias gives a reference
+  'citepalias',
   'onlinecite', // REVTeX's
 ] as const;
 export type CiteCommand = (typeof CITE_COMMANDS)[number];
@@ -80,6 +82,7 @@ export interface NatbibSetup {
   merge: boolean; // REVTeX: a number cited twice in a row prints once
   revtex: boolean; // REVTeX's raised numbers: no prenote, the postnote after them in ( )
   citep: boolean; // \cite is \citep (REVTeX's RMP)
+  aliases: Map<string, string>; // \defcitealias: a reference's name of its own, by key
 }
 
 // The preamble without its comments.
@@ -267,6 +270,7 @@ export function natbibSetup(preamble: string | null): NatbibSetup | null {
     merge: false,
     revtex: false,
     citep: false,
+    aliases: aliasesIn(text),
   };
   const p = s.punct;
   const run = (o: string) => {
@@ -431,19 +435,24 @@ export interface CiteStyle {
   revtex: boolean;
   citep: boolean; // \cite is \citep
   authorYear: boolean; // natbib prints authors and years, not numbers
+  aliases: Map<string, string>;
 }
+
+// The names \defcitealias{key}{Paper I} gives in `latex`.
+export const aliasesIn = (latex: string): Map<string, string> =>
+  new Map([...uncommented(latex).matchAll(/\\defcitealias\s*\{([^{}]*)\}\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((m) => [m[1].trim(), noteText(m[2])]));
 
 const PLAIN: Punct = { open: '[', close: ']', sep: ',', aysep: '', yysep: ',', notesep: ', ', numbers: true, superscript: false };
 
 // natbib's punctuation once the bibliography style (bst) has had its say,
 // and the mode the list leaves it in.
 export function citeStyle(setup: NatbibSetup | null, bst: string | null, entries: Map<string, CiteEntry> | null): CiteStyle {
-  if (!setup) return { natbib: false, punct: PLAIN, sort: false, compress: false, merge: false, revtex: false, citep: false, authorYear: false };
+  if (!setup) return { natbib: false, punct: PLAIN, sort: false, compress: false, merge: false, revtex: false, citep: false, authorYear: false, aliases: new Map() };
   const t = setup.bibstyle && bst ? STYLES[bst] : undefined;
   const punct = t ? bibpunct({ ...setup.punct }, t) : setup.punct;
   const all = entries ? [...entries.values()] : [];
   const { sort, compress, merge, revtex, citep } = setup;
-  return { natbib: true, punct, sort, compress, merge, revtex, citep, authorYear: !punct.numbers && all.every((e) => e.authorYear) };
+  return { natbib: true, punct, sort, compress, merge, revtex, citep, authorYear: !punct.numbers && all.every((e) => e.authorYear), aliases: new Map(setup.aliases) };
 }
 
 // A note as it prints: p.~3 is "p. 3".
@@ -606,6 +615,15 @@ export function citeText(c: Cite, entries: Map<string, CiteEntry> | null, style:
   if (!style.natbib) {
     if (c.command !== 'cite' || notes.length > 1) return keysOnly();
     return { text: `[${keys.map((k, i) => found[i]?.num ?? k).join(', ')}${notes.length ? `, ${notes[0]}` : ''}]`, known: found.every(Boolean) };
+  }
+  // natbib's aliases: the name in the place of the authors and year, with any
+  // style; "(alias?)" for a reference without one.
+  if (c.command === 'citetalias' || c.command === 'citepalias') {
+    if (notes.length > 2 || found.some((e) => !e)) return keysOnly();
+    const { open, close, sep, notesep } = style.punct;
+    const [pre, post] = notes.length === 2 ? notes : ['', notes[0] ?? ''];
+    const names = keys.map((key) => style.aliases.get(key) ?? '(alias?)').join(`${sep} `) + (post ? notesep + post : '');
+    return { text: c.command === 'citetalias' ? names : `${open}${pre ? pre + ' ' : ''}${names}${close}`, known: keys.every((key) => style.aliases.has(key)) };
   }
   const k = kindOf(c.command, notes.length, style);
   if (!k || notes.length > (k.num ? 0 : 2) || found.some((e) => !e)) return keysOnly();

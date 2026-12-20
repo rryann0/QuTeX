@@ -23,6 +23,7 @@ import { numbersKey, storageOf } from '../plugins.ts';
 import { CircuitContext } from './circuitContext.ts';
 import { keepFocusInView, selectBlock } from './blockView.ts';
 import { ImagePicture } from './ImagePicture.tsx';
+import { folderAt } from '../files.ts';
 import { useBlochDrawing } from './blochDrawing.ts';
 
 const keep = (e: React.MouseEvent) => e.preventDefault();
@@ -88,7 +89,7 @@ export function BlochView({ node, editor, getPos, decorations }: ReactNodeViewPr
   };
   const picture = (faded: boolean) => (
     <div className={faded ? 'fig-picture faded' : 'fig-picture'} contentEditable={false} onMouseDown={select}>
-      <ImagePicture path={attrs.path} width={attrs.width} again={again} />
+      <ImagePicture path={attrs.path} folder={folderAt(editor.state.doc, getPos() ?? 0)} width={attrs.width} again={again} />
     </div>
   );
   const note = (text: string, warn = false, retryable = false) => (

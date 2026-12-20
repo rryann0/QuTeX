@@ -1,6 +1,6 @@
 // What a copy of a block can't share with the block it was copied from, when
 // both are in the document: its label, the name on a figure's marker lines,
-// and the file a Bloch sphere is drawn into. For Duplicate in the block menu
+// the file a Bloch sphere is drawn into, and the one a table has its rows in. For Duplicate in the block menu
 // and for pasting.
 
 import { Fragment, Slice } from '@tiptap/pm/model';
@@ -36,6 +36,8 @@ function copyOf(node: PMNode, labels: Set<string>, files: Set<string>): PMNode {
     next.path = `${stem}-${n}.pdf`;
     files.add(next.path as string);
   }
+  // Its rows are the document's own then: a file of its own has one table.
+  if (node.type.name === 'table') next.file = null;
   if (node.type.name === 'bloch') namedByCopy.add(next.path as string);
   return node.type.create(next, copies(node.content, labels, files), node.marks);
 }

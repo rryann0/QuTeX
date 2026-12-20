@@ -24,7 +24,7 @@ export interface ListFormat {
 
 // Options that only move the items; `style` is a description's.
 const SPACING = /^(?:nosep|noitemsep|leftmargin|rightmargin|itemsep|topsep|parsep|partopsep|itemindent|labelsep|labelwidth|labelindent|listparindent|align|wide|style)$/;
-const COUNTER = /\\(arabic|alph|Alph|roman|Roman)\s*(?:\*|\{\s*enum(i{1,3}|iv)\s*\})/g;
+const COUNTER = /\\(arabic|alph|Alph|roman|Roman)\s*(?:\*|\{\s*([A-Za-z]+?)(i{1,3}|iv)\s*\})/g;
 const SHORT: Record<string, string> = { 1: 'arabic', a: 'alph', A: 'Alph', i: 'roman', I: 'Roman' };
 
 // Options, one by one: the parts between commas outside braces.
@@ -82,6 +82,15 @@ function read(options: string, env: string): { format: ListFormat; other: boolea
 
 export const listEnv = (style: List['style']): string => (style === 'bullet' ? 'itemize' : style === 'described' ? 'description' : 'enumerate');
 
+// The list environments: LaTeX's own, and those the preamble makes of them
+// with enumitem's \newlist{rqs}{enumerate}{1}.
+const OWN = { itemize: 'bullet', enumerate: 'numbered', description: 'described' } as const;
+export type ListEnvs = Map<string, List['style']>;
+export function listEnvs(preamble: string): ListEnvs {
+  const made = preamble.replace(/(?<!\\)%[^\n]*/g, '').matchAll(/\\newlist\s*\{\s*([A-Za-z]+)\s*\}\s*\{\s*(itemize|enumerate|description)\s*\}\s*\{/g);
+  return new Map([...Object.entries(OWN), ...[...made].map((m) => [m[1], OWN[m[2] as keyof typeof OWN]] as const)]);
+}
+
 // Can the editor show a list with these options?
 export const optionsFit = (options: string, env: string): boolean => !read(options, env).other;
 
@@ -128,7 +137,7 @@ export interface ItemShown {
 // Walks a document's lists in order, each item as LaTeX would count it.
 export class ListCount {
   private last = new Map<string, { n: number; format: ListFormat }>(); // by level, and by series
-  private open: Open[] = []; // the enumerates around
+  private open: Record<string, Open[]> = {}; // the numbered lists around, by environment
   private depth: Record<string, number> = {};
   private defaults: ListDefaults;
   private macros: Macros;
@@ -139,27 +148,29 @@ export class ListCount {
   }
 
   // Enters a list; `item` is called for each item, then `end`.
-  list(list: Pick<List, 'style' | 'options'>): { item: (own: boolean) => ItemShown; end: () => void } {
-    const env = listEnv(list.style);
+  list(list: Pick<List, 'style' | 'options' | 'env'>): { item: (own: boolean) => ItemShown; end: () => void } {
+    const kind = listEnv(list.style);
+    const env = list.env ?? kind;
     const level = (this.depth[env] = (this.depth[env] ?? 0) + 1);
-    const given = list.style === 'lettered' ? { label: '(\\alph*)' } : read(list.options ?? '', env).format;
+    const given = list.style === 'lettered' ? { label: '(\\alph*)' } : read(list.options ?? '', kind).format;
     const set = this.defaults.set.filter((d) => (!d.envs.length || d.envs.includes(env)) && (!d.levels.length || d.levels.includes(level)));
-    const before = given.resume === undefined ? undefined : this.last.get(given.resume || `#${level}`);
+    const before = given.resume === undefined ? undefined : this.last.get(given.resume || `#${env}${level}`);
     const f: ListFormat = Object.assign({}, ...set.map((d) => d.format), given.again ? before?.format : undefined, given);
     const drawn = (label: string) => (f.font ? `${f.font}{${label}}` : label);
-    if (env !== 'enumerate')
+    if (kind !== 'enumerate')
       return {
-        item: (own) => ({ label: own || env === 'description' || f.label === undefined ? null : drawn(f.label), ref: null }),
+        item: (own) => ({ label: own || kind === 'description' || f.label === undefined ? null : drawn(f.label), ref: null }),
         end: () => void this.depth[env]--,
       };
-    const outer = this.open[level - 2] as Open | undefined;
+    const open = (this.open[env] ??= []);
+    const outer = open[level - 2] as Open | undefined;
     const here: Open = { label: '', ref: '', n: f.start !== undefined ? f.start - 1 : (before?.n ?? 0) };
-    this.open[level - 1] = here;
+    open[level - 1] = here;
     const usual = USUAL[level - 1] ?? USUAL[3];
-    const at = (template: string) => template.replace(COUNTER, (_, kind: string, of?: string) => `{${countAs(kind, of ? (this.open[['i', 'ii', 'iii', 'iv'].indexOf(of)]?.n ?? 0) : here.n)}}`);
+    const at = (template: string) => template.replace(COUNTER, (_, as: string, of?: string, at?: string) => `{${countAs(as, of ? (this.open[of === 'enum' ? 'enumerate' : of]?.[['i', 'ii', 'iii', 'iv'].indexOf(at!)]?.n ?? 0) : here.n)}}`);
     const own = f.label !== undefined || f.ref !== undefined;
     // A \ref in one level inside another: 2a, 2(a)i, 2(a)iA.
-    const prefix = own ? '' : this.open.slice(0, level - 1).map((o, i) => (i === 1 ? `(${o.ref})` : o.ref)).join('');
+    const prefix = own ? '' : open.slice(0, level - 1).map((o, i) => (i === 1 ? `(${o.ref})` : o.ref)).join('');
     const asked = f.ref ?? (f.short && this.defaults.bare ? (f.label!.match(COUNTER) ?? []).join('') : f.label) ?? usual.replace(/[().]/g, '');
     return {
       item: (labelled) => {
@@ -172,9 +183,9 @@ export class ListCount {
       },
       end: () => {
         this.depth[env]--;
-        this.open.length = level - 1;
+        open.length = level - 1;
         const done = { n: here.n, format: f };
-        this.last.set(`#${level}`, done);
+        this.last.set(`#${env}${level}`, done);
         for (const name of [f.series, f.resume]) if (name) this.last.set(name, done);
       },
     };

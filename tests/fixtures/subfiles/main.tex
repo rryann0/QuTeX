@@ -1,6 +1,8 @@
-% Sample content: a paper whose chapters are documents of the subfiles package.
+% Sample content: a paper whose chapters are documents of the subfiles package,
+% and a table with its rows in a file.
 \documentclass{article}
 \usepackage{amsmath,amsthm}
+\usepackage{graphicx,booktabs,multirow}
 \usepackage{subfiles}
 \newcommand{\good}{\mathrm{good}}
 \newcommand{\steps}{\sqrt{N}}
@@ -9,5 +11,14 @@
 \begin{document}
 
 \subfile{sections/queries}
+
+\section{The gates}
+
+\begin{table}[ht]
+  \centering
+  \caption{The qubits each gate acts on.}
+  \label{tab:gates}
+  \input{tables/gates}
+\end{table}
 
 \end{document}

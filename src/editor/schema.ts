@@ -252,6 +252,7 @@ const List = Node.create({
       renderHTML: (a) => ({ 'data-style': a.style }),
     },
     options: { default: null, parseHTML: data('options'), renderHTML: (a) => (a.options != null ? { 'data-options': a.options } : {}) },
+    env: { default: null, parseHTML: data('env'), renderHTML: (a) => (a.env != null ? { 'data-env': a.env } : {}) },
   }),
   parseHTML: () => [{ tag: 'ul' }, { tag: 'ol' }, { tag: 'div[data-style="described"]' }],
   renderHTML: ({ node, HTMLAttributes }) => [
@@ -457,7 +458,8 @@ const References = Node.create({
 // A table (docs/SPEC.md, "Table"; src/latex/table.ts): its caption and its
 // grid of cells, in the file's order (above, as tables mostly have it, or
 // below). What the tabular's column list says, the rules between its rows,
-// the lines around the tabular (`frame`: \centering, \small and the like) and
+// the lines around the tabular (`frame`: \centering, \small and the like),
+// tabular*'s or tabularx's width, a box that scales it, the file it is in and
 // the float's settings are attributes; a row's \\[2pt] is its own.
 const Table = Node.create({
   name: 'table',
@@ -475,6 +477,10 @@ const Table = Node.create({
     frame: json('frame', ['centering', 'caption', 'label', 'tabular']),
     label: json('label', null),
     ruled: json('ruled', false),
+    env: json('env', null),
+    position: json('position', null),
+    box: json('box', null),
+    file: json('file', null),
     columns: json('columns', []),
     seps: json('seps', []),
     rules: json('rules', []),
@@ -505,24 +511,31 @@ const TableGrid = Node.create({
 });
 const TableRow = Node.create({
   name: 'tableRow',
-  content: 'tableCell+',
+  content: 'tableCell*', // none: merged cells cover the row
   allowGapCursor: false,
   addAttributes: () => ({ space: json('space', null) }),
   parseHTML: () => [{ tag: 'tr' }],
   renderHTML: ({ HTMLAttributes }) => ['tr', HTMLAttributes, 0],
 });
+const over = (name: 'colspan' | 'rowspan') => ({
+  default: 1,
+  parseHTML: (el: HTMLElement) => Math.max(1, Number(el.getAttribute(name)) || 1),
+  renderHTML: (a: Record<string, unknown>) => (a[name] === 1 ? {} : { [name]: a[name] }),
+});
+
 // A cell: inline markup as in a paragraph; or, with `tex`, LaTeX the inline
-// markup doesn't cover, kept as typed and shown as code. colspan, rowspan and
-// colwidth are prosemirror-tables' own; a table with merged cells stays raw
-// LaTeX, so they are always 1, 1 and none.
+// markup doesn't cover, kept as typed and shown as code. A merged cell's
+// colspan and rowspan are prosemirror-tables' own, as colwidth is (always
+// none); `span` is the rest of its \multicolumn and \multirow (table.ts).
 const TableCell = Node.create({
   name: 'tableCell',
   content: 'inline*',
   isolating: true,
   addAttributes: () => ({
     tex: { default: false, parseHTML: (el) => el.getAttribute('data-tex') === 'true', renderHTML: (a) => (a.tex ? { 'data-tex': 'true' } : {}) },
-    colspan: { default: 1, parseHTML: () => 1, renderHTML: () => ({}) },
-    rowspan: { default: 1, parseHTML: () => 1, renderHTML: () => ({}) },
+    colspan: over('colspan'),
+    rowspan: over('rowspan'),
+    span: json('span', null),
     colwidth: { default: null, parseHTML: () => null, renderHTML: () => ({}) },
   }),
   parseHTML: () => [{ tag: 'td' }, { tag: 'th' }],

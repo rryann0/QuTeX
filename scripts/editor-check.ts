@@ -12,8 +12,9 @@ import { createServer } from 'vite';
 import { webkit } from 'playwright';
 import type { Page } from 'playwright';
 import { readDocument } from '../src/latex/read.ts';
-import { tableLatex } from '../src/latex/table.ts';
+import { mergeCells, tableLatex } from '../src/latex/table.ts';
 import type { TableData } from '../src/latex/table.ts';
+import type { Inline } from '../src/latex/model.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fixtures = new URL('../tests/fixtures/', import.meta.url);
@@ -87,6 +88,7 @@ function freshTable(t: string, n: number, change: (d: TableData) => void): strin
   return t.replace(b.source, tableLatex(d, '\n'));
 }
 const plain = (text: string) => ({ content: text ? [{ type: 'text' as const, text, marks: [] }] : [] });
+const content = (d: TableData, row: number, col: number): Inline[] => (d.rows[row].cells[col] as { content: Inline[] }).content;
 const emptyRow = (n: number) => ({ cells: Array.from({ length: n }, () => plain('')) });
 
 const cases: Case[] = [
@@ -560,6 +562,58 @@ const cases: Case[] = [
         d.rows.push({ cells: ['6', '64', '6'].map(plain) });
         d.rules.push([{ kind: 'hline' }]);
       }),
+  },
+  {
+    name: 'Merge cells, after dragging over two, makes them one',
+    file: 'tables.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Hadamard');
+      const middle = async (text: string, nth = 0) => {
+        const b = (await page.locator('.tbl').first().locator('td', { hasText: text }).nth(nth).boundingBox())!;
+        return [b.x + b.width / 2, b.y + b.height / 2] as const;
+      };
+      await page.mouse.move(...(await middle('Gate')));
+      await page.mouse.down();
+      await page.mouse.move(...(await middle('Qubits')), { steps: 5 });
+      await page.mouse.up();
+      await page.getByRole('button', { name: 'Merge cells' }).click();
+    },
+    expect: (t) => freshTable(t, 0, (d) => void (d.rows[0].cells.splice(0, 2, { content: [...content(d, 0, 0), { type: 'text', text: ' ', marks: [] }, ...content(d, 0, 1)], span: { cols: 2, spec: 'c' } }, null))),
+  },
+  {
+    name: 'Merge cells by the keyboard alone: ⇧→ and ⇧↓ select, Tab goes to the button, ↩ merges and typing goes on',
+    file: 'tables.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Hadamard');
+      for (const key of ['Shift+ArrowDown', 'Shift+ArrowRight', 'Tab']) await page.keyboard.press(key);
+      check('Tab from selected cells goes to Merge cells', (await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Merge cells');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('!');
+    },
+    expect: (t) =>
+      freshTable(t.replace('\\usepackage{booktabs}\n', '\\usepackage{booktabs}\n\\usepackage{multirow}\n'), 0, (d) => {
+        Object.assign(d, mergeCells(d, { top: 1, left: 0, bottom: 3, right: 2 }));
+        content(d, 1, 0).push({ type: 'text', text: '!', marks: [] });
+      }),
+  },
+  {
+    name: 'Split cell, clicked in a merged one, gives its cells back',
+    file: 'tables-merged.tex',
+    run: async (page) => {
+      await cursorAt(page, 'One qubit');
+      await page.getByRole('button', { name: 'Split cell' }).click();
+    },
+    expect: (t) => freshTable(t, 0, (d) => void (d.rows[4].cells = [{ content: content(d, 4, 0) }, plain(''), plain(''), plain('')])),
+  },
+  {
+    name: 'Width: Scaled, in the table’s Settings, puts it in a box as wide as the column',
+    file: 'tables.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Hadamard');
+      await page.locator('.tbl-tools').getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('radio', { name: 'Scaled' }).click();
+    },
+    expect: (t) => freshTable(t.replace('\\usepackage{booktabs}\n', '\\usepackage{booktabs}\n\\usepackage{graphicx}\n'), 0, (d) => void (d.box = { open: '\\resizebox{\\linewidth}{!}{', close: '}' })),
   },
   {
     name: '↩ in a table’s last row goes to a new line after it',

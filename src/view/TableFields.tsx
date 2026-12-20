@@ -1,19 +1,20 @@
 // A table block's controls (docs/SPEC.md, "Table"; v0.5 step 4), on the
 // block in Page and in Three panes' Selected block: Row and Column, each a
 // menu (put one in either side, or take this one out), the column's
-// alignment, Lines (booktabs, lines, a grid or none), the caption's side, and
-// the label, placement and Full width a figure has. They act on the cell
-// holding the cursor; with the table selected whole, on its last row and
-// column.
+// alignment, Merge cells (Split cell in a merged one), Lines (booktabs, lines,
+// a grid or none), the table's width, the caption's side, and the label,
+// placement and Full width a figure has. They act on the cell holding the
+// cursor; with the table selected whole, on its last row and column.
 
 import { useCallback, useContext, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
-import { AlignCenter, AlignLeft, AlignRight, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, ChevronDown, TableColumnsSplit, TableRowsSplit, Trash2 } from 'lucide-react';
-import { lineStyleOf } from '../latex/table.ts';
-import type { ColumnAlign, LineStyle, TableColumn, TableRule } from '../latex/table.ts';
-import { addColumn, addRow, alignColumn, deleteColumn, deleteRow, moveCaption, setLines, tableAt, tableById } from '../editor/tables.ts';
+import { AlignCenter, AlignLeft, AlignRight, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, ChevronDown, TableCellsMerge, TableCellsSplit, TableColumnsSplit, TableRowsSplit, Trash2 } from 'lucide-react';
+import { alignOf, lineStyleOf, specOf, widthOf } from '../latex/table.ts';
+import type { ColumnAlign, LineStyle, TableColumn, TableWidth } from '../latex/table.ts';
+import { tableFrom } from '../editor/convert.ts';
+import { addColumn, addRow, alignColumn, deleteColumn, deleteRow, mergeSelected, moveCaption, selectedCells, setLines, setTableWidth, splitAt, tableAt, tableById } from '../editor/tables.ts';
 import { CircuitContext } from '../editor/views/circuitContext.ts';
 import { LabelField, PlacementField, WideField } from './CircuitFields.tsx';
 import type { FigureAttrs } from './CircuitFields.tsx';
@@ -30,11 +31,16 @@ export interface TableState {
   pos: number;
   row: number | null;
   col: number | null;
+  over: { rows: number; cols: number }; // how many that cell goes over, when it is merged
+  merge: boolean; // more than one cell is selected
   rows: number;
   cols: number;
   align: TableColumn['align'] | null;
-  width: string | null; // a p{} column's
+  own: boolean; // that cell has its own alignment (\multicolumn), not its column's
   lines: LineStyle | null;
+  width: TableWidth | null;
+  ruled: boolean; // REVTeX's ruledtabular, as wide as the column
+  file: string | null; // the file its rows are in
   above: boolean;
   attrs: FigureAttrs;
 }
@@ -48,18 +54,25 @@ export function useTableState(editor: Editor, id: string): TableState | null {
       const here = tableAt(e.state);
       const mine = here && here.pos === at.pos ? here : null;
       const a = at.node.attrs;
-      const columns = a.columns as TableColumn[];
+      const data = tableFrom(at.node);
       const col = mine?.col ?? null;
+      const spec = mine?.row == null || col === null ? undefined : data.rows[mine.row].cells[col]?.span?.spec;
+      const column = col === null ? undefined : ((spec !== undefined && specOf(spec)?.column) || data.columns[col]);
       return {
         id,
         pos: at.pos,
         row: mine?.row ?? null,
         col,
-        rows: (a.rules as TableRule[][]).length - 1,
-        cols: columns.length,
-        align: col === null ? null : (columns[col]?.align ?? null),
-        width: col === null ? null : (columns[col]?.width ?? null),
-        lines: lineStyleOf({ rules: a.rules as TableRule[][], seps: a.seps as string[] }),
+        over: { rows: mine?.rows ?? 1, cols: mine?.cols ?? 1 },
+        merge: mine !== null && selectedCells(e.state) !== null,
+        rows: data.rows.length,
+        cols: data.columns.length,
+        align: column ? alignOf(column) : null,
+        own: spec !== undefined,
+        lines: lineStyleOf(data),
+        width: widthOf(data),
+        ruled: data.ruled,
+        file: data.file?.path ?? null,
         above: at.node.firstChild?.type.name === 'tableCaption',
         attrs: { id, label: a.label as string | null, placement: a.placement as string | null, wide: a.wide as boolean },
       };
@@ -117,7 +130,7 @@ function rowItems(editor: Editor, t: TableState): Item[] {
   const row = rowOf(t);
   return [
     { label: 'Insert row above', kind: 'table', icon: <BetweenHorizontalStart size={15} />, pick: () => addRow(v, t.pos, row, 'above') },
-    { label: 'Insert row below', kind: 'table', icon: <BetweenHorizontalEnd size={15} />, pick: () => addRow(v, t.pos, row, 'below') },
+    { label: 'Insert row below', kind: 'table', icon: <BetweenHorizontalEnd size={15} />, pick: () => addRow(v, t.pos, row + t.over.rows - 1, 'below') },
     { label: `Delete row ${row + 1}`, kind: 'table', icon: <Trash2 size={15} />, pick: () => deleteRow(v, t.pos, row), disabled: t.rows < 2 },
   ];
 }
@@ -130,7 +143,7 @@ function columnItems(editor: Editor, t: TableState): Item[] {
   const col = colOf(t);
   return [
     { label: 'Insert column left', kind: 'table', icon: <BetweenVerticalStart size={15} />, pick: () => addColumn(v, t.pos, col, 'left') },
-    { label: 'Insert column right', kind: 'table', icon: <BetweenVerticalEnd size={15} />, pick: () => addColumn(v, t.pos, col, 'right') },
+    { label: 'Insert column right', kind: 'table', icon: <BetweenVerticalEnd size={15} />, pick: () => addColumn(v, t.pos, col + t.over.cols - 1, 'right') },
     { label: `Delete column ${columnName(col)}`, kind: 'table', icon: <Trash2 size={15} />, pick: () => deleteColumn(v, t.pos, col), disabled: t.cols < 2 },
   ];
 }
@@ -156,11 +169,12 @@ const ALIGNS: { value: ColumnAlign; label: string; icon: ReactNode }[] = [
   { value: 'r', label: 'Right', icon: <AlignRight size={15} aria-hidden /> },
 ];
 
-// The cursor's column: left, center or right. A paragraph column (p{5cm})
-// shows none of them picked; picking one makes it a plain column.
+// The cursor's column, or its cell when it has its own alignment: left,
+// center or right. A paragraph column (p{5cm}) that declares none shows none
+// of them picked; picking one sets its lines that way, as wide as it was.
 export function AlignButtons({ editor, t }: { editor: Editor; t: TableState }) {
   const off = t.col === null;
-  const name = off ? '' : ` column ${columnName(t.col!)}`;
+  const name = off ? '' : t.own ? ' this cell' : ` column ${columnName(t.col!)}`;
   return (
     <span className="seg-pick icons" role="radiogroup" aria-label={`Alignment of${name || ' the column'}`}>
       {ALIGNS.map((a) => (
@@ -171,7 +185,7 @@ export function AlignButtons({ editor, t }: { editor: Editor; t: TableState }) {
           role="radio"
           aria-checked={t.align === a.value}
           aria-label={a.label}
-          title={off ? 'Put the cursor in a column to align it' : t.align === 'p' ? `${a.label}: a column as wide as its widest cell, not a paragraph ${t.width ?? ''} wide` : `${a.label}${name}`}
+          title={off ? 'Put the cursor in a column to align it' : `${a.label}${name}`}
           disabled={off}
           onMouseDown={keep}
           onClick={() => t.col !== null && alignColumn(editor.view, t.pos, t.col, a.value)}
@@ -180,6 +194,27 @@ export function AlignButtons({ editor, t }: { editor: Editor; t: TableState }) {
         </button>
       ))}
     </span>
+  );
+}
+
+// Merge cells, with more than one selected; Split cell, in a merged one.
+export function MergeButton({ editor, t, text = true }: { editor: Editor; t: TableState; text?: boolean }) {
+  const split = !t.merge && t.over.rows * t.over.cols > 1;
+  const label = split ? 'Split cell' : 'Merge cells';
+  return (
+    <button
+      type="button"
+      tabIndex={0}
+      className="text-btn merge-btn"
+      aria-label={label}
+      title={split ? 'Split this cell into the ones it goes over' : t.merge ? 'Make one cell of the selected ones' : 'Select two or more cells, by a drag or ⇧ with the arrow keys, then merge them into one'}
+      disabled={!split && !t.merge}
+      onMouseDown={keep}
+      onClick={() => (split ? splitAt(editor.view, t.pos, t.row!, t.col!) : mergeSelected(editor.view, t.pos))}
+    >
+      {split ? <TableCellsSplit size={15} aria-hidden /> : <TableCellsMerge size={15} aria-hidden />}
+      {text && <span className="lbl">{split ? 'Split' : 'Merge'}</span>}
+    </button>
   );
 }
 
@@ -227,7 +262,47 @@ export function CaptionSide({ editor, t }: { editor: Editor; t: TableState }) {
   );
 }
 
-// The settings: label and placement, Full width in two columns, the caption's side.
+const WIDTHS: { value: TableWidth; label: string; title: string }[] = [
+  { value: 'cells', label: 'Its cells', title: 'As wide as its cells make it' },
+  { value: 'spread', label: 'Spread', title: 'As wide as the column, the room shared between its columns (tabular*)' },
+  { value: 'scaled', label: 'Scaled', title: 'As wide as the column, its text made smaller or larger to fit (\\resizebox)' },
+];
+
+// The table's width. None is picked for one the file sets some other way.
+export function WidthField({ editor, t }: { editor: Editor; t: TableState }) {
+  return (
+    <div className="field">
+      <span id={`width-${t.id}`}>Width</span>
+      <span className="seg-pick" role="radiogroup" aria-labelledby={`width-${t.id}`} title={t.width ? undefined : 'Set in the file some other way. Pick one to change it'}>
+        {WIDTHS.map((w) => (
+          <button
+            key={w.value}
+            type="button"
+            tabIndex={0}
+            role="radio"
+            aria-checked={t.width === w.value}
+            title={w.title}
+            onMouseDown={keep}
+            onClick={() => t.width !== w.value && setTableWidth(editor.view, t.pos, w.value)}
+          >
+            {w.label}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+// The file the table's rows are in, when the document brings them in with \input.
+export const RowsFile = ({ t }: { t: TableState }) =>
+  t.file === null ? null : (
+    <p className="muted tbl-file">
+      Its rows are in <code>{t.file}</code>. A change here is saved there.
+    </p>
+  );
+
+// The settings: label and placement, Full width in two columns, the caption's
+// side and the table's width.
 export function TableSettings({ editor, t }: { editor: Editor; t: TableState }) {
   const ctx = useContext(CircuitContext);
   return (
@@ -238,6 +313,7 @@ export function TableSettings({ editor, t }: { editor: Editor; t: TableState }) 
       </div>
       {(ctx?.twoColumn || t.attrs.wide) && <WideField editor={editor} attrs={t.attrs} />}
       <CaptionSide editor={editor} t={t} />
+      {!t.ruled && <WidthField editor={editor} t={t} />}
     </>
   );
 }

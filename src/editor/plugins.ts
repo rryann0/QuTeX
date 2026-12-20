@@ -13,7 +13,7 @@ import { newId } from '../latex/model.ts';
 import type { Block, Inline, List } from '../latex/model.ts';
 import { counting, numbering } from '../latex/numbering.ts';
 import type { Counting, Numbers } from '../latex/numbering.ts';
-import { citeStyle, citeText, isCite } from '../latex/cites.ts';
+import { aliasesIn, citeStyle, citeText, isCite } from '../latex/cites.ts';
 import type { NatbibSetup } from '../latex/cites.ts';
 import { footnoteShown } from '../latex/footnotes.ts';
 import { printing } from '../latex/references.ts';
@@ -289,7 +289,7 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
           const text = item.child(0);
           items.push({ label: item.attrs.label ?? undefined, content: counts(text) ? allInline(text) : [], blocks: collect(item, pos + there + 2, 1) });
         });
-        blocks.push({ id, before: 'paragraph', kind: 'list', list: { style: a.style, options: a.options ?? undefined, items } });
+        blocks.push({ id, before: 'paragraph', kind: 'list', list: { style: a.style, options: a.options ?? undefined, env: a.env ?? undefined, items } });
       }
       else if (node.type.name === 'circuit')
         blocks.push({ id, before: 'paragraph', kind: 'circuit', marker: a.marker, qasm: '', placement: null, wide: false, label, caption: captioned(node) });
@@ -314,6 +314,10 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
   const natbib = ctx.natbib ?? null;
   const printed = printing(refsData, ctx.bbl, natbib, refsData?.style ?? ctx.bst ?? null);
   const style = printed?.style ?? citeStyle(natbib, null, null);
+  // The names \defcitealias gives references, in the text too.
+  if (natbib) doc.descendants((n) => void ((n.type.name === 'tex' || n.type.name === 'raw') && aliasesIn(n.attrs.latex as string).forEach((text, key) => style.aliases.set(key, text))));
+  // \citetext{…} is in the brackets natbib's cites have; \defcitealias prints nothing.
+  const macros: Macros | undefined = natbib ? new Map([...(ctx.macros ?? []), ['citetext', { args: 1, body: `${style.punct.open}#1${style.punct.close}` }], ['defcitealias', { args: 2, body: '' }]]) : ctx.macros;
   const decos: Decoration[] = [];
   const thms = ctx.counting.thms;
   eachBlock(doc, (node, pos) => {
@@ -372,7 +376,7 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
       const refs: Record<string, string> = {};
       for (const [, command, key] of (node.attrs.latex as string).matchAll(REFS_IN))
         if (/^(ref|eqref|cref|Cref|autoref)$/.test(command) || isCite(command)) refs[`${command}:${key.trim()}`] = refText({ numbers, printing: printed, ctx }, command, key.trim());
-      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { piece: { refs, macros: ctx.macros } satisfies PieceContext }));
+      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { piece: { refs, macros } satisfies PieceContext }));
       return;
     }
     if (node.type.name === 'math' && ctx.macros?.size) decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { macros: ctx.macros }));

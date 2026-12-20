@@ -5,15 +5,18 @@
 // (`pack`), so saving, recovery copies and noticing another app's change work
 // on all of them at once; a document that brings in none is its own text.
 // A file whose \input stands on a line of its own, outside any environment,
-// is read into blocks between two edges (model.ts, FileEdge); `writeAll`
-// takes them apart again, so each file is written byte for byte where it
-// wasn't edited.
+// is read into blocks between two edges (model.ts, FileEdge), as is a chapter
+// of the subfiles package (\subfile), its own preamble and end kept as they
+// are; a table's tabular in a file of its own is read into its table.
+// `writeAll` takes them apart again, so each file is written byte for byte
+// where it wasn't edited.
 
 import type { Block, TexDocument } from './model.ts';
 import { newId } from './model.ts';
 import { INPUT_LINE, readDocument } from './read.ts';
-import { emptyLayout, preambleOf, typesLetters, writeDocument } from './write.ts';
+import { emptyLayout, filePart, preambleOf, typesLetters, writeDocument } from './write.ts';
 import type { Layout } from './write.ts';
+import { FILE_IN } from './table.ts';
 
 export interface FileText {
   path: string; // from the document's folder: sections/intro.tex
@@ -88,7 +91,7 @@ export function saved(page: string, disk: string | null): boolean {
 }
 
 const COMMENT_OR = String.raw`(?<!\\)(?:\\\\)*%.*|`;
-const INPUTS = new RegExp(`${COMMENT_OR}\\\\(?:input|include)\\s*\\{([^{}]*)\\}`, 'g');
+const INPUTS = new RegExp(`${COMMENT_OR}\\\\(?:input|include|subfile|subfileinclude)\\s*\\{([^{}]*)\\}`, 'g');
 const PACKAGES = new RegExp(`${COMMENT_OR}\\\\(?:usepackage|RequirePackage)\\s*(?:\\[[^\\]]*\\])?\\s*\\{([^{}]*)\\}`, 'g');
 
 const stys = (names: string) =>
@@ -99,7 +102,14 @@ const stys = (names: string) =>
     .map((n) => `${n}.sty`);
 
 // The files `text` may bring in: .tex files, and a .sty beside the document.
-export const inputsOf = (text: string): string[] => [...new Set([...text.matchAll(INPUTS)].flatMap((m) => (m[1] === undefined ? [] : (inputPath(m[1]) ?? []))))];
+// `folder`: where TeX looks first, before the document's own (folderFor).
+export const inputsOf = (text: string, folder = ''): string[] => {
+  const names = [...text.matchAll(INPUTS)].flatMap((m) => (m[1] === undefined ? [] : (inputPath(m[1]) ?? [])));
+  return [...new Set(names.flatMap((p) => (folder ? [folder + p, p] : [p])))];
+};
+// A chapter of the subfiles package has the files and pictures it names in
+// its own folder, and so have the files it brings in.
+export const folderFor = (path: string, text: string, within = ''): string => (isSubfile(text) ? path.slice(0, path.lastIndexOf('/') + 1) : within);
 export const packagesOf = (text: string): string[] => [...new Set([...text.matchAll(PACKAGES)].flatMap((m) => stys(m[1] ?? '')))];
 
 // The preamble with the text of its own files in it, for what they define:
@@ -156,22 +166,65 @@ export function rootNamed(path: string, text: string): string | null {
 
 type Known = Map<string, NonNullable<TexDocument['files']>[number]>;
 
+const named = (name: string, known: Known, folder: string) => {
+  const path = inputPath(name);
+  return path === null ? undefined : ((folder ? known.get(folder + path) : undefined) ?? known.get(path));
+};
+
+// Block `i` as a table with the rows of the file it brings in, when it is one
+// whose tabular is all that file has; and how many blocks it was (its
+// footnotes' texts come after it, noteForms.ts).
+function withRows(blocks: Block[], i: number, known: Known, whole: string | undefined, folder: string): { block: Block; blocks: number } | null {
+  const b = blocks[i];
+  if (b.kind !== 'raw' || !/^\s*\\begin\{table\*?\}/.test(b.latex)) return null;
+  const line = [...b.latex.matchAll(INPUTS)].find((m) => m[1] !== undefined);
+  const file = line && named(line[1], known, folder);
+  if (!file || file.shown || file.table !== undefined) return null;
+  const read = b.latex.replace(line[0], () => FILE_IN.start + file.path + FILE_IN.mid + line[0] + FILE_IN.mid + file.text + FILE_IN.end);
+  const next = blocks[i + 1];
+  const notes = next?.kind === 'raw' && next.latex.includes('\\footnotetext') ? (next.sourceBefore ?? '\n') + next.latex : '';
+  for (const more of notes ? [notes, ''] : ['']) {
+    const [table, ...others] = readDocument(read + more, whole).blocks;
+    if (table?.kind !== 'table' || !table.file || others.length) continue;
+    file.table = ''; // once it is in the document: rowsAsRead
+    const source = b.source === undefined ? undefined : b.source + more;
+    return { block: { ...table, id: b.id, before: b.before, source, sourceBefore: b.sourceBefore }, blocks: more ? 2 : 1 };
+  }
+  return null;
+}
+
+// Notes what each table's own file has as it would be written now, to tell
+// when its rows have changed.
+function rowsAsRead(doc: TexDocument, blocks = doc.blocks): void {
+  for (const b of blocks) {
+    const file = b.kind === 'table' && b.file && doc.files?.find((f) => f.path === b.file!.path);
+    if (file) file.table = filePart(b, doc);
+  }
+}
+
 // `blocks` with each line that brings in one of the `known` files turned into
-// that file's blocks between its edges. `whole`: what the preamble defines.
-function spread(blocks: Block[], known: Known, whole: string | undefined): Block[] {
-  return blocks.flatMap((b) => {
+// that file's blocks between its edges. `whole`: what the preamble defines;
+// `folder`: where their files are looked for first.
+function spread(blocks: Block[], known: Known, whole: string | undefined, folder = ''): Block[] {
+  let after = 0; // the blocks a table before them took in
+  return blocks.flatMap((b, i) => {
+    if (i < after) return [];
+    const table = withRows(blocks, i, known, whole, folder);
+    if (table) {
+      after = i + table.blocks;
+      return table.block;
+    }
     const name = b.kind === 'raw' ? INPUT_LINE.exec(b.latex)?.[1] : undefined;
-    const path = name === undefined ? null : inputPath(name);
-    const file = path === null ? undefined : known.get(path);
+    const file = name === undefined ? undefined : named(name, known, folder);
     // One brought in twice is shown the first time only: an edit in one
     // place would have to change the other.
     if (b.kind !== 'raw' || !file || file.shown) return b;
     const doc = readDocument(file.text, whole);
-    if (doc.preamble !== null) return b;
+    if (doc.preamble !== null && !(isSubfile(file.text) && /^\s*\\subfile/.test(b.latex))) return b;
     file.shown = { ...doc, blocks: [] };
     const edge = { kind: 'file', path: file.path } as const;
     // An empty one has a line to type on, which isn't written.
-    const inside: Block[] = doc.blocks.length ? spread(doc.blocks, known, whole) : [{ id: newId(), before: 'paragraph', kind: 'paragraph', content: [], source: '', sourceBefore: '' }];
+    const inside: Block[] = doc.blocks.length ? spread(doc.blocks, known, whole, folderFor(file.path, file.text, folder)) : [{ id: newId(), before: 'paragraph', kind: 'paragraph', content: [], source: '', sourceBefore: '' }];
     return [{ ...b, ...edge, edge: 'start' }, ...inside, { id: newId(), before: 'join', ...edge, edge: 'end', latex: '' }] as Block[];
   });
 }
@@ -181,23 +234,24 @@ function spread(blocks: Block[], known: Known, whole: string | undefined): Block
 export function namesOn(latex: string): string[] {
   const one = INPUT_LINE.exec(latex);
   if (one && !latex.trim().includes('\n')) return [one[1]];
-  if (!/\\(?:input|include)\b/.test(latex)) return [];
+  if (!/\\(?:input|include|subfile|subfileinclude)\b/.test(latex)) return [];
   return readDocument(latex).blocks.flatMap((b) => (b.kind === 'raw' ? (INPUT_LINE.exec(b.latex)?.[1] ?? []) : []));
 }
 
 // What raw LaTeX typed in the page brings in: each file's blocks between its
 // edges, the document taking the files in, and a block for each other part of
 // it, as opening the document again would read it. `files`: those files and
-// the ones they bring in; `shown`: the paths in the page now. null when it
-// stays as it is.
-export function bringIn(doc: TexDocument, line: Block, files: FileText[], shown: Set<string>, preamble: string | null): Block[] | null {
+// the ones they bring in; `shown`: the paths in the page now; `folder`: where
+// its names are looked for first. null when it stays as it is.
+export function bringIn(doc: TexDocument, line: Block, files: FileText[], shown: Set<string>, preamble: string | null, folder = ''): Block[] | null {
   const known: Known = new Map((doc.files ?? []).map((f) => [f.path, f]));
   for (const f of files) if (!shown.has(f.path)) known.set(f.path, { ...f });
   const whole = definedBy({ ...doc, files: [...known.values()] }, preamble) ?? undefined;
   const parts = line.kind === 'raw' ? readDocument(line.latex, whole).blocks : [];
-  const blocks = spread(parts.length > 1 ? [{ ...parts[0], id: line.id, before: line.before, sourceBefore: undefined } as Block, ...parts.slice(1)] : [line], known, whole);
+  const blocks = spread(parts.length > 1 ? [{ ...parts[0], id: line.id, before: line.before, sourceBefore: undefined } as Block, ...parts.slice(1)] : [line], known, whole, folder);
   if (blocks.length < 2) return null;
   doc.files = [...known.values()];
+  rowsAsRead(doc, blocks);
   return blocks;
 }
 
@@ -211,7 +265,9 @@ export function readAll(text: string, mainPreamble?: string): TexDocument {
   const doc = { ...readDocument(main, whole), ...(within !== undefined && { within }) };
   if (!files.length) return doc;
   const known: Known = new Map(files.map((f) => [f.path, { ...f }]));
-  return { ...doc, blocks: spread(doc.blocks, known, whole), files: [...known.values()] };
+  const all = { ...doc, blocks: spread(doc.blocks, known, whole, folderFor('', main)), files: [...known.values()] };
+  rowsAsRead(all);
+  return all;
 }
 
 interface Cut {
@@ -266,6 +322,7 @@ export function writeAll(doc: TexDocument, layout?: Layout): string {
         layout.blocks.push({ ...own.blocks[i], ...where, line: at + add });
         for (const x of own.inner!) if (x.parent === b.id) layout.inner!.push({ ...x, line: x.line + add });
       }
+      if (b.kind === 'table' && b.file) runs.push({ file: b.file.path, from: 1, to: Number.MAX_SAFE_INTEGER, add: 0, at: at + add });
       const cut = cuts.get(b.id);
       const shown = cut && doc.files!.find((f) => f.path === cut.path)?.shown;
       if (!cut || !shown) return;
@@ -283,12 +340,19 @@ export function writeAll(doc: TexDocument, layout?: Layout): string {
     return { text, lines: last - 1 + add - start };
   };
   if (layout) Object.assign(layout, emptyLayout());
-  return pack({ main: write({ ...doc, blocks }, undefined, 0).text, files: texts });
+  const { text: main } = write({ ...doc, blocks }, undefined, 0);
+  for (const b of doc.blocks) {
+    const file = b.kind === 'table' && b.file && doc.files.find((f) => f.path === b.file!.path);
+    const text = file && texts.find((f) => f.path === file.path);
+    const rows = text && filePart(b, doc);
+    if (b.kind === 'table' && text && rows !== file.table) text.text = b.file!.before + rows + b.file!.after;
+  }
+  return pack({ main, files: texts });
 }
 
 // A line of the document's own text, or of one of its files', in the count a
 // layout uses (write.ts, Layout.runs); null for a file not shown in the page.
 export function lineIn(layout: Layout, line: number, file?: string): number | null {
   const run = layout.runs?.find((r) => r.file === file && line >= r.from && line <= r.to);
-  return run ? line + run.add : file === undefined ? line : null;
+  return run ? (run.at ?? line + run.add) : file === undefined ? line : null;
 }

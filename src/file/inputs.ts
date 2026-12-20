@@ -5,7 +5,7 @@
 
 import type { Disk, MainFile } from './backend.ts';
 import { fileName } from './backend.ts';
-import { inputPath, inputsOf, isSubfile, pack, packagesOf, preambleIn, rootNamed, unpack, wholePreamble } from '../latex/inputs.ts';
+import { folderFor, inputPath, inputsOf, isSubfile, pack, packagesOf, preambleIn, rootNamed, unpack, wholePreamble } from '../latex/inputs.ts';
 import type { FileText } from '../latex/inputs.ts';
 
 const MAX_FILES = 300; // a book's worth; more are left as their \input lines
@@ -29,18 +29,19 @@ export function withInputs(disk: Disk): Disk {
 
   // Reads into `files` those `text` brings in, and those they bring in.
   const gather = async (path: string, files: Seen['files'], text: string, base = path) => {
-    let next = [text];
+    // Each text with the folder its names are looked for in first.
+    let next = [{ text, folder: '' }];
     while (next.length && files.size < MAX_FILES) {
       const found = await Promise.all(
-        [...new Set(next.flatMap((t) => [...inputsOf(t), ...packagesOf(t)]))]
-          .filter((rel) => !files.has(rel) && beside(base, rel) !== path)
+        [...new Map(next.flatMap((t) => [...inputsOf(t.text, t.folder), ...packagesOf(t.text)].map((rel) => [rel, t.folder] as const)))]
+          .filter(([rel]) => !files.has(rel) && beside(base, rel) !== path)
           .slice(0, MAX_FILES - files.size)
-          .map(async (rel) => [rel, await disk.read(beside(base, rel)).catch(() => null)] as const),
+          .map(async ([rel, folder]) => [rel, await disk.read(beside(base, rel)).catch(() => null), folder] as const),
       );
       // A .tex that isn't there is looked for again, since it may come; a
       // package that isn't is TeX's own.
       for (const [rel, got] of found) if (got || rel.endsWith('.tex')) files.set(rel, got ?? { text: null, stamp: await disk.stamp(beside(base, rel)).catch(() => null) });
-      next = found.flatMap(([, got]) => (got ? [got.text] : []));
+      next = found.flatMap(([rel, got, folder]) => (got ? [{ text: got.text, folder: folderFor(rel, got.text, folder) }] : []));
     }
   };
 
@@ -90,11 +91,12 @@ export function withInputs(disk: Disk): Disk {
       if (was.files.get(rel)?.text === null) was.files.delete(rel); // not there before: read again
       await gather(path, was.files, `\\input{${rel}}`, was.base);
       const files = new Map<string, FileText>();
-      const take = (p: string) => {
+      const take = (p: string, folder = '') => {
         const text = was.files.get(p)?.text ?? null;
         if (text === null || files.has(p)) return;
         files.set(p, { path: p, text });
-        inputsOf(text).forEach(take);
+        const own = folderFor(p, text, folder);
+        inputsOf(text, own).forEach((f) => take(f, own));
       };
       take(rel);
       return { files: [...files.values()], stamp: (was.stamp = joined([...was.files.values()].map((f) => f.stamp))) };

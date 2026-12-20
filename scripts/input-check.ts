@@ -325,7 +325,7 @@ try {
   const subs = fileURLToPath(new URL('../tests/fixtures/subfiles/', import.meta.url));
   await page.evaluate((all) => {
     for (const [path, text] of all) (window as unknown as Hooks).qutex.fake.put(path, text);
-  }, ['main.tex', 'sections/queries.tex'].map((p) => [subs + p, readFileSync(subs + p, 'utf8')] as const));
+  }, ['main.tex', 'sections/queries.tex', 'tables/gates.tex'].map((p) => [subs + p, readFileSync(subs + p, 'utf8')] as const));
   await page.evaluate((p) => (window as unknown as Hooks).qutex.open(p), `${subs}sections/queries.tex`);
   await page.waitForFunction(() => (window as unknown as Hooks).currentTex().includes('How many queries'));
   const ofMain = page.locator('.notice', { hasText: 'part of main.tex' });
@@ -338,6 +338,45 @@ try {
   });
   check('and TeX reads it as it is', sub.pdf && !sub.failure && !sub.errors.length, JSON.stringify(sub));
   await picture('files-subfile');
+
+  // That main document: the chapter shown in it, with a picture named from the
+  // chapter's folder, and a table with its rows in a file.
+  await page.evaluate((p) => (window as unknown as Hooks).qutex.open(p), `${subs}main.tex`);
+  await page.waitForFunction(() => (window as unknown as Hooks).currentTex().includes('The gates'));
+  await page.waitForSelector('.b-file');
+  const subText = () => page.evaluate(() => (window as unknown as Hooks).currentTex()).then(unpack);
+  check('\\subfile shows the chapter in its place', (await edges()).join() === 'start sections/queries.tex,end sections/queries.tex' && (await page.locator('.ProseMirror > .b-thm').innerText()).startsWith('Fact 1'), (await edges()).join());
+  await page.locator('.b-image .fig-picture img').waitFor({ timeout: 5000 }).catch(() => {});
+  check('a picture in it is found from its own folder', (await page.locator('.b-image .fig-picture img').count()) === 1, await page.locator('.b-image').innerText());
+  check('a table’s rows come from their file, merged cells drawn', (await page.locator('.tbl td[rowspan="2"]').innerText()) === 'Gate' && (await page.locator('.tbl td[colspan="2"]').innerText()) === 'Qubits', await page.locator('.b-table').innerText());
+  await compiled();
+  const whole = await page.evaluate(() => {
+    const { errors, failure, pdf } = (window as unknown as Hooks).qutex.compiler().getStatus();
+    return { errors: errors.map((e) => e.message), failure, pdf: !!pdf };
+  });
+  check('and TeX reads them all', whole.pdf && !whole.failure && !whole.errors.length, JSON.stringify(whole));
+  const asWas = await subText();
+  await page.locator('.tbl td', { hasText: 'Toffoli' }).click();
+  check('the toolbar says which file its rows are in', (await page.locator('.tbl-file').innerText()).includes('tables/gates.tex'), await page.locator('.tbl-tools').innerText());
+  await page.evaluate(() => {
+    const e = (window as unknown as Hooks).qutexEditor;
+    e.commands.setTextSelection(e.state.selection.$from.end());
+  });
+  await page.keyboard.type(' gate');
+  const typed = await subText();
+  check('typed in, only that file is written', typed.main === asWas.main && typed.files.every((f) => f.path === 'tables/gates.tex' ? /^% The rows[^]*Toffoli gate +&[^]*\\end\{tabular\}\n$/.test(f.text) : f.text === asWas.files.find((w) => w.path === f.path)!.text), JSON.stringify(typed.files.find((f) => f.path === 'tables/gates.tex')));
+  await page.locator('.b-table').scrollIntoViewIfNeeded();
+  await picture('files-table');
+  // \\input typed in the chapter: a file of its folder.
+  await page.evaluate((p) => (window as unknown as Hooks).qutex.fake.put(p, 'Beside the chapter.\n'), `${subs}sections/beside.tex`);
+  await page.evaluate(() => {
+    const e = (window as unknown as Hooks).qutexEditor;
+    let at = 0;
+    e.state.doc.forEach((n, pos) => void (n.type.name === 'theorem' && (at = pos + n.nodeSize)));
+    e.view.dispatch(e.state.tr.insert(at, e.schema.nodes.raw.create({ latex: '\\input{beside}' })));
+  });
+  await page.waitForFunction(() => document.querySelector('.b-file[data-path="sections/beside.tex"]'), null, { timeout: 5000 }).catch(() => {});
+  check('a file an \\input in the chapter names is looked for in the chapter’s folder', (await page.locator('.b-file[data-path="sections/beside.tex"]').count()) === 2, (await edges()).join());
 
   await page.evaluate(() => (window as unknown as Hooks).qutex.open('/Users/me/thesis/paper.tex'));
   await page.waitForFunction(() => (window as unknown as Hooks).currentTex().includes('documentclass'));

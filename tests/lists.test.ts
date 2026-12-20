@@ -109,6 +109,20 @@ describe('labels from a list’s options', () => {
     const pre = '\\usepackage{enumitem}\\setlist{nosep}\\setlist[enumerate]{label=(\\roman*)}\\setlist[enumerate,2]{label=\\alph*)}';
     expect(numbers(pre, '\\begin{enumerate}\\item x\\label{c1}\\begin{enumerate}\\item x\\label{c2}\\end{enumerate}\\end{enumerate}\n\n\\begin{enumerate}[label=\\Alph*.]\\item x\\label{d1}\\end{enumerate}').refs).toEqual({ c1: '(i)', c2: 'a)', d1: 'A.' });
   });
+  it('lists the preamble makes with \\newlist, under their own names', () => {
+    const tex = readFileSync(new URL('fixtures/newlist.tex', import.meta.url), 'utf8');
+    const doc = readDocument(tex);
+    const lists = doc.blocks.flatMap((b) => (b.kind === 'list' ? [b.list] : []));
+    expect(lists.map((l) => [l.style, l.env])).toEqual([['numbered', 'rqs'], ['numbered', undefined], ['numbered', 'rqs'], ['bullet', 'notes']]);
+    const n = numbering(doc.blocks, counting(doc.preamble));
+    expect(Object.fromEntries(n.labels)).toMatchObject({ q1: 'RQ1:', q2: 'RQ2:', q3: '2a', q4: '2b', q5: '1', q6: 'RQ3:' });
+    const schema = getSchema(schemaExtensions);
+    const json = toEditorContent(doc);
+    expect(writeDocument(fromEditor(schema.nodeFromJSON(json), doc))).toBe(tex);
+    expect(writeDocument(allEdited(doc))).toContain('\\begin{rqs}[resume]\n  \\item What does');
+    // Without its \\newlist the environment is LaTeX the editor doesn't know.
+    expect(read('\\begin{rqs}\n\\item A\n\\end{rqs}').blocks[0].kind).toBe('raw');
+  });
   it('a description’s terms, and options the editor can’t show', () => {
     const l = list('\\begin{description}[leftmargin=2em]\n\\item[Oracle] Marks.\n\\item None.\n\\end{description}');
     expect([l.style, l.options, l.items.map((i) => i.label)]).toEqual(['described', 'leftmargin=2em', ['Oracle', undefined]]);

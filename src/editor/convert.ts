@@ -10,13 +10,14 @@
 
 import type { JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
+import { TableMap } from '@tiptap/pm/tables';
 import { innerBlocks, mapInner, newId } from '../latex/model.ts';
 import type { BlochData, Block, BlockData, CircuitData, HistogramData, ImageData, Inline, List, Mark, ReferencesData, TexDocument } from '../latex/model.ts';
 import { normalize } from '../latex/inline.ts';
 import { blockLatex } from '../latex/write.ts';
 import { roundVector } from '../latex/bloch.ts';
 import { captionAbove, frameFor } from '../latex/table.ts';
-import type { TableCell, TableData } from '../latex/table.ts';
+import type { CellSpan, TableCell, TableData } from '../latex/table.ts';
 
 const MARKS = new Set<string>(['bold', 'italic', 'emph']);
 
@@ -49,7 +50,7 @@ const paragraphJSON = (content: Inline[], runIn: Inline[] = []): JSONContent => 
 function listJSON(list: List, attrs: Record<string, unknown> = {}): JSONContent {
   return {
     type: 'list',
-    attrs: { ...attrs, style: list.style, options: list.options ?? null },
+    attrs: { ...attrs, style: list.style, options: list.options ?? null, env: list.env ?? null },
     content: list.items.map((item) => ({
       type: 'listItem',
       attrs: { label: item.label ?? null },
@@ -120,15 +121,20 @@ export const tableAttrs = (b: Omit<TableData, 'kind' | 'caption' | 'rows'>) => (
   frame: b.frame,
   label: b.label ?? null,
   ruled: b.ruled,
+  env: b.env ?? null,
+  position: b.position ?? null,
+  box: b.box ?? null,
+  file: b.file ?? null,
   columns: b.columns,
   seps: b.seps,
   rules: b.rules,
 });
 
-const cellJSON = (c: TableCell): JSONContent =>
-  'latex' in c
-    ? { type: 'tableCell', attrs: { tex: true }, content: c.latex ? [{ type: 'text', text: c.latex }] : [] }
-    : { type: 'tableCell', content: inlineJSON(c.content) };
+function cellJSON(c: TableCell): JSONContent {
+  const { cols = 1, rows = 1, ...span } = c.span ?? {};
+  const attrs = { colspan: cols, rowspan: rows, span: Object.keys(span).length ? span : null, tex: 'latex' in c };
+  return { type: 'tableCell', attrs, content: 'latex' in c ? (c.latex ? [{ type: 'text', text: c.latex }] : []) : inlineJSON(c.content) };
+}
 
 // A table's node: its caption on the side the file has it, then or before
 // its grid.
@@ -136,7 +142,7 @@ export function tableNodeJSON(b: Omit<TableData, 'kind'>, attrs: { id: string; b
   const caption: JSONContent = { type: 'tableCaption', content: inlineJSON(b.caption ?? []) };
   const grid: JSONContent = {
     type: 'tableGrid',
-    content: b.rows.map((row) => ({ type: 'tableRow', attrs: { space: row.space ?? null }, content: row.cells.map(cellJSON) })),
+    content: b.rows.map((row) => ({ type: 'tableRow', attrs: { space: row.space ?? null }, content: row.cells.flatMap((c) => (c ? [cellJSON(c)] : [])) })),
   };
   return { type: 'table', attrs: { ...attrs, ...tableAttrs(b) }, content: captionAbove(b.frame) ? [caption, grid] : [grid, caption] };
 }
@@ -288,7 +294,8 @@ function listFrom(node: PMNode): List {
     const blocks = blocksFrom(item, 1);
     items.push({ ...(item.attrs.label != null && { label: item.attrs.label as string }), content: allInline(item.child(0)), ...(blocks.length && { blocks }) });
   });
-  return { style: node.attrs.style, ...(node.attrs.options != null && node.attrs.style !== 'lettered' && { options: node.attrs.options as string }), items };
+  const { style, options, env } = node.attrs;
+  return { style, ...(env != null && { env: env as string }), ...(options != null && style !== 'lettered' && { options: options as string }), items };
 }
 
 const withLabel = (label: unknown) => (typeof label === 'string' ? { label } : {});
@@ -422,6 +429,13 @@ function texOf(cell: PMNode): string {
   return out.trim();
 }
 
+function cellFrom(cell: PMNode): TableCell {
+  const { colspan, rowspan, tex, span: rest } = cell.attrs;
+  const latex = tex ? texOf(cell) : null;
+  const span: CellSpan = { ...(colspan > 1 && { cols: colspan }), ...(rest as CellSpan | null), ...(rowspan > 1 && { rows: rowspan }) };
+  return { ...(latex ? { latex } : { content: allInline(cell) }), ...(Object.keys(span).length && { span }) };
+}
+
 export function tableFrom(node: PMNode): TableData {
   const a = node.attrs;
   let caption: Inline[] = [];
@@ -431,15 +445,17 @@ export function tableFrom(node: PMNode): TableData {
     if (child.type.name === 'tableCaption') {
       caption = allInline(child);
       above = index === 0;
-    } else
-      child.forEach((row) => {
-        const cells: TableCell[] = [];
-        row.forEach((cell) => {
-          const tex = cell.attrs.tex ? texOf(cell) : null;
-          cells.push(tex ? { latex: tex } : { content: allInline(cell) });
+    } else {
+      const { map, width } = TableMap.get(child);
+      child.forEach((row, _at, r) => {
+        // A merged cell is in the map at each place it covers; it is told once.
+        const cells = map.slice(r * width, (r + 1) * width).map((pos, c) => {
+          const first = map.indexOf(pos);
+          return first === r * width + c ? cellFrom(child.nodeAt(pos)!) : null;
         });
         rows.push({ cells, ...(row.attrs.space != null && { space: row.attrs.space as string }) });
       });
+    }
   });
   return {
     kind: 'table',
@@ -449,6 +465,10 @@ export function tableFrom(node: PMNode): TableData {
     ...(caption.length && { caption }),
     ...withLabel(a.label),
     ruled: a.ruled,
+    ...(a.env && { env: a.env }),
+    ...(a.position !== null && { position: a.position }),
+    ...(a.box && { box: a.box }),
+    ...(a.file && { file: a.file }),
     columns: a.columns,
     seps: a.seps,
     rows,
@@ -477,7 +497,9 @@ function canonInline(nodes: Inline[]): unknown[] {
 
 // How each block joins the one above counts, but not the first's.
 const canonBlocks = (blocks: Block[], first: boolean) => blocks.map((b, i) => [i || !first ? b.before : null, canon(b)]);
-const canonList = (l: List): unknown => [l.style, l.options ?? null, l.items.map((it) => [it.label ?? null, canonInline(it.content), canonBlocks(it.blocks ?? [], !it.content.length)])];
+const canonList = (l: List): unknown => [l.style, l.env ?? null, l.options ?? null, l.items.map((it) => [it.label ?? null, canonInline(it.content), canonBlocks(it.blocks ?? [], !it.content.length)])];
+
+const canonSpan = (s?: CellSpan) => s && [s.cols, s.spec, s.rows, s.width, s.vpos, s.fix];
 
 function canon(d: BlockData): string {
   switch (d.kind) {
@@ -579,9 +601,10 @@ function canon(d: BlockData): string {
         d.caption?.length ? canonInline(d.caption) : null,
         d.label ?? null,
         d.ruled,
+        [d.env ?? null, d.position ?? null, d.box ?? null, d.file?.path ?? null],
         d.columns,
         d.seps,
-        d.rows.map((r) => [r.space ?? null, r.cells.map((c) => ('latex' in c ? c.latex : canonInline(c.content)))]),
+        d.rows.map((r) => [r.space ?? null, r.cells.map((c) => c && ['latex' in c ? c.latex : canonInline(c.content), canonSpan(c.span)])]),
         d.rules,
       ]);
     case 'raw':
@@ -592,6 +615,14 @@ function canon(d: BlockData): string {
 }
 
 export const sameData = (a: BlockData, b: BlockData) => a.kind === b.kind && canon(a) === canon(b);
+
+// Two versions of a table with its rows in a file of its own that differ in
+// that file alone: what the document itself has of it stays as it was read.
+function sameAround(a: BlockData, b: BlockData): boolean {
+  if (a.kind !== 'table' || b.kind !== 'table' || !a.file || !b.file) return false;
+  const around = (d: TableData): TableData => ({ ...d, columns: [], seps: [], rows: [], rules: [], env: undefined, position: undefined });
+  return sameData(around(a), around(b));
+}
 
 // Blocks put in from text read elsewhere (Git sync's Keep theirs, part b):
 // kept as read, as the document's own are, so their text is written byte
@@ -628,6 +659,7 @@ export function fromEditor(pm: PMNode, base: TexDocument, preamble = base.preamb
       id,
       before,
       ...fresh,
+      ...(original?.source !== undefined && sameAround(original, data) && { source: original.source }),
       // The text before an edited block stays as it was, and so does the
       // text at the end of an edited theorem.
       ...(original?.sourceBefore !== undefined && { sourceBefore: original.sourceBefore }),

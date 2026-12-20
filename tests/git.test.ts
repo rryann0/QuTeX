@@ -89,6 +89,7 @@ describe('the words that differ', () => {
 // ---- Part a: the document's files, the commit message, the wording --------------
 
 import { docFiles } from '../src/git/files.ts';
+import { pack } from '../src/latex/inputs.ts';
 import { blockChanges, cameText, commitMessage } from '../src/git/changes.ts';
 import { problemText } from '../src/git/problems.ts';
 import { remoteOf, shownAddress } from '../src/git/docSync.ts';
@@ -124,6 +125,10 @@ describe('docFiles', () => {
       '/p/part.tex',
       '/p/chapters/two.tex',
     ]);
+  });
+  it('looks for what a \\subfile chapter names in its folder too', () => {
+    const text = pack({ main: '\\subfile{ch/one}', files: [{ path: 'ch/one.tex', text: '\\documentclass[../a]{subfiles}\n\\begin{document}\n\\includegraphics{x.png}\n\\end{document}\n' }] });
+    expect(docFiles('/p/a.tex', text)).toEqual(['/p/a.tex', '/p/ch/one.tex', '/p/ch/x.png', '/p/x.png']);
   });
   it('leaves out names made by macros', () => {
     expect(docFiles('/p/a.tex', '\\includegraphics{\\figdir/x}\\includegraphics{#1}')).toEqual(['/p/a.tex']);

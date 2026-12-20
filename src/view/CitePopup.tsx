@@ -21,7 +21,7 @@ import { startCite } from './CitePicker.tsx';
 // The forms a cite can take. With natbib: in brackets and in the sentence
 // first, then the rest of natbib's commands; without it LaTeX has \cite alone.
 const MAIN = ['citep', 'citet'];
-const MORE = ['citealt', 'citealp', 'citeauthor', 'citeyear', 'citeyearpar', 'citenum', 'citet*', 'citep*', 'citealt*', 'citealp*', 'citeauthor*', 'Citet', 'Citep', 'Citealt', 'Citealp', 'Citeauthor'];
+const MORE = ['citealt', 'citealp', 'citeauthor', 'citeyear', 'citeyearpar', 'citenum', 'citet*', 'citep*', 'citealt*', 'citealp*', 'citeauthor*', 'Citet', 'Citep', 'Citealt', 'Citealp', 'Citeauthor', 'citetalias', 'citepalias'];
 // Whether a form takes notes: natbib's take two, \citenum none.
 const takesNotes = (command: string) => isCite(command) && citeNotes(command) > 0;
 

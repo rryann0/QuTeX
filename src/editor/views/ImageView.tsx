@@ -16,6 +16,7 @@ import type { ImageAttrs } from '../../view/ImageFields.tsx';
 import { CircuitContext } from './circuitContext.ts';
 import { keepFocusInView, selectBlock } from './blockView.ts';
 import { ImagePicture } from './ImagePicture.tsx';
+import { folderAt } from '../files.ts';
 
 export const imageAttrs = (a: Record<string, unknown>): ImageAttrs => ({
   id: a.id as string,
@@ -81,7 +82,7 @@ export function ImageView(props: ReactNodeViewProps) {
       )}
       {node.attrs.captionAbove && caption}
       <div className="fig-picture" contentEditable={false} onMouseDown={select}>
-        {ctx && <ImagePicture path={attrs.path} width={attrs.width} scale={imageScale(node.attrs.options as string | null)} />}
+        {ctx && <ImagePicture path={attrs.path} folder={folderAt(editor.state.doc, getPos() ?? 0)} width={attrs.width} scale={imageScale(node.attrs.options as string | null)} />}
       </div>
       {!node.attrs.captionAbove && caption}
     </NodeViewWrapper>

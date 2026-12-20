@@ -42,6 +42,7 @@ export type RefCommand = 'ref' | 'eqref' | 'cref' | 'Cref' | 'autoref' | CiteCom
 export type ListStyle = 'bullet' | 'numbered' | 'lettered' | 'described'; // described: LaTeX's description
 export interface List {
   style: ListStyle;
+  env?: string; // its environment, when the preamble makes it with enumitem's \newlist: rqs
   options?: string; // enumitem's options as read, without brackets: leftmargin=2em, label=(\roman*)
   items: ListItem[];
 }
@@ -254,7 +255,9 @@ export interface TexDocument {
   // The document's own files it brings in, as read: those shown in the page
   // (`shown`: all of the file but its blocks, which are in this document's),
   // and the rest, such as a .sty beside it, known for the commands they define.
-  files?: { path: string; text: string; shown?: TexDocument }[];
+  // `table`: the tabular a table's own file holds, as it was read, written
+  // fresh; such a file's text changes only once its table writes another.
+  files?: { path: string; text: string; shown?: TexDocument; table?: string }[];
 }
 
 let lastId = 0;

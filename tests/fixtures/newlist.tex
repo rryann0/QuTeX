@@ -1,0 +1,34 @@
+% Sample content: lists the preamble makes with enumitem's \newlist.
+\documentclass{article}
+\usepackage{enumitem}
+\newlist{rqs}{enumerate}{2}
+\setlist[rqs,1]{label=\textbf{RQ\arabic*:},leftmargin=*}
+\setlist[rqs,2]{label=\alph*),ref=\arabic{rqsi}\alph*}
+\newlist{notes}{itemize}{1}
+\setlist[notes]{label=--}
+\begin{document}
+\section{Questions}
+
+\begin{rqs}
+  \item How many queries does the search need?\label{q1}
+  \item How many qubits?\label{q2}
+  \begin{rqs}
+    \item With an ancilla.\label{q3}
+    \item Without one.\label{q4}
+  \end{rqs}
+\end{rqs}
+
+\begin{enumerate}
+  \item A plain one.\label{q5}
+\end{enumerate}
+
+\begin{rqs}[resume]
+  \item What does a third round cost?\label{q6}
+\end{rqs}
+
+\begin{notes}
+  \item A note.
+\end{notes}
+
+Questions \ref{q2}, \ref{q4} and \ref{q6}; step \ref{q5}.
+\end{document}

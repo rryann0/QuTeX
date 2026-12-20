@@ -47,7 +47,7 @@ describe('Reading citations', () => {
 
   it('keeps what it can’t show as a piece of LaTeX', () => {
     // natbib has no \cite*, \citeyear* or \Citeyear, and \citenum takes no
-    // notes; \citetext and the aliases stay LaTeX.
+    // notes; \citetext stays LaTeX, drawn in its brackets.
     for (const raw of [
       '\\cite*{a}',
       '\\citep[a][b][c]{k}',
@@ -57,8 +57,6 @@ describe('Reading citations', () => {
       '\\Citeyear{a}',
       '\\citetext{see}',
       '\\defcitealias{a}{Paper I}',
-      '\\citetalias{a}',
-      '\\citepalias{a}',
     ])
       expect(parseInline(`See ${raw}.`), raw).toMatchObject([{ text: 'See ' }, { type: 'tex', latex: raw }, { text: '.' }]);
     expect(blocks('See \\cite[p. 3{]{k}.')[0].kind).toBe('raw'); // braces that don't match
@@ -296,6 +294,10 @@ describe('What a cite chip shows, as pdfLaTeX printed it', () => {
   // natbib-commands.tex and natbib-commands-numbers.tex: the same 40
   // cites with plainnat, by authors and years and by numbers.
   const numbered = (file: string, printed: string[]) => expect(shownParagraphs(file)).toEqual(printed.map((t, i) => `${i + 1}: ${t}.`));
+
+  it('natbib’s names for references, \\defcitealias in the preamble or the text', () => {
+    numbered('natbib-aliases', ['Book I', '[Book I]', '[see Book I, p. 3]', 'Book I, Paper II, p. 3', '[Book I, Paper II]', '$', 'Nielsen and Chuang [2010]']); // $: \citetext, a piece of LaTeX
+  });
 
   it('natbib’s other commands with authors and years: \\citealt to \\citenum, starred for the full list, capitalised', () => {
     numbered('natbib-commands', [

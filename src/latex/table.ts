@@ -18,19 +18,22 @@
 // It has no marker lines: any table of this shape reads as one, so the
 // tables in papers written elsewhere become table blocks. Around the tabular
 // it may hold \centering, the caption and label (above or below it), a size
-// (\small) and the spacing lines papers set (\setlength{\tabcolsep}{4pt},
-// \renewcommand{\arraystretch}{1.2}), kept as read and in their order, and
-// REVTeX's ruledtabular. The columns are l, c, r and p{width}, with | and
-// @{…} between them; the rules are \hline, \cline and booktabs' \toprule,
-// \midrule, \bottomrule, \cmidrule and \addlinespace. A cell holding more than
-// the inline markup of a paragraph keeps its LaTeX. Anything else (merged
-// cells, another package's table, a comment, a second tabular) keeps the
-// table raw LaTeX, so writing it fresh never changes what the PDF shows.
+// (\small), the spacing lines papers set (\setlength{\tabcolsep}{4pt},
+// \renewcommand{\arraystretch}{1.2}) and comments, kept as read and in their
+// order, REVTeX's ruledtabular, and a box that scales it (\resizebox,
+// \scalebox, adjustbox). The tabular may be a tabular* or a tabularx, or the
+// contents of another file (\input). The columns are l, c, r, p{width}, m, b
+// and X, with | and @{…} between them and >{\raggedright…} before them; the
+// rules are \hline, \cline and booktabs' \toprule, \midrule, \bottomrule,
+// \cmidrule and \addlinespace. Cells are merged with \multicolumn and
+// \multirow. A cell holding more than the inline markup of a paragraph keeps
+// its LaTeX. Anything else (another package's table, a second tabular) keeps
+// the table raw LaTeX, so writing it fresh never changes what the PDF shows.
 
 import type { Inline } from './model.ts';
 import type { Package } from './preamble.ts';
-import { parseInline, writeInline } from './inline.ts';
-import { findEnvEnd, hasComment, isBlank, matchBrace } from './scan.ts';
+import { normalize, parseInline, writeInline } from './inline.ts';
+import { findEnvEnd, isBlank, matchBrace, uncomment } from './scan.ts';
 
 export type ColumnAlign = 'l' | 'c' | 'r';
 
@@ -39,23 +42,38 @@ export type ColumnAlign = 'l' | 'c' | 'r';
 export interface TableColumn {
   align: ColumnAlign | 'p';
   width?: string; // p's width, as LaTeX: 3cm, 0.3\linewidth
+  type?: 'm' | 'b' | 'X'; // another kind of paragraph: array's m{} and b{}, tabularx's X
+  pre?: string; // array's >{\raggedright\arraybackslash}, between the braces
 }
 
-export type RuleKind = 'hline' | 'cline' | 'toprule' | 'midrule' | 'bottomrule' | 'cmidrule' | 'addlinespace';
+export type RuleKind = 'hline' | 'cline' | 'toprule' | 'midrule' | 'bottomrule' | 'cmidrule' | 'addlinespace' | 'noalign';
 
-// A rule between two rows (or above the first, or under the last).
+// A rule between two rows (or above the first, or under the last), or a
+// comment on a line of its own there.
 export interface TableRule {
-  kind: RuleKind;
+  kind: RuleKind | 'comment';
+  text?: string; // the comment, with its %; what \noalign{…} holds
   span?: [number, number]; // \cline and \cmidrule: the first and last column it runs under, from 1
   trim?: string; // \cmidrule's (lr), without the parentheses
   width?: string; // \toprule[1pt], \cmidrule[0.5pt], \addlinespace[4pt]: between the brackets
 }
 
+// What \multicolumn and \multirow say of a cell: over how many columns and
+// rows it goes.
+export interface CellSpan {
+  cols?: number;
+  spec?: string; // \multicolumn's own column, as LaTeX: c, |c|, @{}l
+  rows?: number;
+  width?: string; // \multirow's width, when it isn't *
+  vpos?: string; // \multirow's [t], without brackets
+  fix?: string; // \multirow's shift, [2pt] after its width
+}
+
 // A cell: inline markup as in a paragraph, or LaTeX kept as it is.
-export type TableCell = { content: Inline[] } | { latex: string };
+export type TableCell = ({ content: Inline[] } | { latex: string }) & { span?: CellSpan };
 
 export interface TableRow {
-  cells: TableCell[];
+  cells: (TableCell | null)[]; // one for each column; null: a merged cell covers it
   space?: string; // \\[2pt]: the length between the brackets after the row's \\
 }
 
@@ -63,6 +81,14 @@ export interface TableRow {
 // \centering, the caption, the label, the tabular itself, or a line kept as
 // LaTeX (\small, \setlength{\tabcolsep}{4pt}).
 export type FramePiece = 'centering' | 'caption' | 'label' | 'tabular' | { latex: string };
+
+// The file the tabular is in, when the table brings it in with \input.
+export interface TableFile {
+  path: string; // from the document's folder
+  line: string; // what brings it in: \input{tables/gates}
+  before: string; // the file's text around the tabular: comments, blank lines
+  after: string;
+}
 
 export interface TableData {
   kind: 'table';
@@ -72,6 +98,12 @@ export interface TableData {
   caption?: Inline[];
   label?: string;
   ruled: boolean; // REVTeX's ruledtabular around the tabular
+  // tabular* or tabularx, set to a width, when it isn't a plain tabular.
+  env?: { name: 'tabular*' | 'tabularx'; width: string };
+  position?: string; // the tabular's [t], without brackets
+  // A box that scales it: what opens it (\resizebox{\linewidth}{!}{) and closes it.
+  box?: { open: string; close: string };
+  file?: TableFile;
   columns: TableColumn[];
   // What the column list has before each column and after the last: '', |,
   // ||, @{}, as LaTeX. One more than the columns.
@@ -81,11 +113,45 @@ export interface TableData {
   rules: TableRule[][];
 }
 
+// Between the rows, but not lines: a style of lines leaves them out of count.
+export const UNDRAWN: TableRule['kind'][] = ['comment', 'noalign', 'addlinespace'];
 export const BOOKTABS: RuleKind[] = ['toprule', 'midrule', 'bottomrule', 'cmidrule', 'addlinespace'];
 
-// The packages a table needs: booktabs when one of its rules is booktabs'.
-export function tablePackages(t: Pick<TableData, 'rules'>): Package[] {
-  return t.rules.some((g) => g.some((r) => BOOKTABS.includes(r.kind))) ? ['booktabs'] : [];
+// The packages a table needs: booktabs when one of its rules is booktabs',
+// multirow for a cell over several rows, and those of its box and columns.
+export function tablePackages(t: Pick<TableData, 'rules' | 'env' | 'box' | 'columns'>, multirow: boolean): Package[] {
+  const out: Package[] = [];
+  if (t.rules.some((g) => g.some((r) => BOOKTABS.includes(r.kind as RuleKind)))) out.push('booktabs');
+  if (multirow) out.push('multirow');
+  if (t.env?.name === 'tabularx') out.push('tabularx');
+  else if (t.columns.some((c) => c.pre || c.type)) out.push('array');
+  if (t.box) out.push(t.box.open.includes('adjustbox') ? 'adjustbox' : 'graphicx');
+  return out;
+}
+
+// ---- Merged cells --------------------------------------------------------------
+
+// The cell over row `r`, column `c`: itself, or the merged one covering it.
+export function cellOver(rows: TableRow[], r: number, c: number): { row: number; col: number } {
+  for (let i = r; i >= 0; i--)
+    for (let j = c; j >= 0; j--) {
+      const span = rows[i].cells[j]?.span;
+      if (rows[i].cells[j] && i + (span?.rows ?? 1) > r && j + (span?.cols ?? 1) > c) return { row: i, col: j };
+    }
+  return { row: r, col: c };
+}
+
+// The columns where a merged cell goes on from row `k` - 1 into row `k`.
+const crossed = (rows: TableRow[], k: number): boolean[] =>
+  rows[0].cells.map((_, c) => {
+    const { row, col } = cellOver(rows, k - 1, c);
+    return row + (rows[row].cells[col]?.span?.rows ?? 1) > k;
+  });
+
+// A \multicolumn's own column, its parts; null when it isn't one column.
+export function specOf(spec: string): { column: TableColumn; left: string; right: string } | null {
+  const r = readColumns(spec);
+  return 'data' in r && r.data.columns.length === 1 ? { column: r.data.columns[0], left: r.data.seps[0], right: r.data.seps[1] } : null;
 }
 
 // ---- Reading -----------------------------------------------------------------
@@ -102,14 +168,23 @@ const LABEL = /^[^{}\\%]*$/;
 // them: \caption{Gates.\label{tab:gates}}, \caption{\label{tab:gates}Gates.}.
 export const LABEL_IN_CAPTION = /\s*\\label\{([^{}\\%]*)\}\s*$|^\s*\\label\{([^{}\\%]*)\}\s*/;
 
+// Other lines that may stand around the tabular, kept as they are.
+const KEPT = /^(?:\\(?:begingroup|endgroup|par|smallskip|medskip|bigskip|raggedright|raggedleft|noindent)(?![A-Za-z@])|\\vspace\*?\s*\{[^{}%]*\}|\\(?:begin|end)\{center\}|[{}])/;
+
+// In a table read with the text of the file it brings in (inputs.ts), what
+// stands where its \input did: the file's path, that line, then its text.
+export const FILE_IN = { start: '\u0001', mid: '\u0002', end: '\u0003' };
+
+// The tabular at `i`, with what is right around it.
+type Grid = Pick<TableData, 'ruled' | 'env' | 'position' | 'box' | 'file'> & { spec: string; body: string };
+
 // The table for a table environment's contents (between its \begin line's
 // placement and \end), or why it stays raw LaTeX.
 export function readTableWhy(env: 'table' | 'table*', placement: string | null, inner: string): Read<TableData> {
-  if (hasComment(inner)) return { why: 'a comment' };
   const frame: FramePiece[] = [];
   let captionLatex: string | null = null;
   let label: string | undefined;
-  let tab: { ruled: boolean; spec: string; body: string } | null = null;
+  let grid: Grid | null = null;
   let i = 0;
   const argument = (open: number): { text: string; next: number } | null => {
     if (inner[open] !== '{') return null;
@@ -117,21 +192,26 @@ export function readTableWhy(env: 'table' | 'table*', placement: string | null, 
     return close === null ? null : { text: inner.slice(open + 1, close), next: close + 1 };
   };
   for (;;) {
-    const space = /^[ \t]*(?:\r?\n[ \t]*)?/.exec(inner.slice(i))![0];
-    i += space.length;
-    if (/^\r?\n/.test(inner.slice(i))) return { why: 'a blank line' };
+    // Blank lines print nothing here: what stands around a tabular ends its
+    // own paragraph.
+    i += /^\s*/.exec(inner.slice(i))![0].length;
     if (i >= inner.length) break;
     const rest = inner.slice(i);
-    const size = SIZE.exec(rest) ?? SPACING.exec(rest);
-    if (size) {
-      frame.push({ latex: size[0] });
-      i += size[0].length;
+    if (rest[0] === '%') {
+      const text = /^.*/.exec(rest)![0];
+      if (text.trim() !== '%') frame.push({ latex: text.trimEnd() });
+      i += text.length;
+      continue;
+    }
+    const line = SIZE.exec(rest) ?? SPACING.exec(rest) ?? KEPT.exec(rest);
+    if (line) {
+      frame.push({ latex: line[0] });
+      i += line[0].length;
       continue;
     }
     const word = /^\\([A-Za-z]+)(?![A-Za-z@])/.exec(rest);
-    if (!word) return { why: 'text outside the tabular' };
-    const name = word[1];
-    const at = i + word[0].length;
+    const name = word?.[1];
+    const at = i + (word?.[0].length ?? 0);
     if (name === 'centering') {
       if (frame.includes('centering')) return { why: 'two \\centering' };
       frame.push('centering');
@@ -144,6 +224,7 @@ export function readTableWhy(env: 'table' | 'table*', placement: string | null, 
       const inside = LABEL_IN_CAPTION.exec(captionLatex);
       if (inside) {
         captionLatex = captionLatex.slice(0, inside.index) + captionLatex.slice(inside.index + inside[0].length);
+        if (/\\label(?![A-Za-z@])/.test(captionLatex)) return { why: 'two labels' };
         label = inside[1] ?? inside[2];
         frame.push('caption', 'label');
       } else frame.push('caption');
@@ -155,31 +236,20 @@ export function readTableWhy(env: 'table' | 'table*', placement: string | null, 
       label = arg.text;
       frame.push('label');
       i = arg.next;
-    } else if (name === 'begin') {
-      const envName = /^\\begin\{([A-Za-z*]+)\}/.exec(rest)?.[1];
-      if (tab) return { why: 'two tabulars' };
-      if (envName !== 'tabular' && envName !== 'ruledtabular') return { why: `\\begin{${envName ?? '?'}}` };
-      const afterBegin = i + `\\begin{${envName}}`.length;
-      const end = findEnvEnd(inner, afterBegin, envName);
-      if (!end) return { why: 'an environment that isn’t closed' };
-      let tabular = inner.slice(i, end.end);
-      const ruled = envName === 'ruledtabular';
-      if (ruled) {
-        const contents = inner.slice(afterBegin, end.start);
-        if (!/^\s*\\begin\{tabular\}/.test(contents) || !/\\end\{tabular\}\s*$/.test(contents)) return { why: 'ruledtabular holding more than a tabular' };
-        tabular = contents.trim();
-      }
-      const t = readTabularEnv(tabular);
-      if ('why' in t) return t;
-      tab = { ruled, ...t.data };
+    } else {
+      const found = readGrid(inner, i);
+      if ('why' in found) return found;
+      if (grid) return { why: 'two tabulars' };
+      grid = found.data.grid;
       frame.push('tabular');
-      i = end.end;
-    } else return { why: `\\${name}` };
+      i = found.data.next;
+    }
   }
-  if (!tab) return { why: 'no tabular' };
-  const cols = readColumns(tab.spec);
+  if (!grid) return { why: 'no tabular' };
+  const { spec, body: text, ...around } = grid;
+  const cols = readColumns(spec);
   if ('why' in cols) return cols;
-  const body = readBody(tab.body, cols.data.columns.length);
+  const body = readBody(text, cols.data);
   if ('why' in body) return body;
   let caption: Inline[] | undefined;
   if (captionLatex !== null) {
@@ -197,7 +267,7 @@ export function readTableWhy(env: 'table' | 'table*', placement: string | null, 
       frame,
       ...(caption && { caption }),
       ...(label !== undefined && { label }),
-      ruled: tab.ruled,
+      ...around,
       ...cols.data,
       ...body.data,
     },
@@ -209,20 +279,92 @@ export function readTable(env: 'table' | 'table*', placement: string | null, inn
   return 'data' in r ? r.data : null;
 }
 
-// \begin{tabular}{spec} body \end{tabular}, without a position ([t]).
-function readTabularEnv(s: string): Read<{ spec: string; body: string }> {
-  const m = /^\\begin\{tabular\}\s*/.exec(s);
-  if (!m) return { why: 'not a tabular' };
-  let at = m[0].length;
-  if (s[at] === '[') return { why: 'a tabular with a position' };
-  if (s[at] !== '{') return { why: 'a tabular without columns' };
-  const close = matchBrace(s, at);
-  if (close === null) return { why: 'a column list that isn’t closed' };
-  const spec = s.slice(at + 1, close);
-  at = close + 1;
-  const end = s.lastIndexOf('\\end{tabular}');
-  return { data: { spec, body: s.slice(at, end) } };
+const BOX = /^\\(?:resizebox\*?\s*(?:\{[^{}%]*\}\s*){2}|scalebox\s*\{[^{}%]*\}\s*(?:\[[^\]%]*\]\s*)?|adjustbox\s*\{[^{}%]*\}\s*)\{/;
+const ADJUSTBOX = /^\\begin\{adjustbox\}\s*\{[^{}%]*\}/;
+
+// The tabular at `i`: by itself, in a box that scales it, in a ruledtabular,
+// or the whole of a file (FILE_IN). Lines of a box that print nothing (an
+// end of line in it is a space beside the table) are left out.
+function readGrid(s: string, i: number): Read<{ grid: Grid; next: number }> {
+  const rest = s.slice(i);
+  // What is inside, when it is one tabular and nothing else.
+  const only = (from: number, to: number): Read<Grid> => {
+    const lead = /^(?:\s|%[ \t]*\r?\n)*/.exec(s.slice(from, to))![0].length;
+    const found = readGrid(s.slice(0, to), from + lead);
+    if ('why' in found) return found;
+    return /^(?:\s|%[ \t]*(?:\r?\n|$))*$/.test(s.slice(found.data.next, to)) ? { data: found.data.grid } : { why: 'more than a tabular in a box' };
+  };
+  const box = BOX.exec(rest);
+  const adjust = ADJUSTBOX.exec(rest);
+  if (box || adjust) {
+    const open = (box ?? adjust)![0];
+    const from = i + open.length;
+    const close = box ? matchBrace(s, from - 1) : findEnvEnd(s, from, 'adjustbox')?.start;
+    if (close == null) return { why: 'a box that isn’t closed' };
+    const inside = only(from, close);
+    if ('why' in inside) return inside;
+    if (inside.data.box) return { why: 'a box in a box' };
+    const end = box ? '}' : '\\end{adjustbox}';
+    return { data: { grid: { ...inside.data, box: { open, close: end } }, next: close + end.length } };
+  }
+  if (s[i] === FILE_IN.start) {
+    const [path, line] = s.slice(i + 1).split(FILE_IN.mid, 2);
+    const from = i + path.length + line.length + 3;
+    const to = s.indexOf(FILE_IN.end, from);
+    const text = s.slice(from, to);
+    const lead = /^(?:\s|%.*(?:\r?\n|$))*/.exec(text)![0];
+    const found = readGrid(text, lead.length);
+    if ('why' in found) return found;
+    const after = text.slice(found.data.next);
+    if (!/^(?:\s|%.*(?:\r?\n|$))*$/.test(after) || found.data.grid.box) return { why: 'a file holding more than a tabular' };
+    return { data: { grid: { ...found.data.grid, file: { path, line, before: lead, after } }, next: to + 1 } };
+  }
+  const name = /^\\begin\{([A-Za-z*]+)\}/.exec(rest)?.[1];
+  if (!name) {
+    const word = /^\\[A-Za-z]+/.exec(rest)?.[0];
+    return { why: word ?? 'text outside the tabular' };
+  }
+  if (!/^(?:tabular\*?|tabularx|ruledtabular)$/.test(name)) return { why: `\\begin{${name}}` };
+  let at = i + `\\begin{${name}}`.length;
+  const end = findEnvEnd(s, at, name);
+  if (!end) return { why: 'an environment that isn’t closed' };
+  if (name === 'ruledtabular') {
+    const inside = only(at, end.start);
+    if ('why' in inside || inside.data.ruled || inside.data.env || inside.data.box) return { why: 'ruledtabular holding more than a tabular' };
+    return { data: { grid: { ...inside.data, ruled: true }, next: end.end } };
+  }
+  // Its arguments: a width, a position, the columns.
+  const argument = (open: string, close: string): string | null => {
+    at += /^\s*/.exec(s.slice(at))![0].length;
+    if (s[at] !== open) return null;
+    const to = open === '{' ? matchBrace(s, at) : s.indexOf(close, at);
+    if (to === null || to < 0 || to > end.start) return null;
+    const text = uncomment(s.slice(at + 1, to));
+    at = to + 1;
+    return text.comments.length ? null : text.text.trim();
+  };
+  const width = name === 'tabular' ? undefined : argument('{', '}');
+  if (width === null) return { why: `a ${name} without a width` };
+  const position = argument('[', ']') ?? undefined;
+  const spec = argument('{', '}');
+  if (spec === null) return { why: 'a tabular without columns' };
+  return {
+    data: {
+      grid: {
+        ruled: false,
+        ...(width !== undefined && { env: { name: name as 'tabular*' | 'tabularx', width } }),
+        ...(position !== undefined && { position }),
+        spec,
+        body: s.slice(at, end.start),
+      },
+      next: end.end,
+    },
+  };
 }
+
+// The declarations a column may put before its cells: how they are set, or
+// their type.
+const DECLARED = /^(?:\\(?:raggedright|raggedleft|centering|arraybackslash|noindent|bfseries|itshape|slshape|ttfamily|sffamily|rmfamily|scshape|tiny|scriptsize|footnotesize|small|normalsize|large)(?![A-Za-z@])\s*)*$/;
 
 // The column list: l, c, r, p{…}; | and @{…} between; *{n}{…} spelled out.
 export function readColumns(spec: string): Read<{ columns: TableColumn[]; seps: string[] }> {
@@ -237,14 +379,32 @@ export function readColumns(spec: string): Read<{ columns: TableColumn[]; seps: 
         columns.push({ align: c });
         seps.push('');
         i++;
-      } else if (c === 'p') {
+      } else if (c === 'p' || c === 'm' || c === 'b') {
         const open = s.indexOf('{', i);
-        if (open !== i + 1 && !isBlank(s.slice(i + 1, open))) return 'a p column without a width';
+        if (open !== i + 1 && !isBlank(s.slice(i + 1, open))) return `a ${c} column without a width`;
         const close = open < 0 ? null : matchBrace(s, open);
-        if (close === null) return 'a p column without a width';
-        columns.push({ align: 'p', width: s.slice(open + 1, close).trim() });
+        if (close === null) return `a ${c} column without a width`;
+        columns.push({ align: 'p', width: s.slice(open + 1, close).trim(), ...(c !== 'p' && { type: c }) });
         seps.push('');
         i = close + 1;
+      } else if (c === 'X') {
+        columns.push({ align: 'p', type: 'X' });
+        seps.push('');
+        i++;
+      } else if (c === '>') {
+        const open = /^>\s*\{/.exec(s.slice(i));
+        const close = open && matchBrace(s, i + open[0].length - 1);
+        const pre = close == null ? null : s.slice(i + open![0].length, close).trim();
+        if (pre === null || !DECLARED.test(pre)) return 'the column type >';
+        // It belongs to the column after it, in this same walk.
+        const n = columns.length;
+        const next = /^\s*[lcrpmbX]\s*(?:\{)?/.exec(s.slice(close! + 1));
+        if (!next) return 'the column type >';
+        const to = next[0].endsWith('{') && /[pmb]/.test(next[0]) ? matchBrace(s, close! + next[0].length) : close! + next[0].replace(/\s*\{$/, '').length;
+        const why = to === null ? 'the column type >' : walk(s.slice(close! + 1, to + 1), depth);
+        if (why) return why;
+        if (pre) columns[n] = { ...columns[n], pre };
+        i = to! + 1;
       } else if (c === '|') {
         seps[seps.length - 1] += '|';
         i++;
@@ -310,25 +470,34 @@ function cuts(s: string): Cut[] | null {
   return depth === 0 && env === 0 && !math ? out : null;
 }
 
-const RULE = /^\\(hline|cline|toprule|midrule|bottomrule|cmidrule|addlinespace)(?![A-Za-z@])/;
-const MERGED = /\\(multicolumn|multirow)(?![A-Za-z@])/;
+const RULE = /^\\(hline|cline|toprule|midrule|bottomrule|cmidrule|addlinespace|noalign)(?![A-Za-z@])/;
+const MERGED = /\\multicolumn(?![A-Za-z@])/;
 const ROW_RULES = /\\(hline|cline|toprule|midrule|bottomrule|cmidrule|addlinespace|noalign|specialrule|hhline)(?![A-Za-z@])/;
 
-// The rules at the start of `s`, and where the row's text starts after them.
-function readRules(s: string, columns: number): Read<{ rules: TableRule[]; next: number }> {
+// The rules at the start of `s`, where each stands, and where the row's text
+// starts after them.
+function readRules(s: string, columns: number): Read<{ rules: TableRule[]; at: number[]; next: number }> {
   const rules: TableRule[] = [];
+  const at: number[] = [];
   let i = 0;
   for (;;) {
     while (i < s.length && /\s/.test(s[i])) i++;
     const m = RULE.exec(s.slice(i));
-    if (!m) return { data: { rules, next: i } };
+    if (!m) return { data: { rules, at, next: i } };
+    at.push(i);
     const kind = m[1] as RuleKind;
     i += m[0].length;
     const rule: TableRule = { kind };
     const skip = () => {
       while (i < s.length && (s[i] === ' ' || s[i] === '\t')) i++;
     };
-    if (kind !== 'hline' && kind !== 'cline') {
+    if (kind === 'noalign') {
+      skip();
+      const close = s[i] === '{' ? matchBrace(s, i) : null;
+      if (close === null) return { why: 'a \\noalign without braces' };
+      rule.text = s.slice(i + 1, close);
+      i = close + 1;
+    } else if (kind !== 'hline' && kind !== 'cline') {
       skip();
       if (s[i] === '[') {
         const close = s.indexOf(']', i);
@@ -361,38 +530,147 @@ function readRules(s: string, columns: number): Read<{ rules: TableRule[]; next:
   }
 }
 
-// The rows of a tabular's body, with the rules between them.
-function readBody(body: string, columns: number): Read<{ rows: TableRow[]; rules: TableRule[][] }> {
-  if (MERGED.test(body)) return { why: 'merged cells' };
+// Text without the spaces around it, but for the one of a "\ " it ends in.
+const trimmed = (s: string): string => {
+  const t = s.trim();
+  return /(?<!\\)(?:\\\\)*\\$/.test(t) ? `${t} ` : t;
+};
+
+// The arguments of \multicolumn or \multirow at the start of `s`, in order:
+// {…}, […] when there is one (null when not), or a * or digit by itself; and
+// what follows them. null when one isn't there.
+function argumentsOf(s: string, form: string): { args: (string | null)[]; rest: string } | null {
+  const args: (string | null)[] = [];
+  let i = 0;
+  for (const kind of form) {
+    i += /^\s*/.exec(s.slice(i))![0].length;
+    if (kind === '[') {
+      const m = /^\[([^\]{}]*)\]/.exec(s.slice(i));
+      args.push(m && m[1].trim());
+      i += m?.[0].length ?? 0;
+    } else if (s[i] === '{') {
+      const close = matchBrace(s, i);
+      if (close === null) return null;
+      args.push(trimmed(s.slice(i + 1, close)));
+      i = close + 1;
+    } else if (/[*=\d]/.test(s[i] ?? '')) args.push(s[i++]);
+    else return null;
+  }
+  return { args, rest: s.slice(i) };
+}
+
+// One cell's text. A \multirow the app can't write back the same way (a
+// negative one, one with text beside it) stays LaTeX in its cell.
+function readCell(latex: string): Read<TableCell> {
+  const span: CellSpan = {};
+  let text = latex;
+  if (/^\\multicolumn(?![A-Za-z@])/.test(text)) {
+    const m = argumentsOf(text.slice('\\multicolumn'.length), '{{{');
+    const cols = Number(m?.args[0]);
+    const spec = m?.args[1] ?? '';
+    if (!m || !isBlank(m.rest) || !Number.isInteger(cols) || cols < 1) return { why: 'merged cells' };
+    if (!specOf(spec)) return { why: 'a merged cell’s column' };
+    if (cols > 1) span.cols = cols;
+    span.spec = spec;
+    text = m.args[2]!;
+  }
+  if (MERGED.test(text)) return { why: 'merged cells' };
+  if (/^\\multirow(?![A-Za-z@])/.test(text)) {
+    const m = argumentsOf(text.slice('\\multirow'.length), '[{{[{');
+    const rows = Number(m?.args[1]);
+    if (m && isBlank(m.rest) && Number.isInteger(rows) && rows > 1) {
+      const [vpos, , width, fix, inside] = m.args;
+      Object.assign(span, { rows, ...(width !== '*' && { width }), ...(vpos !== null && { vpos }), ...(fix !== null && { fix }) });
+      text = inside!;
+    }
+  }
+  const content = parseInline(text, 'strict');
+  return { data: { ...(content ? { content } : { latex: text }), ...(Object.keys(span).length && { span }) } };
+}
+
+const blankCell = (c: TableCell | null): boolean => c !== null && ('latex' in c ? !c.latex : !c.content.length);
+const bars = (s: string) => (s.match(/\|/g) ?? []).length;
+
+// The lines a cell over `cols` columns from `c` has at its sides, and
+// whether one goes through it.
+function sidesOf(seps: string[], c: number, cols: number, spec?: string): string {
+  const own = spec === undefined ? null : specOf(spec);
+  const left = own ? bars(own.left) : c === 0 ? bars(seps[0]) : 0;
+  return [left, own ? bars(own.right) : bars(seps[c + cols]), own === null && seps.slice(c + 1, c + cols).some((x) => bars(x) > 0)].join();
+}
+
+// Takes the cells a \multirow covers out of the grid (null): empty ones, as
+// LaTeX asks, set as the app would write them. Where they aren't, the
+// \multirow stays LaTeX in its cell.
+function coverRows(rows: TableRow[], seps: string[]): void {
+  rows.forEach((row, r) =>
+    row.cells.forEach((cell, c) => {
+      const span = cell?.span;
+      if (!cell || !span?.rows) return;
+      const cols = span.cols ?? 1;
+      const under = (k: number): boolean => {
+        const cells = rows[k]?.cells.slice(c, c + cols) ?? [];
+        const first = cells[0];
+        if (!first || !blankCell(first) || first.span?.rows) return false;
+        if (first.span) return (first.span.cols ?? 1) === cols && sidesOf(seps, c, cols, first.span.spec) === sidesOf(seps, c, cols, span.spec);
+        return cells.every((x) => blankCell(x) && !x!.span) && sidesOf(seps, c, cols) === sidesOf(seps, c, cols, span.spec);
+      };
+      const below = Array.from({ length: span.rows - 1 }, (_, n) => r + 1 + n);
+      if (below.every(under)) {
+        for (const k of below) rows[k].cells.fill(null, c, c + cols);
+        return;
+      }
+      const { rows: _rows, width: _width, vpos: _vpos, fix: _fix, ...rest } = span;
+      row.cells[c] = { latex: multirowLatex(span, cellLatex(cell)), ...(Object.keys(rest).length && { span: rest }) };
+    }),
+  );
+}
+
+// The rows of a tabular's body, with the rules between them and the
+// comments, each above the row it stands in or before.
+function readBody(source: string, { columns: { length: columns }, seps }: Pick<TableData, 'columns' | 'seps'>): Read<{ rows: TableRow[]; rules: TableRule[][] }> {
+  const { text: body, comments } = uncomment(source);
+  if (comments.length && /\\verb(?![A-Za-z@])/.test(source)) return { why: 'a comment' };
   const all = cuts(body);
   if (!all) return { why: 'cells that don’t close' };
   const rows: TableRow[] = [];
   const rules: TableRule[][] = [];
   let start = 0;
+  let said = 0;
   const ends = all.filter((c) => c.kind === '\\\\');
   for (let r = 0; r <= ends.length; r++) {
     const end = r < ends.length ? ends[r].at : body.length;
     const piece = body.slice(start, end);
     const above = readRules(piece, columns);
     if ('why' in above) return above;
-    const text = piece.slice(above.data.rules.length ? above.data.next : 0);
+    const group: TableRule[] = [];
+    const comment = (to: number) => {
+      for (; said < comments.length && comments[said].at <= to; said++) group.push({ kind: 'comment', text: comments[said].text });
+    };
+    above.data.rules.forEach((rule, k) => {
+      comment(start + above.data.at[k]);
+      group.push(rule);
+    });
+    comment(end);
+    rules.push(group);
     const textAt = start + (above.data.rules.length ? above.data.next : 0);
-    rules.push(above.data.rules);
+    const text = body.slice(textAt, end);
     if (r === ends.length) {
       // After the last \\: only rules may follow, or a last row without one.
       if (isBlank(text)) break;
     }
     if (ROW_RULES.test(text)) return { why: 'a rule inside a row' };
     const cellCuts = all.filter((c) => c.kind === '&' && c.at >= textAt && c.at < end);
-    if (cellCuts.length + 1 > columns) return { why: 'more cells than columns' };
-    const cells: TableCell[] = [];
+    const cells: (TableCell | null)[] = [];
     let from = textAt;
     for (const c of [...cellCuts, { at: end }]) {
-      const latex = body.slice(from, c.at).trim();
-      const content = parseInline(latex, 'strict');
-      cells.push(content ? { content } : { latex });
+      const cell = readCell(trimmed(body.slice(from, c.at)));
+      if ('why' in cell) return cell;
+      cells.push(cell.data);
+      for (let k = 1; k < (cell.data.span?.cols ?? 1); k++) cells.push(null);
       from = c.at + 1;
     }
+    if (cells.length > columns) return { why: 'more cells than columns' };
     // A row may stop before the last column; the rest are empty.
     while (cells.length < columns) cells.push({ content: [] });
     const row: TableRow = { cells };
@@ -411,19 +689,27 @@ function readBody(body: string, columns: number): Read<{ rows: TableRow[]; rules
   // The rules under the last row are the ones read after its \\.
   if (rules.length === rows.length) rules.push([]);
   if (!rows.length) return { why: 'no rows' };
+  coverRows(rows, seps);
+  // The writer's own [0pt] isn't a space someone set.
+  rows.forEach((row, k) => {
+    if (row.space === '0pt' && takesNext(rows, rules, k)) delete row.space;
+  });
   return { data: { rows, rules } };
 }
 
 // ---- Writing -----------------------------------------------------------------
 
-const columnLatex = (c: TableColumn) => (c.align === 'p' ? `p{${c.width ?? '3cm'}}` : c.align);
+const columnLatex = (c: TableColumn) =>
+  (c.pre ? `>{${c.pre}}` : '') + (c.align !== 'p' ? c.align : c.type === 'X' ? 'X' : `${c.type ?? 'p'}{${c.width ?? '3cm'}}`);
 
 export function columnsLatex(t: Pick<TableData, 'columns' | 'seps'>): string {
   return t.columns.map((c, i) => (t.seps[i] ?? '') + columnLatex(c)).join('') + (t.seps[t.columns.length] ?? '');
 }
 
 export function ruleLatex(r: TableRule): string {
+  if (r.kind === 'comment') return r.text ?? '%';
   let out = `\\${r.kind}`;
+  if (r.kind === 'noalign') return `${out}{${r.text ?? ''}}`;
   if (r.width !== undefined) out += `[${r.width}]`;
   if (r.trim !== undefined) out += `(${r.trim})`;
   if (r.span) out += `{${r.span[0]}-${r.span[1]}}`;
@@ -432,46 +718,102 @@ export function ruleLatex(r: TableRule): string {
 
 export const cellLatex = (c: TableCell): string => ('latex' in c ? c.latex : writeInline(c.content));
 
+const multirowLatex = (s: CellSpan, text: string) =>
+  `\\multirow${s.vpos === undefined ? '' : `[${s.vpos}]`}{${s.rows}}${s.width === undefined ? '{*}' : `{${s.width}}`}${s.fix === undefined ? '' : `[${s.fix}]`}{${text}}`;
+const multicolumnLatex = (s: CellSpan, text: string) => (s.spec === undefined ? text : `\\multicolumn{${s.cols ?? 1}}{${s.spec}}{${text}}`);
+
+// What a row writes, cell by cell, each with the columns it takes. Under a
+// cell merged over rows it is empty, over as many columns.
+function rowTexts(rows: TableRow[], r: number): { text: string; col: number; cols: number }[] {
+  return rows[r].cells.flatMap((cell, c) => {
+    if (cell) {
+      const s = cell.span ?? {};
+      return { text: multicolumnLatex(s, s.rows ? multirowLatex(s, cellLatex(cell)) : cellLatex(cell)), col: c, cols: s.cols ?? 1 };
+    }
+    const over = cellOver(rows, r, c);
+    if (over.row === r || over.col !== c) return [];
+    const s = rows[over.row].cells[c]!.span!;
+    return { text: multicolumnLatex(s, ''), col: c, cols: s.cols ?? 1 };
+  });
+}
+
+// Whether row k's \\ would take the first [ or * of the row below as its own.
+const takesNext = (rows: TableRow[], rules: TableRule[][], k: number): boolean =>
+  k < rows.length - 1 && !(rules[k + 1] ?? []).some((r) => r.kind !== 'comment') && /^[[*]/.test(rowTexts(rows, k + 1)[0]?.text ?? '');
+
 // Cells padded so the &s of a column line up, as people write tables by
 // hand, unless a cell is too long for that to help.
 function rowLines(t: TableData): string[] {
-  const texts = t.rows.map((r) => r.cells.map(cellLatex));
-  const widths = t.columns.map((_, k) => Math.max(0, ...texts.map((row) => [...(row[k] ?? '')].length)));
+  const texts = t.rows.map((_, r) => rowTexts(t.rows, r));
+  const size = (s: string) => [...s].length;
+  const widths = t.columns.map((_, k) => Math.max(0, ...texts.flatMap((row) => row.filter((c) => c.col === k && c.cols === 1).map((c) => size(c.text)))));
   const pad = widths.every((w) => w <= 40);
   // A column empty all the way down is "& &", not "&  &".
-  return texts.map((row) => row.map((cell, k) => (pad && k < row.length - 1 ? cell + ' '.repeat(widths[k] - [...cell].length) : cell)).join(' & ').replace(/(?<!\\)& {2}(?=&)/g, '& ').trimEnd());
+  return texts.map((row) =>
+    row
+      .map(({ text, col, cols }, k) => {
+        const width = widths.slice(col, col + cols).reduce((a, w) => a + w, 3 * (cols - 1));
+        return pad && k < row.length - 1 ? text + ' '.repeat(Math.max(0, width - size(text))) : text;
+      })
+      .join(' & ')
+      .replace(/(?<!\\)& {2}(?=&)/g, '& ')
+      .trimEnd(),
+  );
 }
 
-// The LaTeX a table block writes from its data.
-export function tableLatex(t: TableData, nl: string): string {
-  const env = t.wide ? 'table*' : 'table';
-  const lines = [`\\begin{${env}}${t.placement === null ? '' : `[${t.placement}]`}`];
-  const inner = t.ruled ? '    ' : '  ';
+// The tabular by itself, line by line.
+export function tabularLines(t: TableData): string[] {
   const cells = rowLines(t);
-  const tabular = [`\\begin{tabular}{${columnsLatex(t)}}`];
+  const name = t.env?.name ?? 'tabular';
+  const out = [`\\begin{${name}}${t.env ? `{${t.env.width}}` : ''}${t.position === undefined ? '' : `[${t.position}]`}{${columnsLatex(t)}}`];
+  // Rules next to each other share a line; a comment has its own.
   const rules = (k: number) => {
-    const g = t.rules[k] ?? [];
-    if (g.length) tabular.push(`  ${g.map(ruleLatex).join(g.every((r) => r.kind === 'hline') ? '' : ' ')}`);
+    let line: TableRule[] = [];
+    const write = () => {
+      if (line.length) out.push(`  ${line.map(ruleLatex).join(line.every((r) => r.kind === 'hline') ? '' : ' ')}`);
+      line = [];
+    };
+    for (const r of t.rules[k] ?? []) {
+      if (r.kind === 'comment') {
+        write();
+        out.push(`  ${ruleLatex(r)}`);
+      } else line.push(r);
+    }
+    write();
   };
   t.rows.forEach((row, k) => {
     rules(k);
     const last = k === t.rows.length - 1;
-    const end = !last || (t.rules[k + 1] ?? []).length || row.space !== undefined ? ` \\\\${row.space !== undefined ? `[${row.space}]` : ''}` : '';
-    tabular.push(`  ${cells[k]}${end}`);
+    const space = row.space ?? (takesNext(t.rows, t.rules, k) ? '0pt' : undefined);
+    // A comment under a last row with no \\ would read as above it.
+    const end = !last || t.rules[k + 1]?.length || space !== undefined || !cells[k] ? ` \\\\${space !== undefined ? `[${space}]` : ''}` : '';
+    out.push(`  ${cells[k]}${end}`);
   });
   rules(t.rows.length);
-  tabular.push('\\end{tabular}');
+  out.push(`\\end{${name}}`);
+  return out;
+}
+
+// The LaTeX a table block writes from its data. A tabular in a file of its
+// own is the line that brings it in; `whole`: its text is there between
+// FILE_IN's marks (write.ts takes them apart).
+export function tableLatex(t: TableData, nl: string, whole = false): string {
+  const env = t.wide ? 'table*' : 'table';
+  const lines = [`\\begin{${env}}${t.placement === null ? '' : `[${t.placement}]`}`];
+  const tabular = !t.file ? tabularLines(t) : whole ? [FILE_IN.start + tabularLines(t).join(nl) + FILE_IN.end] : [t.file.line];
+  const wrap = (open: string, close: string) => tabular.splice(0, Infinity, open, ...tabular.map((l) => `  ${l}`), close);
+  if (t.ruled) wrap('\\begin{ruledtabular}', '\\end{ruledtabular}');
+  // An end of line right inside the braces would be a space beside the table.
+  if (t.box) wrap(t.box.open + (t.box.close === '}' ? '%' : ''), t.box.close);
+  if (t.box?.close === '}') tabular[tabular.length - 2] += '%';
   for (const piece of t.frame) {
     if (piece === 'centering') lines.push('  \\centering');
     else if (piece === 'caption') {
       if (t.caption?.length) lines.push(`  \\caption{${writeInline(t.caption, nl)}}`);
     } else if (piece === 'label') {
       if (t.label !== undefined) lines.push(`  \\label{${t.label}}`);
-    } else if (piece === 'tabular') {
-      if (t.ruled) lines.push('  \\begin{ruledtabular}');
-      for (const l of tabular) lines.push(inner + l);
-      if (t.ruled) lines.push('  \\end{ruledtabular}');
-    } else lines.push(`  ${piece.latex}`);
+    } else if (piece === 'tabular') for (const l of tabular) lines.push(`  ${l}`);
+    else lines.push(`  ${piece.latex}`);
   }
   lines.push(`\\end{${env}}`);
   return lines.join(nl);
@@ -500,23 +842,185 @@ export function newTable(columns = 3, rows = 3): TableData {
   };
 }
 
+// The cells one by one, each with the first row and column it is in and how
+// many it goes over, and the grid made of them again, empty cells where none
+// is. Rows and columns are put in and taken out between the two.
+type Axis = 'row' | 'col';
+interface Placed {
+  cell: TableCell;
+  at: Record<Axis, number>;
+  size: Record<Axis, number>;
+}
+const placed = (rows: TableRow[]): Placed[] =>
+  rows.flatMap((r, row) => r.cells.flatMap((cell, col) => (cell ? [{ cell, at: { row, col }, size: { row: cell.span?.rows ?? 1, col: cell.span?.cols ?? 1 } }] : [])));
+
+function rebuilt(cells: Placed[], rows: Omit<TableRow, 'cells'>[], columns: number): TableRow[] {
+  const out: TableRow[] = rows.map((r) => ({ ...r, cells: Array.from({ length: columns }, () => ({ content: [] })) }));
+  for (const { cell, at, size } of cells) {
+    for (let r = at.row; r < at.row + size.row; r++) out[r].cells.fill(null, at.col, at.col + size.col);
+    const { rows: _rows, cols: _cols, spec, ...over } = cell.span ?? {};
+    const span: CellSpan = { ...(size.col > 1 && { cols: size.col }), ...(spec !== undefined && { spec }), ...(size.row > 1 && { rows: size.row, ...over }) };
+    const { span: _span, ...inside } = cell;
+    out[at.row].cells[at.col] = { ...inside, ...(Object.keys(span).length && { span }) };
+  }
+  return out;
+}
+
+// An empty row or column put in at `at`: a merged cell there grows.
+export function putIn(rows: TableRow[], axis: Axis, at: number): TableRow[] {
+  const cells = placed(rows).map((c) =>
+    c.at[axis] >= at ? { ...c, at: { ...c.at, [axis]: c.at[axis] + 1 } } : c.at[axis] + c.size[axis] > at ? { ...c, size: { ...c.size, [axis]: c.size[axis] + 1 } } : c,
+  );
+  return rebuilt(cells, axis === 'row' ? [...rows.slice(0, at), {}, ...rows.slice(at)] : rows, rows[0].cells.length + (axis === 'col' ? 1 : 0));
+}
+
+// The row or column at `at` taken out: a merged cell there shrinks, and one
+// that starts there goes on from the next.
+export function takeOut(rows: TableRow[], axis: Axis, at: number): TableRow[] {
+  const cells = placed(rows).flatMap((c) =>
+    c.at[axis] > at ? [{ ...c, at: { ...c.at, [axis]: c.at[axis] - 1 } }] : c.at[axis] + c.size[axis] <= at ? [c] : c.size[axis] > 1 ? [{ ...c, size: { ...c.size, [axis]: c.size[axis] - 1 } }] : [],
+  );
+  return rebuilt(cells, axis === 'row' ? rows.filter((_, i) => i !== at) : rows, rows[0].cells.length - (axis === 'col' ? 1 : 0));
+}
+
+// The cells of a rectangle (its last row and column not in it) as one: what
+// they hold after one another, centred over more than one column, with the
+// table's lines at its sides. A rule between its rows goes beside it. A merged
+// cell is in the rectangle whole or not at all (editor/tables.ts, selectedCells).
+export interface CellRect {
+  top: number;
+  left: number;
+  bottom: number;
+  right: number;
+}
+export function mergeCells(t: TableData, { top, left, bottom, right }: CellRect): TableData {
+  const inside = (c: Placed) => c.at.row >= top && c.at.row < bottom && c.at.col >= left && c.at.col < right;
+  const all = placed(t.rows);
+  const full = all.filter((c) => inside(c) && !blankCell(c.cell)).map((c) => c.cell);
+  const content = full.flatMap((c, i): Inline[] => ('latex' in c ? [] : i ? [{ type: 'text', text: ' ', marks: [] }, ...c.content] : c.content));
+  const text = full.some((c) => 'latex' in c) ? { latex: full.map(cellLatex).join(' ') } : { content: normalize(content) };
+  const over: CellSpan = right - left > 1 ? { spec: `${left === 0 ? t.seps[0] : ''}c${t.seps[right]}` } : { spec: t.rows[top].cells[left]?.span?.spec };
+  const one: Placed = { cell: { ...text, span: over }, at: { row: top, col: left }, size: { row: bottom - top, col: right - left } };
+  const rows = rebuilt([...all.filter((c) => !inside(c)), one], t.rows, t.columns.length);
+  const rules = t.rules.map((g, k) =>
+    k <= top || k >= bottom
+      ? g
+      : g.flatMap((r): TableRule[] => {
+          if (UNDRAWN.includes(r.kind)) return [r];
+          const [a, b] = r.span ?? [1, t.columns.length];
+          const kind = r.span ? r.kind : r.kind === 'hline' ? 'cline' : 'cmidrule';
+          const beside: [number, number][] = [[a, Math.min(b, left)], [Math.max(a, right + 1), b]];
+          return beside.flatMap((span) => (span[0] <= span[1] ? [{ ...r, kind, span }] : []));
+        }),
+  );
+  return { ...t, rows, rules };
+}
+
+// The merged cell at (row, col) as plain cells again, what it holds in the first.
+export function splitCell(t: TableData, row: number, col: number): TableData {
+  const cells = placed(t.rows).map((c) => (c.at.row === row && c.at.col === col ? { ...c, cell: { ...c.cell, span: undefined }, size: { row: 1, col: 1 } } : c));
+  return { ...t, rows: rebuilt(cells, t.rows, t.columns.length) };
+}
+
+// A column's alignment as it is drawn: a paragraph's is what it declares (p:
+// set left and filled, as LaTeX sets one that declares none).
+export function alignOf(c: TableColumn): TableColumn['align'] {
+  if (c.align !== 'p') return c.align;
+  const said = /.*\\(raggedright|raggedleft|centering)(?![A-Za-z])/.exec(c.pre ?? '')?.[1];
+  return said === 'centering' ? 'c' : said === 'raggedleft' ? 'r' : said === 'raggedright' ? 'l' : 'p';
+}
+
+// A column aligned: a paragraph stays one, as wide as it was.
+export function alignedTo(c: TableColumn, align: ColumnAlign): TableColumn {
+  if (c.align !== 'p') return { align, ...(c.pre !== undefined && { pre: c.pre }) };
+  const rest = (c.pre ?? '').replace(/\\(?:raggedright|raggedleft|centering|arraybackslash)(?![A-Za-z])\s*/g, '');
+  return { ...c, pre: `${rest}\\${{ l: 'raggedright', c: 'centering', r: 'raggedleft' }[align]}\\arraybackslash` };
+}
+
+// A \multicolumn's own column, aligned, or with a grid's bars at its sides or none.
+export function specAligned(spec: string, align: ColumnAlign): string {
+  const s = specOf(spec)!;
+  return s.left + columnLatex(alignedTo(s.column, align)) + s.right;
+}
+export const specBars = (rows: TableRow[], grid: boolean): TableRow[] =>
+  rows.map((r) => ({
+    ...r,
+    cells: r.cells.map((cell, c) => {
+      if (cell?.span?.spec === undefined) return cell;
+      const bare = cell.span.spec.replace(/\|/g, '');
+      return { ...cell, span: { ...cell.span, spec: grid ? `${c === 0 ? '|' : ''}${bare}|` : bare } };
+    }),
+  }));
+
+// How wide the table is set: as its cells make it, spread over the column
+// (tabular* with the space between its columns stretched), or scaled to it
+// (\resizebox). null when the file sets it some other way.
+export type TableWidth = 'cells' | 'spread' | 'scaled';
+const SPREAD = '@{\\extracolsep{\\fill}}';
+const SCALED = { open: '\\resizebox{\\linewidth}{!}{', close: '}' };
+export function widthOf(t: Pick<TableData, 'env' | 'box' | 'seps'>): TableWidth | null {
+  if (!t.box && !t.env) return 'cells';
+  if (t.box) return !t.env && /^\\resizebox\*?\s*\{\\(?:line|column|text)width\}\s*\{!\}\s*\{$/.test(t.box.open) ? 'scaled' : null;
+  return t.env!.name === 'tabular*' && /^\\(?:line|column|text)width$/.test(t.env!.width) && t.seps[0].includes('\\extracolsep{\\fill}') ? 'spread' : null;
+}
+export function setWidth(t: TableData, width: TableWidth): TableData {
+  const { env, box: _box, ...rest } = t;
+  const seps = [...t.seps];
+  const n = seps.length - 1;
+  // An X column is as wide as its cells only in a tabularx.
+  const columns = env?.name === 'tabularx' ? t.columns.map((c): TableColumn => (c.type === 'X' ? { align: 'l' } : c)) : t.columns;
+  if (seps[0].includes(SPREAD)) {
+    seps[0] = seps[0].replace(SPREAD, '');
+    if (seps[n] === '@{}') seps[n] = '';
+  }
+  if (width === 'spread') {
+    seps[0] = seps[0].replace('@{}', '') + SPREAD;
+    if (!seps[n].includes('@')) seps[n] = `@{}${seps[n]}`;
+  }
+  return { ...rest, columns, seps, ...(width === 'spread' && { env: { name: 'tabular*', width: '\\linewidth' } }), ...(width === 'scaled' && { box: SCALED }) };
+}
+
 // The rule styles the block's Lines menu offers, each as the rules it puts
-// around a table of `rows` rows with a header row on top.
+// around a table of `rows` rows with a header row on top. With `cells`, the
+// rows themselves, no rule goes through a merged cell: the header ends where
+// its merged cells do, and a grid's line goes beside them.
 export type LineStyle = 'booktabs' | 'grid' | 'lines' | 'none';
-export function rulesFor(style: LineStyle, rows: number): TableRule[][] {
+export function rulesFor(style: LineStyle, rows: number, cells?: TableRow[]): TableRule[][] {
   const out: TableRule[][] = Array.from({ length: rows + 1 }, () => []);
+  const through = (k: number) => (cells && k > 0 && k < rows ? crossed(cells, k) : []);
+  let header = 1;
+  while (header < rows && through(header).includes(true)) header++;
   if (style === 'booktabs') {
     out[0] = [{ kind: 'toprule' }];
-    if (rows > 1) out[1] = [{ kind: 'midrule' }];
+    if (header < rows) out[header] = [{ kind: 'midrule' }];
     out[rows] = [{ kind: 'bottomrule' }];
   } else if (style === 'lines') {
     out[0] = [{ kind: 'hline' }];
-    if (rows > 1) out[1] = [{ kind: 'hline' }];
+    if (header < rows) out[header] = [{ kind: 'hline' }];
     out[rows] = [{ kind: 'hline' }];
   } else if (style === 'grid') {
-    for (const g of out) g.push({ kind: 'hline' });
+    out.forEach((g, k) => {
+      const merged = through(k);
+      if (!merged.includes(true)) return void g.push({ kind: 'hline' });
+      merged.forEach((is, c) => {
+        if (is) return;
+        const last = g[g.length - 1]?.span;
+        if (last && last[1] === c) last[1] = c + 1;
+        else g.push({ kind: 'cline', span: [c + 1, c + 1] });
+      });
+    });
   }
   return out;
+}
+
+// `rules` in the place of `was`, whose comments stay; a group that says the
+// same stays as it was.
+export function keepComments(rules: TableRule[][], was: TableRule[][]): TableRule[][] {
+  return rules.map((g, k) => {
+    const comments = (was[k] ?? []).filter((r) => r.kind === 'comment');
+    const own = (was[k] ?? []).filter((r) => r.kind !== 'comment');
+    return JSON.stringify(own) === JSON.stringify(g) ? was[k] : [...comments, ...g];
+  });
 }
 export const sepsFor = (style: LineStyle, columns: number): string[] =>
   Array.from({ length: columns + 1 }, () => (style === 'grid' ? '|' : ''));
@@ -551,11 +1055,11 @@ export function frameFor(frame: FramePiece[], above: boolean, hasCaption: boolea
 
 // Which of the Lines menu's styles a table's rules are, or null when they're
 // its own.
-export function lineStyleOf(t: Pick<TableData, 'rules' | 'seps'>): LineStyle | null {
-  const same = (a: TableRule[][], b: TableRule[][]) => JSON.stringify(a) === JSON.stringify(b);
-  const plainSeps = t.seps.every((s) => s === '' || s === '@{}');
-  const rows = t.rules.length - 1;
-  for (const style of ['booktabs', 'lines', 'none'] as const) if (same(t.rules, rulesFor(style, rows)) && plainSeps) return style;
-  if (same(t.rules, rulesFor('grid', rows)) && t.seps.every((s) => s === '|')) return 'grid';
+export function lineStyleOf(t: Pick<TableData, 'rules' | 'seps'> & { rows?: TableRow[] }): LineStyle | null {
+  const own = JSON.stringify(t.rules.map((g) => g.filter((r) => r.kind !== 'comment')));
+  const same = (style: LineStyle) => own === JSON.stringify(rulesFor(style, t.rules.length - 1, t.rows));
+  const plainSeps = t.seps.every((s) => s === '' || s.startsWith('@{'));
+  for (const style of ['booktabs', 'lines', 'none'] as const) if (same(style) && plainSeps) return style;
+  if (same('grid') && t.seps.every((s) => s === '|')) return 'grid';
   return null;
 }

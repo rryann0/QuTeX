@@ -127,6 +127,7 @@ export function readImage(env: 'figure' | 'figure*', placement: string | null, i
       const inside = LABEL_IN_CAPTION.exec(captionLatex);
       if (inside) {
         captionLatex = captionLatex.slice(0, inside.index) + captionLatex.slice(inside.index + inside[0].length);
+        if (/\\label(?![A-Za-z@])/.test(captionLatex)) return null;
         label = inside[1] ?? inside[2];
         order.push('label');
       }

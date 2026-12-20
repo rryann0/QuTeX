@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { getSchema } from '@tiptap/core';
-import { Slice } from '@tiptap/pm/model';
+import { Node as PMNode, Slice } from '@tiptap/pm/model';
 import { EditorState, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { readLog } from '../src/compile/log.ts';
@@ -13,7 +13,7 @@ import { placeErrors } from '../src/compile/place.ts';
 import { deleteBlock, moveBlock } from '../src/editor/blockMenu.ts';
 import { fromEditor, toEditorContent } from '../src/editor/convert.ts';
 import { copiedSlice } from '../src/editor/copies.ts';
-import { againLines, filesPlugin, outerFiles, ownBlocks } from '../src/editor/files.ts';
+import { againLines, filesPlugin, folderAt, outerFiles, ownBlocks } from '../src/editor/files.ts';
 import { schemaExtensions } from '../src/editor/schema.ts';
 import { makeFake } from '../src/file/fake.ts';
 import { withInputs } from '../src/file/inputs.ts';
@@ -21,7 +21,8 @@ import { blockChanges } from '../src/git/changes.ts';
 import { docFiles } from '../src/git/files.ts';
 import { bringIn, definedBy, inputPath, lineIn, mainText, namesOn, pack, readAll, rootNamed, saved, unpack, wholePreamble, writeAll } from '../src/latex/inputs.ts';
 import type { FileText } from '../src/latex/inputs.ts';
-import type { TexDocument } from '../src/latex/model.ts';
+import type { Block, TexDocument } from '../src/latex/model.ts';
+import type { TableData } from '../src/latex/table.ts';
 import { counting } from '../src/latex/numbering.ts';
 import { macrosOf } from '../src/latex/printed.ts';
 import { emptyLayout } from '../src/latex/write.ts';
@@ -442,5 +443,110 @@ describe('in the editor', () => {
     expect(blockChanges(paper, next)).toMatchObject([{ verb: 'changed', kind: 'paragraph', at: 3 }]);
     const deep = pack({ main, files: [{ path: 'sections/intro.tex', text: '\\includegraphics{figures/a.pdf}' }] });
     expect(docFiles('/p/paper.tex', deep)).toContain('/p/figures/a.pdf');
+  });
+});
+
+describe('a table with its rows in a file of its own', () => {
+  const schema = getSchema(schemaExtensions);
+  const ROWS = '% made by plot.py\n\\begin{tabular}{@{}lc@{}}\n\\toprule\nState & QFI\\\\\n\\midrule\n$\\ket{00}$ & 8.00\\\\\n\\bottomrule\n\\end{tabular}\n';
+  const own = `\\documentclass{article}\n\\usepackage{booktabs}\n\\begin{document}\nText.\n\n\\begin{table}[t]\n \\centering\n \\resizebox{\\columnwidth}{!}{\\input{tables/peak}}\n \\caption{Peak.}\n\\end{table}\n\nAfter.\n\\end{document}\n`;
+  const packed = pack({ main: own, files: [{ path: 'tables/peak.tex', text: ROWS }] });
+  const edited = (change: (t: TableData) => void) => {
+    const doc = readAll(packed);
+    const next = { ...doc, blocks: structuredClone(doc.blocks) };
+    change(next.blocks[1] as Block & TableData);
+    // Through the editor, as a change there goes.
+    return unpack(writeAll(fromEditor(PMNode.fromJSON(schema, toEditorContent(next)), doc)));
+  };
+
+  test('is read into its table, and written back byte for byte', () => {
+    const doc = readAll(packed);
+    const t = doc.blocks[1] as Block & TableData;
+    expect(doc.blocks.map((b) => b.kind)).toEqual(['paragraph', 'table', 'paragraph']);
+    expect(t.file).toEqual({ path: 'tables/peak.tex', line: '\\input{tables/peak}', before: '% made by plot.py\n', after: '\n' });
+    expect(t.rows).toHaveLength(2);
+    expect(t.source).toBe(own.slice(own.indexOf('\\begin{table}'), own.indexOf('\n\nAfter')));
+    const layout = emptyLayout();
+    expect(writeAll(doc, layout)).toBe(packed);
+    // An error in its file is the table's.
+    expect(lineIn(layout, 6, 'tables/peak.tex')).toBe(6);
+    expect(lineIn(layout, 12)).toBe(12);
+  });
+
+  test('a cell changed changes its file, the caption the document', () => {
+    const cell = edited((t) => void (t.rows[1].cells[1] = { content: [{ type: 'text', text: '9', marks: [] }] }));
+    expect(cell.main).toBe(own);
+    expect(cell.files[0].text).toBe('% made by plot.py\n\\begin{tabular}{@{}lc@{}}\n  \\toprule\n  State & QFI \\\\\n  \\midrule\n  $\\ket{00}$ & 9 \\\\\n  \\bottomrule\n\\end{tabular}\n'.replace('State &', 'State      &'));
+    const caption = edited((t) => void (t.caption = [{ type: 'text', text: 'Top.', marks: [] }]));
+    expect(caption.files[0].text).toBe(ROWS);
+    expect(caption.main).toContain('  \\resizebox{\\columnwidth}{!}{%\n    \\input{tables/peak}%\n  }\n  \\caption{Top.}');
+  });
+
+  test('a footnote in its caption, whose text comes after the table, reads back', () => {
+    const note = edited((t) => void t.caption!.push({ type: 'footnote', content: [{ type: 'text', text: 'Rounded.', marks: [] }], marks: [] }));
+    expect(note.main).toContain('\\end{table}\n\\footnotetext[\\value{footnote}]{Rounded.}');
+    expect(note.files[0].text).toBe(ROWS);
+    const again = readAll(pack(note));
+    expect(again.blocks.map((b) => b.kind)).toEqual(['paragraph', 'table', 'paragraph']);
+    expect((again.blocks[1] as Block & TableData).caption![1]).toMatchObject({ type: 'footnote' });
+    expect(writeAll(again)).toBe(pack(note));
+  });
+
+  test('a file holding more, or used a second time, leaves the table its LaTeX', () => {
+    const twice = own.replace('After.', own.slice(own.indexOf('\\begin{table}'), own.indexOf('\n\nAfter')));
+    expect(readAll(pack({ main: twice, files: [{ path: 'tables/peak.tex', text: ROWS }] })).blocks.map((b) => b.kind)).toEqual(['paragraph', 'table', 'raw']);
+    const more = pack({ main: own, files: [{ path: 'tables/peak.tex', text: `\\small\n${ROWS}` }] });
+    expect(readAll(more).blocks.map((b) => b.kind)).toEqual(['paragraph', 'raw', 'paragraph']);
+    expect(writeAll(readAll(more))).toBe(more);
+  });
+});
+
+describe('a chapter of the subfiles package in its main document', () => {
+  const chapter = '\\documentclass[../main.tex]{subfiles}\n\\newcommand{\\here}{x}\n\\begin{document}\n\\section{Queries}\n\nText.\n\n\\input{part}\n\n\\end{document}\nleft\n';
+  const all = pack({
+    main: '\\documentclass{article}\n\\usepackage{subfiles}\n\\begin{document}\nOne.\n\n\\subfile{sections/queries} % the queries\n\nLast.\n\\end{document}\n',
+    files: [
+      { path: 'sections/part.tex', text: 'Beside it.\n' },
+      { path: 'sections/queries.tex', text: chapter },
+    ],
+  });
+
+  test('shows its text, with the files of its own folder, and keeps its preamble', () => {
+    const doc = readAll(all);
+    expect(doc.blocks.map((b) => (b.kind === 'file' ? `${b.edge} ${b.path}` : b.kind))).toEqual([
+      'paragraph', 'start sections/queries.tex', 'heading', 'paragraph', 'start sections/part.tex', 'paragraph', 'end sections/part.tex', 'end sections/queries.tex', 'paragraph',
+    ]);
+    // What each block names is looked for in the chapter's folder first.
+    const pm = PMNode.fromJSON(getSchema(schemaExtensions), toEditorContent(doc));
+    const folders: string[] = [];
+    pm.forEach((_, pos) => void folders.push(folderAt(pm, pos)));
+    expect(folders).toEqual(['', '', ...Array(6).fill('sections/'), '']);
+    const layout = emptyLayout();
+    expect(writeAll(doc, layout)).toBe(all);
+    // Its heading is on its line 4; the blocks' lines go up.
+    expect(lineIn(layout, 4, 'sections/queries.tex')).toBe(layout.blocks[2].line);
+    expect(layout.blocks.map((b) => b.line)).toEqual([...layout.blocks.map((b) => b.line)].sort((a, b) => a - b));
+    const heading = doc.blocks[2] as Block & { kind: 'heading' };
+    const next = { ...doc, blocks: doc.blocks.map((b) => (b === heading ? { ...heading, source: undefined, content: [{ type: 'text' as const, text: 'New', marks: [] }] } : b)) };
+    expect(textOf(writeAll(next), 'sections/queries.tex')).toBe(chapter.replace('Queries', 'New'));
+  });
+
+  test('\\input of a whole document stays a line', () => {
+    const input = all.replace('\\\\subfile{', '\\\\input{');
+    expect(input).not.toBe(all);
+    expect(readAll(input).blocks.map((b) => b.kind)).toEqual(['paragraph', 'raw', 'paragraph']);
+  });
+
+  test('the disk finds its files in its folder first, then in the document’s', async () => {
+    const fake = makeFake();
+    const { main, files } = unpack(all);
+    for (const f of [{ path: 'main.tex', text: main }, ...files]) fake.put(`/p/${f.path}`, f.text);
+    const disk = withInputs(fake.disk);
+    expect((await disk.read('/p/main.tex')).text).toBe(all);
+    expect((await disk.bring!('/p/main.tex', 'sections/queries')).files.map((f) => f.path)).toEqual(['sections/queries.tex', 'sections/part.tex']);
+    fake.put('/p/part.tex', 'The document’s.\n');
+    fake.remove('/p/sections/part.tex');
+    expect(unpack((await disk.read('/p/main.tex')).text).files.map((f) => f.path)).toEqual(['part.tex', 'sections/queries.tex']);
+    expect(readAll((await disk.read('/p/main.tex')).text).blocks.filter((b) => b.kind === 'file').map((b) => b.path)).toEqual(['sections/queries.tex', 'part.tex', 'part.tex', 'sections/queries.tex']);
   });
 });

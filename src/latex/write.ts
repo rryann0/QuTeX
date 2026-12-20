@@ -9,7 +9,7 @@ import { asCommands, writeInline } from './inline.ts';
 import { circuitLatex } from './circuit.ts';
 import { histogramLatex } from './histogram.ts';
 import { imageLatex } from './image.ts';
-import { tableLatex } from './table.ts';
+import { FILE_IN, tableLatex } from './table.ts';
 import { blochLatex } from './bloch.ts';
 import { referencesLatex } from './references.ts';
 import { gapKind } from './read.ts';
@@ -33,7 +33,7 @@ const ended = (text: string) => text.replace(/\r?\n$/, '');
 // A list, its lines after the first going in by `by`. Raw LaTeX in it is
 // written as it is, its spaces included (it may hold a verbatim).
 function listLatex(list: List, nl: string, by = ''): string {
-  const env = listEnv(list.style);
+  const env = list.env ?? listEnv(list.style);
   const option = list.style === 'lettered' ? '[label=(\\alph*)]' : list.options !== undefined ? `[${list.options}]` : '';
   const into = `${by}  `;
   const items = list.items.map((item) => {
@@ -146,7 +146,8 @@ export interface Layout {
   // With files brought in, the lines above count as if each file's text stood
   // where its \input is; these say where a run of a file's own lines is in
   // that count (line + add). No `file`: the document's own.
-  runs?: { file?: string; from: number; to: number; add: number }[];
+  // `at`: a file a table has its rows in, all of it at the table's line.
+  runs?: { file?: string; from: number; to: number; add: number; at?: number }[];
 }
 
 // What sets a document's commands: its preamble, or for a chapter opened by
@@ -166,16 +167,26 @@ export const emptyLayout = (): Layout => ({ preambleEnd: 0, blocks: [], endLine:
 // Where LaTeX needs a footnote written in a form of its own (noteForms.ts).
 const NOTED = new Set<Block['kind']>(['heading', 'circuit', 'histogram', 'image', 'bloch', 'table']);
 
+// A block of the document's own, written from its data. A table whose tabular
+// is in a file of its own has that file's text in it, between FILE_IN's marks.
+function freshLatex(b: Block, doc: TexDocument): string {
+  const raw = b.kind === 'table' && b.file ? tableLatex(b, doc.newline, true) : blockLatex(b, doc.newline);
+  const latex = typesLetters(doc) || b.kind === 'raw' || b.kind === 'front' ? raw : asCommands(raw);
+  return NOTED.has(b.kind) && latex.includes('\\footnote{') ? placeNotes(latex, revtexOf(preambleOf(doc) || null) !== null, doc.newline) : latex;
+}
+
+// Such a table's two parts: what the document has, its file's line in the
+// tabular's place, and the tabular.
+const IN_FILE = new RegExp(`${FILE_IN.start}([^]*)${FILE_IN.end}`);
+const ownPart = (b: Block, latex: string) => (b.kind === 'table' && b.file ? latex.replace(IN_FILE, () => b.file!.line) : latex);
+export const filePart = (b: Block, doc: TexDocument): string => IN_FILE.exec(freshLatex(b, doc))![1];
+
 // The whole file. Opening a file and writing it again without edits gives
 // back the same text. Given `layout`, also fills in where each block is.
 export function writeDocument(doc: TexDocument, layout?: Layout): string {
   let out = (doc.bom ? '﻿' : '') + (doc.preamble ?? '');
   const preambleEnd = out.length;
-  const letters = typesLetters(doc);
-  const fresh = (b: Block) => {
-    const latex = letters || b.kind === 'raw' || b.kind === 'front' ? blockLatex(b, doc.newline) : asCommands(blockLatex(b, doc.newline));
-    return NOTED.has(b.kind) && latex.includes('\\footnote{') ? placeNotes(latex, revtexOf(preambleOf(doc) || null) !== null, doc.newline) : latex;
-  };
+  const fresh = (b: Block) => ownPart(b, freshLatex(b, doc));
   const starts: number[] = [];
   const ends: number[] = [];
   doc.blocks.forEach((b, i) => {

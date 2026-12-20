@@ -39,7 +39,7 @@ import { ReferencesView } from './views/ReferencesView.tsx';
 import { TheoremView } from './views/TheoremView.tsx';
 import { TableView } from './views/TableView.tsx';
 import { leaveCaption, selectFigure } from './circuits.ts';
-import { enterInTable, selectTable, tabInTable, tableLooks } from './tables.ts';
+import { enterInTable, selectAcross, selectTable, tabInTable, tableLooks } from './tables.ts';
 import { tableEditing } from '@tiptap/pm/tables';
 import { texCellsPlugin } from './texCells.ts';
 import { LabelRenames } from './labels.ts';
@@ -114,7 +114,8 @@ const Keys = Extension.create({
       // In a figure's caption: Enter goes to the line after it, Esc selects it.
       // On an empty last line of a theorem or an abstract: Enter leaves it.
       // In a table's cell: Tab and Shift-Tab go to the next and last cell,
-      // Enter to the cell below (docs/SPEC.md, "Table").
+      // Enter to the cell below, Shift with an arrow selects cell after cell
+      // (docs/SPEC.md, "Table").
       Enter: () =>
         enterInTable(this.editor.view) ||
         leaveCaption(this.editor.view) ||
@@ -123,6 +124,10 @@ const Keys = Extension.create({
       Escape: () => selectTable(this.editor.view) || selectFigure(this.editor.view),
       Tab: () => tabInTable(this.editor.view, 1) || (inList(this.editor.state) && (indentItem(this.editor.view), true)),
       'Shift-Tab': () => tabInTable(this.editor.view, -1) || (inList(this.editor.state) && (outdentItem(this.editor.view), true)),
+      'Shift-ArrowRight': () => selectAcross(this.editor.view, 'horiz', 1),
+      'Shift-ArrowLeft': () => selectAcross(this.editor.view, 'horiz', -1),
+      'Shift-ArrowDown': () => selectAcross(this.editor.view, 'vert', 1),
+      'Shift-ArrowUp': () => selectAcross(this.editor.view, 'vert', -1),
       Backspace: () => deleteAll(this.editor.view) || selectFootnoteBeside(this.editor.view, -1) || backspaceInItem(this.editor.view) || selectAtomBeside(this.editor.view, -1),
       'Mod-Backspace': () => deleteLineInCaption(this.editor.view),
       Delete: () => deleteAll(this.editor.view) || selectFootnoteBeside(this.editor.view, 1) || deleteInItem(this.editor.view) || selectAtomBeside(this.editor.view, 1),

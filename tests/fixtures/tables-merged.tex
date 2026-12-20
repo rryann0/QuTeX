@@ -1,0 +1,137 @@
+% Table blocks with merged cells, comments, a width of their own and boxes that
+% scale them (sample content). Counts are of the standard circuits.
+\documentclass{article}
+\usepackage{braket}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{adjustbox}
+
+\begin{document}
+
+\section{Merged cells}
+
+\begin{table}[ht]
+  \centering
+  \caption{The qubits each gate acts on.}
+  \label{tab:merged}
+  \begin{tabular}{lccl}
+    \toprule
+    \multirow{2}{*}{Gate} & \multicolumn{2}{c}{Qubits} & \multirow{2}{*}{Use} \\
+    \cmidrule(lr){2-3}
+    & control & target & \\
+    \midrule
+    CNOT & 1 & 1 & Entangles two qubits \\
+    Toffoli & 2 & 1 & The oracle \\
+    \multicolumn{4}{l}{\textit{One qubit}} \\
+    $H$ & 0 & 1 & Superposition \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{|c|c|c|}
+    \hline
+    \multirow{2}{*}{$n$} & \multicolumn{2}{c|}{Iterations} \\ \cline{2-3}
+    & best & rounded \\ \hline
+    3 & 1.72 & 2 \\ \hline
+    4 & 2.65 & 3 \\ \hline
+  \end{tabular}
+  \caption{Iterations for $n$ qubits, as a grid.}
+  \label{tab:grid}
+\end{table}
+
+\section{Comments and widths}
+
+% before the table
+\begin{table}[ht]
+  \centering
+  % \small
+  \caption{With a row commented out.}
+  \label{tab:comments}
+  \begin{tabular}{ll} % two columns
+    \hline
+    Gate & Qubits \\ % the header
+    \hline
+    % Toffoli & 3 \\
+    $H$ & 1 \\
+    CNOT & 2 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\begin{table}[ht]
+  \caption{Spread to the column.}
+  \label{tab:spread}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+    \toprule
+    Gate & Control & Target \\
+    \midrule
+    CNOT & 1 & 1 \\
+    Toffoli & 2 & 1 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\begin{table}[ht]
+  \caption{With a column that takes the room left.}
+  \label{tab:x}
+  \begin{tabularx}{\linewidth}{l>{\raggedright\arraybackslash}Xr}
+    \toprule
+    Step & What it does & Gates \\
+    \midrule
+    Oracle & Turns the sign of the marked state, which a Toffoli between two Hadamard gates on the last qubit does & 3 \\
+    Diffusion & Turns the amplitudes about their mean & 15 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[ht]
+  \centering
+  \caption{Scaled to the column.}
+  \label{tab:scaled}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lcccccccc}
+    \toprule
+    State & $\ket{000}$ & $\ket{001}$ & $\ket{010}$ & $\ket{011}$ & $\ket{100}$ & $\ket{101}$ & $\ket{110}$ & $\ket{111}$ \\
+    \midrule
+    Amplitude before the first round & 0.354 & 0.354 & 0.354 & 0.354 & 0.354 & 0.354 & 0.354 & 0.354 \\
+    Amplitude after the first round & 0.177 & 0.177 & 0.177 & 0.177 & 0.177 & 0.177 & 0.177 & 0.884 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\begin{table}[ht]
+  \centering
+  \caption{Made smaller by a box.}
+  \label{tab:box}
+  \scalebox{0.8}{%
+  \begin{tabular}{lc}
+    \hline
+    Gate & Qubits \\
+    \hline
+    $H$ & 1 \\
+    \hline
+  \end{tabular}%
+  }
+\end{table}
+
+\begin{table}[ht]
+  \centering
+  \begin{adjustbox}{max width=\linewidth}
+  \begin{tabular}{p{4cm}>{\centering\arraybackslash}m{3cm}}
+    \hline
+    A paragraph of the width given, its lines set left and filled. & centered \\
+    \hline
+  \end{tabular}
+  \end{adjustbox}
+  \caption{Paragraph columns in a box that only shrinks.}
+  \label{tab:paragraphs}
+\end{table}
+
+Tables~\ref{tab:merged} to~\ref{tab:paragraphs}.
+
+\end{document}

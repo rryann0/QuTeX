@@ -50,9 +50,10 @@ const ratios = new Map<string, number>();
 
 const MISSING_WORDS = (path: string, saved: boolean) => (saved ? `${path} isn’t there. Use Replace… to pick it again.` : 'Save the document to show its images.');
 
+// `folder`: the \subfile chapter's it is in, looked in first (files.ts).
 // `again`: grows when the file has just been written anew (a Bloch sphere
 // drawn again), so it is read again.
-export function ImagePicture({ path, width, scale = 1, again = 0 }: { path: string; width: number | null; scale?: number; again?: number }) {
+export function ImagePicture({ path, folder = '', width, scale = 1, again = 0 }: { path: string; folder?: string; width: number | null; scale?: number; again?: number }) {
   const ctx = useContext(CircuitContext)!;
   const [loaded, setLoaded] = useState<{ path: string; got: Loaded } | null>(null);
   const [natural, setNatural] = useState<number | null>(null); // its own width in points, with no width given
@@ -65,7 +66,8 @@ export function ImagePicture({ path, width, scale = 1, again = 0 }: { path: stri
   // exported again under the same name.
   useEffect(() => {
     let live = true;
-    read(path).then(
+    const there = folder ? read(folder + path).catch(() => read(path)) : read(path);
+    there.then(
       (bytes) => {
         if (!live) return;
         const kind = sniff(bytes);
@@ -79,7 +81,7 @@ export function ImagePicture({ path, width, scale = 1, again = 0 }: { path: stri
     return () => {
       live = false;
     };
-  }, [read, path, seen, again]);
+  }, [read, path, folder, seen, again]);
 
   const got = loaded?.path === path ? loaded.got : null;
   const bytes = got && 'bytes' in got ? got.bytes : null;

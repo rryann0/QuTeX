@@ -55,6 +55,26 @@ export function ownBlocks(doc: PMNode): PMNode[] {
   return out;
 }
 
+// The folder where TeX looks first for the files and pictures a block at
+// `pos` names: that of the \subfile chapter it is in, '' outside one.
+export function folderAt(doc: PMNode, pos: number): string {
+  const open: string[] = [];
+  doc.forEach((node, at) => {
+    if (at >= pos || !isEdge(node)) return;
+    const path = node.attrs.path as string;
+    if (node.attrs.edge === 'end') open.pop();
+    else open.push(/^\s*\\subfile/.test(node.attrs.latex as string) ? path.slice(0, path.lastIndexOf('/') + 1) : (open.at(-1) ?? ''));
+  });
+  return open.at(-1) ?? '';
+}
+
+// The files a name in an \input at `pos` may mean, first the one TeX tries first.
+function pathsFor(doc: PMNode, pos: number, name: string): string[] {
+  const path = inputPath(name);
+  const folder = path === null ? '' : folderAt(doc, pos);
+  return path === null ? [] : folder ? [folder + path, path] : [path];
+}
+
 // What the line of a file inside another file says of it (data-in, drawn by
 // styles.css): at its start every file it is in, at its end the one that goes on.
 export function outerFiles(doc: PMNode): { pos: number; size: number; text: string }[] {
@@ -76,8 +96,9 @@ export function againLines(doc: PMNode): { pos: number; size: number; path: stri
   const out: { pos: number; size: number; path: string }[] = [];
   if (shown.size)
     doc.forEach((node, pos) => {
-      const path = node.type.name === 'raw' ? inputPath(INPUT_LINE.exec(node.attrs.latex as string)?.[1] ?? '') : null;
-      if (path && shown.has(path)) out.push({ pos, size: node.nodeSize, path });
+      const name = node.type.name === 'raw' ? INPUT_LINE.exec(node.attrs.latex as string)?.[1] : undefined;
+      const path = name && pathsFor(doc, pos, name).find((p) => shown.has(p));
+      if (path) out.push({ pos, size: node.nodeSize, path });
     });
   return out;
 }
@@ -88,7 +109,7 @@ function missingLines(doc: PMNode, gone: Set<string>): { pos: number; size: numb
   const out: { pos: number; size: number; missing: string }[] = [];
   doc.forEach((node, pos) => {
     const name = node.type.name === 'raw' ? INPUT_LINE.exec(node.attrs.latex as string)?.[1] : undefined;
-    const path = name === undefined ? null : name.trim() ? inputPath(name) : '';
+    const path = name === undefined ? undefined : name.trim() ? pathsFor(doc, pos, name)[0] : '';
     if (path === '' || (path && gone.has(path))) out.push({ pos, size: node.nodeSize, missing: path });
   });
   return out;
@@ -139,12 +160,21 @@ export function watchInputs(editor: Editor, doc: TexDocument, files: InputFiles,
     });
     return out;
   };
-  const isShown = (name: string) => edges(editor.state.doc).some((n) => n.attrs.path === inputPath(name));
+  const isShown = (path: string) => edges(editor.state.doc).some((n) => n.attrs.path === path);
+  // The files a name means where its line is; the first of them there is.
+  const paths = (line: { pos: number }, name: string) => pathsFor(editor.state.doc, line.pos, name);
+  const bring = async (tried: string[]) => {
+    for (const path of tried) {
+      const got = await files.bring(path);
+      if (got.length) return got;
+    }
+    return [];
+  };
   const asked = new Set(lines().map((l) => l.key)); // those left as lines when it was opened
 
   const offer = async () => {
-    const names = lines().flatMap((l) => (l.names.length === 1 && inputPath(l.names[0]) && !isShown(l.names[0]) ? l.names : []));
-    const gone = (await Promise.all(names.map(async (n) => ((await files.missing(n)) ? [inputPath(n)!] : [])))).flat();
+    const tried = lines().flatMap((l) => (l.names.length === 1 ? [paths(l, l.names[0])] : [])).filter((of) => of.length && !of.some(isShown));
+    const gone = (await Promise.all(tried.map(async (of) => ((await Promise.all(of.map(files.missing))).every(Boolean) ? [of[0]] : [])))).flat();
     if (editor.isDestroyed || gone.join() === [...filesKey.getState(editor.state)!].join()) return;
     editor.view.dispatch(editor.state.tr.setMeta(filesKey, new Set(gone)).setMeta('addToHistory', false));
   };
@@ -153,7 +183,7 @@ export function watchInputs(editor: Editor, doc: TexDocument, files: InputFiles,
   const show = (key: string, got: FileText[], enter = false) => {
     const at = editor.isDestroyed ? undefined : lines().find((l) => l.key === key);
     const line = at && fromEditor(editor.state.doc, doc, preamble()).blocks.find((b) => b.id === at.node.attrs.id);
-    const blocks = line && bringIn(doc, line, got, new Set(edges(editor.state.doc).map((n) => n.attrs.path as string)), preamble());
+    const blocks = line && bringIn(doc, line, got, new Set(edges(editor.state.doc).map((n) => n.attrs.path as string)), preamble(), folderAt(editor.state.doc, at.pos));
     if (at && blocks) {
       adoptBlocks(doc, blocks);
       const { state } = editor;
@@ -173,14 +203,14 @@ export function watchInputs(editor: Editor, doc: TexDocument, files: InputFiles,
       asked.add(key);
       // One shown already isn't read again: what another app did to it is the
       // session's to ask about.
-      const wanted = names.filter((n) => !isShown(n));
-      if (wanted.length || names.length > 1) void Promise.all(wanted.map(files.bring)).then((got) => show(key, got.flat()));
+      const wanted = names.map((n) => paths({ pos }, n)).filter((of) => of.length && !isShown(of[0]));
+      if (wanted.length || names.length > 1) void Promise.all(wanted.map(bring)).then((got) => show(key, got.flat()));
     }
   };
   storageOf(editor.storage).makeFile = (id) => {
     const line = lines().find((l) => l.node.attrs.id === id);
     if (line)
-      files.make(line.names[0]).then(
+      files.make(paths(line, line.names[0])[0] ?? line.names[0]).then(
         (got) => got.length && show(line.key, got, true),
         (why: unknown) => (storageOf(editor.storage).note?.(String(why), true), offer()),
       );

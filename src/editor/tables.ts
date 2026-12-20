@@ -6,8 +6,9 @@
 //
 // Each change rebuilds the table from its data (convert.ts) in one step of
 // the document's undo and puts the cursor back in the cell it was in, or the
-// one that took its place. A table with merged cells stays raw LaTeX, so a
-// row is always a plain list of cells.
+// one that took its place. Rows and columns are counted as the grid has them,
+// so a merged cell is at its first row and column (prosemirror-tables'
+// TableMap finds it).
 
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
@@ -15,11 +16,11 @@ import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from '@tip
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorView } from '@tiptap/pm/view';
-import { CellSelection } from '@tiptap/pm/tables';
+import { CellSelection, TableMap, nextCell } from '@tiptap/pm/tables';
 import { newId } from '../latex/model.ts';
 import { setAttrs } from './attrs.ts';
-import { lineStyleOf, newTable, rulesFor, sepsFor } from '../latex/table.ts';
-import type { ColumnAlign, FramePiece, LineStyle, TableData, TableRule } from '../latex/table.ts';
+import { UNDRAWN, alignOf, alignedTo, keepComments, lineStyleOf, mergeCells, newTable, putIn, rulesFor, sepsFor, setWidth, specAligned, specBars, specOf, splitCell, takeOut } from '../latex/table.ts';
+import type { CellRect, CellSpan, ColumnAlign, FramePiece, LineStyle, TableData, TableRule, TableWidth } from '../latex/table.ts';
 import { tableFrom, tableNodeJSON } from './convert.ts';
 
 // ---- Where the cursor is ------------------------------------------------------
@@ -29,25 +30,53 @@ export interface TableSpot {
   pos: number;
   row: number | null; // the cell holding the cursor, or the first of a cell selection
   col: number | null;
+  rows: number; // how many it goes over, more than one when it is merged
+  cols: number;
   inCaption: boolean;
 }
+
+const NOWHERE = { row: null, col: null, rows: 1, cols: 1, inCaption: false };
 
 // The table holding the selection (or selected whole), and the cell.
 export function tableAt(state: EditorState): TableSpot | null {
   const sel = state.selection;
-  if (sel instanceof NodeSelection && sel.node.type.name === 'table') return { node: sel.node, pos: sel.from, row: null, col: null, inCaption: false };
+  if (sel instanceof NodeSelection && sel.node.type.name === 'table') return { node: sel.node, pos: sel.from, ...NOWHERE };
   const $at = sel instanceof CellSelection ? sel.$anchorCell : sel.$from;
   for (let d = $at.depth; d > 0; d--) {
     if ($at.node(d).type.name !== 'table') continue;
-    const spot: TableSpot = { node: $at.node(d), pos: $at.before(d), row: null, col: null, inCaption: false };
+    const spot: TableSpot = { node: $at.node(d), pos: $at.before(d), ...NOWHERE };
     if ($at.depth > d && $at.node(d + 1).type.name === 'tableCaption') spot.inCaption = true;
     else if ($at.depth >= d + 2) {
-      spot.row = $at.index(d + 1);
-      if ($at.depth >= d + 2) spot.col = $at.index(d + 2);
+      const cell = sel instanceof CellSelection ? sel.$anchorCell.pos : $at.depth > d + 2 ? $at.before(d + 3) : null;
+      if (cell === null) return spot;
+      const r = TableMap.get($at.node(d + 1)).findCell(cell - $at.start(d + 1));
+      Object.assign(spot, { row: r.top, col: r.left, rows: r.bottom - r.top, cols: r.right - r.left });
     }
     return spot;
   }
   return null;
+}
+
+// The cells selected together, when there is more than one, to merge: as far
+// as the merged cells among them go, so none is cut through.
+export function selectedCells(state: EditorState): CellRect | null {
+  const sel = state.selection;
+  if (!(sel instanceof CellSelection) || sel.$anchorCell.pos === sel.$headCell.pos) return null;
+  const start = sel.$anchorCell.start(-1);
+  const grid = TableMap.get(sel.$anchorCell.node(-1));
+  const { top, left, bottom, right } = grid.rectBetween(sel.$anchorCell.pos - start, sel.$headCell.pos - start);
+  const rect = { top, left, bottom, right };
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const cell of new Set(grid.map)) {
+      const c = grid.findCell(cell);
+      if (c.top >= rect.bottom || c.bottom <= rect.top || c.left >= rect.right || c.right <= rect.left) continue;
+      if (c.top >= rect.top && c.bottom <= rect.bottom && c.left >= rect.left && c.right <= rect.right) continue;
+      Object.assign(rect, { top: Math.min(rect.top, c.top), bottom: Math.max(rect.bottom, c.bottom), left: Math.min(rect.left, c.left), right: Math.max(rect.right, c.right) });
+      grew = true;
+    }
+  }
+  return rect;
 }
 
 export const inTableCell = (state: EditorState) => {
@@ -64,21 +93,17 @@ export function tableById(state: EditorState, id: string): { node: PMNode; pos: 
   return found;
 }
 
-// Where the text of cell (row, col) starts in a table at `pos`.
-function cellStart(table: PMNode, pos: number, row: number, col: number): number | null {
-  let at = pos + 1;
-  let found: number | null = null;
-  table.forEach((child, offset) => {
-    if (child.type.name !== 'tableGrid') return;
-    at = pos + 1 + offset + 1;
-    child.forEach((r, rOff, ri) => {
-      if (ri !== row) return;
-      r.forEach((_c, cOff, ci) => {
-        if (ci === col) found = at + rOff + 1 + cOff + 1;
-      });
-    });
-  });
-  return found;
+// Where the text of the cell over (row, col) starts and ends in a table at
+// `pos`; the nearest one, past the grid's edges.
+function cellText(table: PMNode, pos: number, row: number, col: number): { start: number; end: number } {
+  let at = pos + 2;
+  if (table.firstChild!.type.name !== 'tableGrid') at += table.firstChild!.nodeSize;
+  const grid = gridOf(table);
+  const { map, width, height } = TableMap.get(grid);
+  const within = (n: number, size: number) => Math.max(0, Math.min(n, size - 1));
+  const cell = map[within(row, height) * width + within(col, width)];
+  const start = at + cell + 1;
+  return { start, end: start + grid.nodeAt(cell)!.content.size };
 }
 
 // ---- Changing a table -----------------------------------------------------------
@@ -107,11 +132,7 @@ function placeIn(tr: Transaction, pos: number, want: { row: number; col: number 
       if (child.type.name === 'tableCaption') tr.setSelection(TextSelection.create(tr.doc, pos + 1 + offset + 1 + child.content.size));
     });
   } else if (want) {
-    const grid = gridOf(table);
-    const row = Math.max(0, Math.min(want.row, grid.childCount - 1));
-    const col = Math.max(0, Math.min(want.col, grid.child(row).childCount - 1));
-    const start = cellStart(table, pos, row, col)!;
-    tr.setSelection(TextSelection.create(tr.doc, start + grid.child(row).child(col).content.size));
+    tr.setSelection(TextSelection.create(tr.doc, cellText(table, pos, want.row, want.col).end));
   } else tr.setSelection(NodeSelection.create(tr.doc, pos));
 }
 
@@ -144,7 +165,7 @@ function shiftSpans(rules: TableRule[][], at: number, by: 1 | -1): TableRule[][]
 
 // The rules again after the rows changed: a table in one of the Lines
 // menu's styles keeps it (booktabs' bottom rule stays under the last row).
-const restyle = (t: TableData, style: LineStyle | null): TableData => (style ? { ...t, rules: rulesFor(style, t.rows.length) } : t);
+const restyle = (t: TableData, style: LineStyle | null): TableData => (style ? { ...t, rules: keepComments(rulesFor(style, t.rows.length, t.rows), t.rules) } : t);
 
 export function addRow(view: EditorView, pos: number, row: number, side: 'above' | 'below') {
   changeTable(
@@ -153,8 +174,7 @@ export function addRow(view: EditorView, pos: number, row: number, side: 'above'
     (t) => {
       const style = lineStyleOf(t);
       const at = side === 'above' ? row : row + 1;
-      const rows = [...t.rows];
-      rows.splice(at, 0, { cells: t.columns.map(() => ({ content: [] })) });
+      const rows = putIn(t.rows, 'row', at);
       const rules = [...t.rules];
       // The rules above the row stay above it; the new row comes after them.
       rules.splice(side === 'above' ? row + 1 : at, 0, []);
@@ -171,10 +191,15 @@ export function deleteRow(view: EditorView, pos: number, row: number) {
     (t) => {
       if (t.rows.length < 2) return t;
       const style = lineStyleOf(t);
-      const rows = t.rows.filter((_, i) => i !== row);
+      const rows = takeOut(t.rows, 'row', row);
       const rules = [...t.rules];
-      // The rule under the last row stays; elsewhere the one under the row goes.
-      rules.splice(row === t.rows.length - 1 ? row : row + 1, 1);
+      // The rule under the last row stays; elsewhere the one under the row
+      // goes. A comment there stays, with the next rules.
+      const gone = row === t.rows.length - 1 ? row : row + 1;
+      const [g] = rules.splice(gone, 1);
+      const said = g.filter((r) => r.kind === 'comment');
+      const next = gone === row ? row : gone - 1;
+      if (said.length) rules[next] = gone === row ? [...said, ...rules[next]] : [...rules[next], ...said];
       return restyle({ ...t, rows, rules }, style);
     },
     { row, col: 0 },
@@ -195,12 +220,8 @@ export function addColumn(view: EditorView, pos: number, col: number, side: 'lef
       const inner = n > 1 ? t.seps[at === 0 ? 1 : at === n ? n - 1 : at] : '';
       const seps = [...t.seps];
       seps.splice(at === 0 ? 1 : at === n ? n : at + 1, 0, inner);
-      const rows = t.rows.map((r) => {
-        const cells = [...r.cells];
-        cells.splice(at, 0, { content: [] });
-        return { ...r, cells };
-      });
-      return { ...t, columns, seps: style === 'grid' ? sepsFor('grid', n + 1) : seps, rows, rules: shiftSpans(t.rules, at, 1) };
+      const next = { ...t, columns, seps: style === 'grid' ? sepsFor('grid', n + 1) : seps, rows: putIn(t.rows, 'col', at), rules: shiftSpans(t.rules, at, 1) };
+      return style === 'grid' ? restyle(next, style) : next;
     },
     { row: tableAt(view.state)?.row ?? 0, col: at },
   );
@@ -219,7 +240,7 @@ export function deleteColumn(view: EditorView, pos: number, col: number) {
         ...t,
         columns: t.columns.filter((_, i) => i !== col),
         seps,
-        rows: t.rows.map((r) => ({ ...r, cells: r.cells.filter((_, i) => i !== col) })),
+        rows: takeOut(t.rows, 'col', col),
         rules: shiftSpans(t.rules, col, -1),
       };
     },
@@ -227,15 +248,52 @@ export function deleteColumn(view: EditorView, pos: number, col: number) {
   );
 }
 
+// The column aligned, or a merged cell with its own alignment: the one
+// holding the cursor.
 export function alignColumn(view: EditorView, pos: number, col: number, align: ColumnAlign) {
-  changeTable(view, pos, (t) => ({ ...t, columns: t.columns.map((c, i) => (i === col ? { align } : c)) }));
+  const row = tableAt(view.state)?.row;
+  changeTable(view, pos, (t) => {
+    const cell = row == null ? null : t.rows[row].cells[col];
+    if (cell?.span?.spec === undefined) return { ...t, columns: t.columns.map((c, i) => (i === col ? alignedTo(c, align) : c)) };
+    const own = { ...cell, span: { ...cell.span, spec: specAligned(cell.span.spec, align) } };
+    return { ...t, rows: t.rows.map((r, i) => (i === row ? { ...r, cells: r.cells.map((c, k) => (k === col ? own : c)) } : r)) };
+  });
+}
+
+// Merge cells: the ones selected together, the cursor at the end of what they
+// held. Split cell: the merged one holding the cursor, into plain cells. A
+// table in one of the Lines menu's styles keeps it.
+export function mergeSelected(view: EditorView, pos: number) {
+  const rect = selectedCells(view.state);
+  if (!rect) return;
+  changeTable(
+    view,
+    pos,
+    (t) => {
+      const style = lineStyleOf(t);
+      return restyle(mergeCells(t, rect), style);
+    },
+    { row: rect.top, col: rect.left },
+  );
+}
+export function splitAt(view: EditorView, pos: number, row: number, col: number) {
+  changeTable(view, pos, (t) => {
+    const style = lineStyleOf(t);
+    return restyle(splitCell(t, row, col), style);
+  });
+}
+
+// The Width choice of the Settings.
+export function setTableWidth(view: EditorView, pos: number, width: TableWidth) {
+  changeTable(view, pos, (t) => setWidth(t, width));
 }
 
 // The Lines menu: the rules (and, for Grid, the | between columns) of a style.
 export function setLines(view: EditorView, pos: number, style: LineStyle) {
   changeTable(view, pos, (t) => ({
     ...t,
-    rules: rulesFor(style, t.rows.length),
+    rules: keepComments(rulesFor(style, t.rows.length, t.rows), t.rules),
+    rows: specBars(t.rows, style === 'grid'),
     seps: style === 'grid' ? sepsFor('grid', t.columns.length) : t.seps.map((s) => s.replace(/\|/g, '')),
   }));
 }
@@ -285,23 +343,42 @@ export function insertTable(editor: Editor) {
 // ---- Keys in a cell ----------------------------------------------------------------
 
 // Tab: the next cell, a new row after the last; Shift-Tab: the cell before.
+// With cells selected together, Tab goes to the Merge button: the toolbar's,
+// or out of the text toward Selected block's.
 export function tabInTable(view: EditorView, dir: 1 | -1): boolean {
   const t = tableAt(view.state);
   if (!t || t.row === null || t.col === null) return false;
-  const grid = gridOf(t.node);
-  const cols = grid.child(0).childCount;
-  let row = t.row;
-  let col = t.col + dir;
-  if (col >= cols) [row, col] = [row + 1, 0];
-  if (col < 0) [row, col] = [row - 1, cols - 1];
-  if (row < 0) return true;
-  if (row >= grid.childCount) {
-    addRow(view, t.pos, t.row, 'below');
+  if (dir > 0 && selectedCells(view.state)) {
+    const merge = (view.nodeDOM(t.pos) as HTMLElement | null)?.querySelector<HTMLElement>('.tbl-tools .merge-btn');
+    merge?.focus();
+    return !!merge;
+  }
+  // Cell after cell as the file has them: a merged one once.
+  const { map, width } = TableMap.get(gridOf(t.node));
+  const order = [...new Set(map)].sort((a, b) => a - b);
+  const next = order.indexOf(map[t.row * width + t.col]) + dir;
+  if (next < 0) return true;
+  if (next >= order.length) {
+    addRow(view, t.pos, t.row + t.rows - 1, 'below');
     return true;
   }
-  const start = cellStart(t.node, t.pos, row, col)!;
-  const cell = grid.child(row).child(col);
-  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, start, start + cell.content.size)).scrollIntoView());
+  const place = map.indexOf(order[next]);
+  const { start, end } = cellText(t.node, t.pos, Math.floor(place / width), place % width);
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, start, end)).scrollIntoView());
+  return true;
+}
+
+// Shift with an arrow, the cursor at the cell's edge on that side: this cell
+// and the next one selected. prosemirror-tables' own key starts only from a
+// paragraph in a cell, which these don't hold; from there on it goes further.
+export function selectAcross(view: EditorView, axis: 'horiz' | 'vert', dir: 1 | -1): boolean {
+  const { selection: sel, doc } = view.state;
+  if (!(sel instanceof TextSelection) || sel.$head.parent.type.spec.tableRole !== 'cell') return false;
+  if (!view.endOfTextblock(axis === 'vert' ? (dir > 0 ? 'down' : 'up') : dir > 0 ? 'right' : 'left')) return false;
+  const $cell = doc.resolve(sel.$head.before());
+  const $next = nextCell($cell, axis, dir);
+  if (!$next) return false;
+  view.dispatch(view.state.tr.setSelection(new CellSelection($cell, $next)).scrollIntoView());
   return true;
 }
 
@@ -313,13 +390,13 @@ export function enterInTable(view: EditorView): boolean {
   const grid = gridOf(t.node);
   const captionFirst = t.node.firstChild?.type.name === 'tableCaption';
   if (t.inCaption && captionFirst) {
-    const start = cellStart(t.node, t.pos, 0, 0)!;
+    const { start } = cellText(t.node, t.pos, 0, 0);
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, start)).scrollIntoView());
     return true;
   }
-  if (t.row !== null && t.row + 1 < grid.childCount) {
-    const start = cellStart(t.node, t.pos, t.row + 1, t.col ?? 0)!;
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, start + grid.child(t.row + 1).child(t.col ?? 0).content.size)).scrollIntoView());
+  if (t.row !== null && t.row + t.rows < grid.childCount) {
+    const { end } = cellText(t.node, t.pos, t.row + t.rows, t.col ?? 0);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)).scrollIntoView());
     return true;
   }
   const after = t.pos + t.node.nodeSize;
@@ -343,7 +420,7 @@ export function selectTable(view: EditorView): boolean {
 export function enterTable(view: EditorView, pos: number): boolean {
   const node = view.state.doc.nodeAt(pos);
   if (!node || node.type.name !== 'table') return false;
-  const start = cellStart(node, pos, 0, 0)!;
+  const { start } = cellText(node, pos, 0, 0);
   view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(start))).scrollIntoView());
   view.focus();
   return true;
@@ -353,11 +430,11 @@ export function enterTable(view: EditorView, pos: number): boolean {
 
 // What a rule above or under a row draws: booktabs' heavy top and bottom
 // rules, its lighter mid rules, LaTeX's \hline, or two of them.
-function ruleLook(g: TableRule[], col: number): { line: string | null; space: boolean } {
+function ruleLook(g: TableRule[], col: number, cols: number): { line: string | null; space: boolean } {
   const full = g.filter((r) => !r.span);
-  const part = g.filter((r) => r.span && col + 1 >= r.span[0] && col + 1 <= r.span[1]);
+  const part = g.filter((r) => r.span && col + cols >= r.span[0] && col + 1 <= r.span[1]);
   const space = g.some((r) => r.kind === 'addlinespace');
-  const lines = [...full, ...part].filter((r) => r.kind !== 'addlinespace');
+  const lines = [...full, ...part].filter((r) => !UNDRAWN.includes(r.kind));
   if (!lines.length) return { line: null, space };
   if (lines.length > 1) return { line: 'double', space };
   const k = lines[0].kind;
@@ -387,6 +464,9 @@ export function frameLook(frame: FramePiece[]): { size: string | null; colsep: s
 
 // A TeX length as CSS, in the page's em (10 pt): 4pt, 0.5cm, 1em, 0.3\linewidth.
 export function cssLength(tex: string): string | null {
+  // Pandoc's: (\columnwidth - 12\tabcolsep) * \real{0.1429}.
+  const real = /^\s*\(\s*\\(?:line|text|column)width\s*-[^()]*\)\s*\*\s*\\real\{([\d.]+)\}\s*$/.exec(tex);
+  if (real) return `${(Number(real[1]) * 100).toFixed(1)}%`;
   const m = /^\s*(-?\d*\.?\d+)\s*(pt|bp|mm|cm|in|em|ex|pc)?\s*$/.exec(tex);
   if (m) {
     const pt = { pt: 1, bp: 1.00375, mm: 2.84528, cm: 28.4528, in: 72.27, pc: 12, em: 10, ex: 4.3 }[(m[2] ?? 'pt') as 'pt'] * Number(m[1]);
@@ -395,6 +475,16 @@ export function cssLength(tex: string): string | null {
   const share = /^\s*(\d*\.?\d+)?\s*\\(linewidth|textwidth|columnwidth|hsize)\s*$/.exec(tex);
   if (share) return `${((share[1] === undefined ? 1 : Number(share[1])) * 100).toFixed(1)}%`;
   return null;
+}
+
+// How a box around the tabular scales it: by a factor, or to a width
+// (adjustbox's max width: down to it only).
+export function boxScale(open: string): number | { width: string; max: boolean } {
+  const by = /^\\scalebox\s*\{\s*([\d.]+)/.exec(open) ?? /\bscale=([\d.]+)/.exec(open);
+  if (by) return Number(by[1]) || 1;
+  const to = /^\\resizebox\*?\s*\{([^{}]*)\}/.exec(open) ?? /\b(?:max )?(?:totalwidth|width)=\{?([^,{}]*)/.exec(open);
+  const width = to && cssLength(to[1]);
+  return width ? { width, max: to[0].startsWith('max ') } : 1;
 }
 
 function tableDecorations(doc: PMNode): DecorationSet {
@@ -409,32 +499,56 @@ function tableDecorations(doc: PMNode): DecorationSet {
     const style: string[] = [];
     if (look.colsep && cssLength(look.colsep)) style.push(`--tbl-colsep: ${cssLength(look.colsep)}`);
     if (look.stretch && Number(look.stretch) > 0) style.push(`--tbl-stretch: ${Number(look.stretch)}`);
+    // A tabular* is as wide as it says only with stretch between its columns.
+    const env = a.env as TableData['env'] | null;
+    const set = env && (env.name === 'tabularx' || seps.some((s) => s.includes('\\extracolsep'))) ? cssLength(env.width) : null;
+    if (set) style.push(`--tbl-width: ${set}`);
     decos.push(
       Decoration.node(pos, pos + table.nodeSize, {
         ...(look.size && { 'data-size': look.size }),
         ...(a.ruled && { 'data-ruled': '' }),
+        ...(set && { 'data-set': '' }),
         ...(style.length && { style: style.join('; ') }),
       }),
     );
+    // tabularx shares the room its other columns leave among its X columns.
+    const fills = columns.filter((c) => c.type === 'X').length;
     table.forEach((grid, gOff) => {
       if (grid.type.name !== 'tableGrid') return;
       const rows = grid.childCount;
+      const map = TableMap.get(grid);
       grid.forEach((row, rOff, r) => {
-        row.forEach((cell, cOff, c) => {
+        row.forEach((cell, cOff) => {
           const at = pos + 1 + gOff + 1 + rOff + 1 + cOff;
-          const col = columns[c] ?? { align: 'l' };
-          const attrs: Record<string, string> = { 'data-a': col.align };
+          const { left: c, right: to } = map.findCell(rOff + 1 + cOff);
+          const span = cell.attrs.span as CellSpan | null;
+          const own = span?.spec === undefined ? null : specOf(span.spec);
+          const col = own?.column ?? columns[c] ?? { align: 'l' };
+          const attrs: Record<string, string> = { 'data-a': alignOf(col) };
+          if (col.align === 'p') attrs['data-wrap'] = '';
+          // A cell merged down rows is in their middle; so are m{}'s lines, and
+          // b{}'s last is beside the others' first.
+          const sits = cell.attrs.rowspan > 1 ? (/^[tb]/.exec(span?.vpos ?? '')?.[0] ?? 'm') : col.type;
+          if (sits === 'm' || sits === 'b') attrs['data-v'] = sits;
           const css: string[] = [];
-          if (col.align === 'p' && col.width && cssLength(col.width)) css.push(`width: ${cssLength(col.width)}`, `min-width: ${cssLength(col.width)}`);
-          const top = ruleLook(rules[r] ?? [], c);
+          if (col.type === 'X') css.push(`width: ${(100 / fills).toFixed(1)}%`);
+          else if (col.align === 'p' && col.width) {
+            // A share of the column's width (cqw: styles.css makes the block
+            // the measure) is scaled with the rest by a box.
+            const width = cssLength(col.width)?.replace(/^(.*)%$/, 'calc($1cqw * var(--tbl-scale, 1))');
+            if (width) css.push(`width: ${width}`, `min-width: ${width}`);
+          }
+          if (/\\bfseries/.test(col.pre ?? '')) css.push('font-weight: bold');
+          if (/\\itshape/.test(col.pre ?? '')) css.push('font-style: italic');
+          const top = ruleLook(rules[r] ?? [], c, to - c);
           if (top.line) attrs['data-t'] = top.line;
           if (top.space) attrs['data-ts'] = '';
-          if (r === rows - 1) {
-            const bottom = ruleLook(rules[rows] ?? [], c);
+          if (r + cell.attrs.rowspan === rows) {
+            const bottom = ruleLook(rules[rows] ?? [], c, to - c);
             if (bottom.line) attrs['data-b'] = bottom.line;
           }
-          const left = c === 0 ? seps[0] ?? '' : '';
-          const right = seps[c + 1] ?? '';
+          const left = own?.left ?? (c === 0 ? seps[0] ?? '' : '');
+          const right = own?.right ?? seps[to] ?? '';
           const bars = (s: string) => String((s.match(/\|/g) ?? []).length);
           if (left.includes('|')) attrs['data-l'] = bars(left);
           if (right.includes('|')) attrs['data-r'] = bars(right);

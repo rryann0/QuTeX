@@ -225,7 +225,7 @@ for (const p of papers) {
       const placement = /^\[([^\]\n]*)\]/.exec(inner);
       const r = readTableWhy(m[1] as 'table' | 'table*', placement?.[1] ?? null, inner.slice(placement?.[0].length ?? 0));
       t.tableRead.add('data' in r ? 'read as a table block' : `raw: ${r.why}`, p.id);
-      if ('data' in r) for (const row of r.data.rows) for (const c of row.cells) t.tableCells.add('latex' in c ? 'LaTeX kept' : 'inline markup', p.id);
+      if ('data' in r) for (const row of r.data.rows) for (const c of row.cells) if (c) t.tableCells.add('latex' in c ? 'LaTeX kept' : 'inline markup', p.id);
     }
 
   // The words, over the main file and the files it takes in.

@@ -4212,6 +4212,7 @@ kbd {
    rule at its foot stays clear of the selected outline. */
 .b-table .tbl-body {
   padding: 6px 0;
+  container-type: inline-size;
 }
 /* IEEEtran sets a table's contents in \footnotesize, REVTeX in \small; a
    size in the file comes after and wins, as in LaTeX. */
@@ -4294,6 +4295,15 @@ kbd {
   max-width: 100%;
   margin: 0 auto;
   overflow-x: auto;
+  /* In a box that scales it (\resizebox), as TableView.tsx measures it. */
+  font-size: calc(1em * var(--tbl-scale, 1));
+}
+/* A width of its own: tabular* and tabularx. */
+.b-table[data-set] .tbl-scroll {
+  width: var(--tbl-width);
+}
+.b-table[data-set] table.tbl {
+  width: 100%;
 }
 table.tbl {
   border-collapse: collapse;
@@ -4313,8 +4323,16 @@ table.tbl {
 .tbl td[data-a='r'] {
   text-align: right;
 }
-.tbl td[data-a='p'] {
+.tbl td[data-wrap] {
+  box-sizing: content-box; /* p{4cm} is 4 cm of text, \tabcolsep beside it */
   white-space: pre-wrap;
+}
+/* A cell merged down rows, in their middle (or at their foot). */
+.tbl td[data-v='m'] {
+  vertical-align: middle;
+}
+.tbl td[data-v='b'] {
+  vertical-align: bottom;
 }
 .tbl td[data-nl] {
   padding-left: 0;
@@ -4514,15 +4532,19 @@ table.tbl {
 .b-table .selectedCell ::selection {
   background: transparent;
 }
+.tbl-file {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
 .tbl-tools {
   margin-bottom: 12px;
   container-type: inline-size;
 }
-/* Where the toolbar may not fit on one line (it needs about 550 points, so
-   in Page below about 1000 wide), it breaks after the alignment, the rows
+/* Where the toolbar may not fit on one line (it needs about 580 points, so
+   in Page below about 1030 wide), it breaks after the alignment, the rows
    and columns above Lines and Settings, rather than wherever it runs out,
    which left a divider at a line's end. */
-@container (max-width: 560px) {
+@container (max-width: 580px) {
   .tbl-tools .block-toolbar {
     flex-wrap: wrap;
   }

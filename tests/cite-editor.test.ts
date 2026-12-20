@@ -14,7 +14,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { schemaExtensions } from '../src/editor/schema.ts';
 import { fromEditor, toEditorContent } from '../src/editor/convert.ts';
-import { numbersKey, numbersPlugin } from '../src/editor/plugins.ts';
+import { numbersKey, numbersPlugin, type PieceContext } from '../src/editor/plugins.ts';
 import {
   canCite,
   changeReferences,
@@ -37,6 +37,7 @@ import { bibData, setStyleIn, styleIn } from '../src/latex/references.ts';
 import { readDocument } from '../src/latex/read.ts';
 import { writeDocument } from '../src/latex/write.ts';
 import { BibText } from '../src/view/BibText.tsx';
+import { pieceLook } from '../src/editor/views/TexView.tsx';
 
 const schema = getSchema(schemaExtensions);
 const load = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
@@ -80,6 +81,20 @@ function setup(text: string) {
 }
 
 describe('Cite chips', () => {
+  it('show the name \\defcitealias gives, also when it is in the text; \\citetext is drawn in its brackets', () => {
+    const { context, chips, view } = setup(load('natbib-aliases.tex').replace('\\defcitealias{grover96}{Paper~II}\n\\begin{document}', '\\begin{document}\nText.\\defcitealias{grover96}{Paper~II}'));
+    context(load('natbib-aliases.bbl'));
+    expect(chips().slice(3, 5)).toEqual(['Book I, Paper II, p. 3', '[Book I, Paper II]']);
+    const pieces: string[] = [];
+    const decos = numbersKey.getState(view.state)!.decos;
+    view.state.doc.descendants((n, pos) => {
+      if (n.type.name !== 'tex') return;
+      const { refs, macros } = decos.find(pos, pos + 1, (spec) => 'piece' in spec)[0].spec.piece as PieceContext;
+      const look = pieceLook(n.attrs.latex, refs, macros);
+      pieces.push(look.html ?? look.look);
+    });
+    expect(pieces).toEqual(['tag', '[see also Shor, 1994]']);
+  });
   it('show the key until the last compile’s .bbl gives the numbers, then what the PDF prints', () => {
     const { context, chips } = setup(load('citations.tex'));
     context(null);

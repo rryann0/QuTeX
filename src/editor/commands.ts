@@ -165,7 +165,8 @@ export function setListStyle(editor: Editor, style: ListStyle) {
   if (!list) return;
   if (style !== currentListStyle(editor.state)) {
     const options = spacingOnly(list.node.attrs.options);
-    const to = style === 'lettered' && options ? { style: 'numbered', options: `label=(\\alph*),${options}` } : { style, options };
+    // One of the document's own lists (\newlist) becomes a plain one.
+    const to = { env: null, ...(style === 'lettered' && options ? { style: 'numbered', options: `label=(\\alph*),${options}` } : { style, options }) };
     editor.view.dispatch(editor.state.tr.setNodeMarkup(list.pos, undefined, { ...list.node.attrs, ...to }));
   }
   editor.view.focus();
@@ -183,7 +184,7 @@ export function indentItem(view: EditorView): boolean {
     const inner = listAt(view.state.apply(tr));
     if (inner && inner.depth > outer.depth && inner.node.childCount === 1) {
       const style = /bullet|described/.test(outer.node.attrs.style) ? 'bullet' : 'numbered';
-      tr.setNodeMarkup(tr.mapping.map(inner.pos), undefined, { ...inner.node.attrs, style, before: 'join' });
+      tr.setNodeMarkup(tr.mapping.map(inner.pos), undefined, { ...inner.node.attrs, style, env: null, before: 'join' });
     }
     view.dispatch(tr);
     done = true;

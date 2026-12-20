@@ -3,7 +3,7 @@
 
 import type { Editor } from '@tiptap/core';
 import { Table } from 'lucide-react';
-import { AlignButtons, LinesButton, RowColumnButtons, TableSettings, columnName, useTableState } from './TableFields.tsx';
+import { AlignButtons, LinesButton, MergeButton, RowColumnButtons, RowsFile, TableSettings, columnName, useTableState } from './TableFields.tsx';
 import { CodeBox } from './CodeBox.tsx';
 
 export function TableInspector(props: { editor: Editor; id: string; number: string; latex: string }) {
@@ -21,8 +21,10 @@ export function TableInspector(props: { editor: Editor; id: string; number: stri
         {props.number && <span className="muted">Table {props.number}</span>}
       </div>
       <p className="muted insp-where">{where}</p>
+      <RowsFile t={t} />
       <div className="insp-actions tbl-actions">
         <RowColumnButtons editor={editor} t={t} />
+        <MergeButton editor={editor} t={t} />
         <AlignButtons editor={editor} t={t} />
         <LinesButton editor={editor} t={t} />
       </div>

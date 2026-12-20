@@ -42,7 +42,7 @@ import { readBloch } from './bloch.ts';
 import { readBibLines, readList } from './references.ts';
 import { frontRunEnd } from './front.ts';
 import { plainNotes } from './noteForms.ts';
-import { optionsFit } from './listLabel.ts';
+import { listEnv, listEnvs, optionsFit } from './listLabel.ts';
 import { INSIDE, isTheoremEnv, readHead, theoremsOf } from './theorem.ts';
 import type { Theorems } from './theorem.ts';
 import {
@@ -175,13 +175,15 @@ const held = (b: Block): Block =>
   INSIDE.has(b.kind) ? b : ({ id: b.id, before: b.before, source: b.source, sourceBefore: b.sourceBefore, kind: 'raw', latex: b.source ?? '' } as Block);
 
 const LETTERED = '[label=(\\alph*)]';
-const LISTS: Record<string, List['style']> = { itemize: 'bullet', enumerate: 'numbered', description: 'described' };
+// The list environments of the document being read (readDocument).
+let lists = listEnvs('');
 
 // A list environment's contents: \item after \item, each with its own label
 // ([…]) or none.
 function listData(envName: string, s: string, innerStart: number, innerEnd: number): List | null {
   let pos = innerStart;
-  let style = LISTS[envName];
+  let style = lists.get(envName)!;
+  const env = envName === listEnv(style) ? {} : { env: envName };
   if (envName === 'enumerate' && s.startsWith(LETTERED, pos)) {
     style = 'lettered';
     pos += LETTERED.length;
@@ -192,7 +194,7 @@ function listData(envName: string, s: string, innerStart: number, innerEnd: numb
     const close = labelEnd(s, pos, innerEnd);
     if (close === null) return null;
     options = s.slice(pos + 1, close);
-    if (!optionsFit(options, envName)) return null;
+    if (!optionsFit(options, listEnv(style))) return null;
     pos = close + 1;
   } else if (s[pos] === '[') return null;
   const items: ListItem[] = [];
@@ -212,7 +214,7 @@ function listData(envName: string, s: string, innerStart: number, innerEnd: numb
     items.push({ ...(label !== undefined && { label }), ...readItem(s.slice(pos, end)) });
     pos = end;
   }
-  return { style, ...(options !== undefined && { options }), items };
+  return { style, ...env, ...(options !== undefined && { options }), items };
 }
 
 function skipSpace(s: string, i: number, to: number): number {
@@ -269,7 +271,7 @@ const withoutBlankEnd = (s: string) => s.replace(/(\r?\n)(?:[ \t]*\r?\n)+[ \t]*$
 // An item's text: its first paragraph, then what follows it as blocks. A
 // nested list may start on the paragraph's last line.
 function readItem(text: string): ListItem {
-  const begin = /\\begin\{(itemize|enumerate|description)\}/.exec(text);
+  const begin = new RegExp(`\\\\begin\\{(${[...lists.keys()].join('|')})\\}`).exec(text);
   if (begin) {
     const afterBegin = begin.index + begin[0].length;
     const end = findEnvEnd(text, afterBegin, begin[1]);
@@ -408,7 +410,7 @@ class BodyReader {
       if (name in EQUATION_ENVS) data = equationData(name, this.s.slice(afterBegin, end.start));
       else if (name === 'abstract') data = abstractData(this.s.slice(afterBegin, end.start));
       else if ((ABSTRACT_ENVS as readonly string[]).includes(name)) data = abstractData(this.s.slice(afterBegin, end.start), name as AbstractEnv);
-      else if (Object.hasOwn(LISTS, name)) {
+      else if (lists.has(name)) {
         const list = listData(name, this.s, afterBegin, end.start);
         if (list) data = { kind: 'list', list };
       } else if (name === 'thebibliography') {
@@ -545,9 +547,20 @@ function readBody(body: string, inFragment: boolean, thms: Theorems | null): { b
   return { blocks, trailing: body.slice(gapStart) };
 }
 
-// A line that only brings in a file: \input{sections/intro} or \include{…},
-// a comment after it allowed.
-export const INPUT_LINE = /^\s*\\(?:input|include)\s*\{([^{}]*)\}\s*(?:%.*)?$/;
+// A line that only brings in a file: \input{sections/intro}, \include{…} or
+// the subfiles package's \subfile{…}, a comment after it allowed.
+export const INPUT_LINE = /^\s*\\(?:input|include|subfile|subfileinclude)\s*\{([^{}]*)\}\s*(?:%.*)?$/;
+
+// `read` with the names and lists `preamble` gives.
+function readAs<T>(preamble: string, read: () => T): T {
+  const was = lists;
+  lists = listEnvs(preamble);
+  try {
+    return withNames(namesIn(preamble), read);
+  } finally {
+    lists = was;
+  }
+}
 
 // Reads a .tex file's text (already decoded from UTF-8) into a document.
 // `whole`: the preamble with what its own files define (inputs.ts), for the
@@ -560,7 +573,7 @@ export function readDocument(input: string, whole?: string): TexDocument {
 
   const begin = findToken(text, '\\begin{document}');
   if (begin === null) {
-    const { blocks, trailing } = withNames(namesIn(whole ?? ''), () => readBody(text, true, theoremsOf(whole ?? null)));
+    const { blocks, trailing } = readAs(whole ?? '', () => readBody(text, true, theoremsOf(whole ?? null)));
     return { bom, preamble: null, blocks, trailing, end: '', newline, letters: /[\u00c0-\u1fff\u2c00-\ufffd]/.test(text) };
   }
   let preambleEnd = begin + '\\begin{document}'.length;
@@ -569,7 +582,7 @@ export function readDocument(input: string, whole?: string): TexDocument {
   const endDoc = findEnvEnd(text, preambleEnd, 'document');
   const endStart = endDoc ? endDoc.start : text.length;
   const setting = whole ?? text.slice(0, preambleEnd);
-  const { blocks, trailing } = withNames(namesIn(setting), () => readBody(text.slice(preambleEnd, endStart), false, theoremsOf(setting)));
+  const { blocks, trailing } = readAs(setting, () => readBody(text.slice(preambleEnd, endStart), false, theoremsOf(setting)));
   return {
     bom,
     preamble: text.slice(0, preambleEnd),

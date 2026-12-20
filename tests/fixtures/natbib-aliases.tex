@@ -1,0 +1,25 @@
+% natbib's names for references (\defcitealias, \citetalias, \citepalias) and \citetext, sample content.
+\documentclass{article}
+\usepackage{natbib}
+\defcitealias{nc}{Book~I}
+\defcitealias{grover96}{Paper~II}
+\begin{document}
+
+1: \citetalias{nc}.
+
+2: \citepalias{nc}.
+
+3: \citepalias[see][p.~3]{nc}.
+
+4: \citetalias[p.~3]{nc,grover96}.
+
+5: \citepalias{nc,grover96}.
+
+6: \citetext{see also \citealp{shor94a}}.
+
+7: \citet{nc}.
+
+\bibliographystyle{plainnat}
+\bibliography{natbib}
+
+\end{document}

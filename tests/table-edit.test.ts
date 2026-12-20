@@ -9,12 +9,13 @@ import type { Editor } from '@tiptap/core';
 import { getSchema } from '@tiptap/core';
 import { Node as PMNode } from '@tiptap/pm/model';
 import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
 import type { Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { schemaExtensions } from '../src/editor/schema.ts';
 import { fromEditor, toEditorContent } from '../src/editor/convert.ts';
 import { nodeNeeds } from '../src/editor/packages.ts';
-import { addColumn, addRow, alignColumn, deleteColumn, deleteRow, enterInTable, insertTable, moveCaption, setLines, setTableSettings, tabInTable, tableAt } from '../src/editor/tables.ts';
+import { addColumn, addRow, alignColumn, boxScale, deleteColumn, deleteRow, enterInTable, insertTable, mergeSelected, moveCaption, setLines, setTableSettings, tabInTable, tableAt } from '../src/editor/tables.ts';
 import { readDocument } from '../src/latex/read.ts';
 import { writeDocument } from '../src/latex/write.ts';
 import type { Block } from '../src/latex/model.ts';
@@ -94,7 +95,7 @@ describe('rows and columns', () => {
     addRow(t.view, tableAt(t.state)!.pos, 0, 'below');
     const g = t.tables()[0];
     expect(g.rows).toHaveLength(5);
-    expect(g.rows[1].cells.every((c) => 'content' in c && c.content.length === 0)).toBe(true);
+    expect(g.rows[1].cells.every((c) => c && 'content' in c && c.content.length === 0)).toBe(true);
     expect(g.rules.map((r) => r.map((x) => x.kind))).toEqual([['toprule'], ['midrule'], [], [], [], ['bottomrule']]);
     // The cursor goes into the new row.
     expect(tableAt(t.state)).toMatchObject({ row: 1, col: 0 });
@@ -224,4 +225,24 @@ describe('a new table', () => {
       ].join('\n'),
     );
   });
+});
+
+describe('the size a box sets', () => {
+  it('a factor, a width, or a width it only shrinks to', () => {
+    expect(['\\scalebox{0.8}{', '\\begin{adjustbox}{scale=0.9,center}', '\\resizebox{!}{3cm}{', ''].map(boxScale)).toEqual([0.8, 0.9, 1, 1]);
+    expect(boxScale('\\resizebox{0.9\\textwidth}{!}{')).toEqual({ width: '90.0%', max: false });
+    expect(boxScale('\\begin{adjustbox}{max width=\\linewidth}')).toEqual({ width: '100.0%', max: true });
+    expect(boxScale('\\adjustbox{width=\\columnwidth,center}{')).toEqual({ width: '100.0%', max: false });
+  });
+});
+
+it('merging takes in the whole of a merged cell the selection cuts through', () => {
+  const e = open('\\begin{document}\n\\begin{table}\n\\begin{tabular}{lll}\na & \\multicolumn{2}{c}{b} \\\\\nc & d & e \\\\\nf & g & h\n\\end{tabular}\n\\end{table}\n\\end{document}\n');
+  const cells: number[] = [];
+  e.state.doc.descendants((n, pos) => void (n.type.spec.tableRole === 'cell' && cells.push(pos)));
+  // From a to d, under the left half of b.
+  e.view.dispatch(e.state.tr.setSelection(CellSelection.create(e.state.doc, cells[0], cells[3])));
+  mergeSelected(e.view, tableAt(e.state)!.pos);
+  expect(e.tables()[0].rows.map((r) => r.cells.filter((c) => c).length)).toEqual([1, 0, 3]);
+  expect(e.written()).toContain('\\multicolumn{3}{c}{\\multirow{2}{*}{a b c d e}}');
 });
