@@ -757,7 +757,13 @@ button.docname[aria-expanded='true'] {
   color: var(--text);
 }
 
-/* MathLive's field, drawn with the KaTeX fonts at KaTeX's size. */
+/* Math in the document is the size of the text beside it, as TeX sets it
+   (his yes, 2026-12-19). KaTeX's own 1.21em suits the interface's font, so
+   math outside the document keeps it. */
+.ProseMirror .katex {
+  font-size: 1em;
+}
+/* MathLive's field, drawn with the KaTeX fonts at the same size. */
 math-field.mf {
   border: 0;
   background: transparent;
@@ -778,7 +784,7 @@ math-field.mf::part(menu-toggle) {
 math-field.mf-display {
   display: block;
   width: 100%;
-  font-size: 20.5px;
+  font-size: 1em;
   padding: 8px 0;
   text-align: center;
 }
@@ -796,14 +802,14 @@ math-field.mf-inline::part(content) {
 }
 math-field.mf-inline {
   display: inline-block;
-  vertical-align: baseline;
+  /* Where the drawn math was, so opening it moves nothing. */
+  vertical-align: -0.03em;
   line-height: 1;
-  font-size: 1.21em;
+  font-size: 1em;
   min-width: 1.2em;
   padding: 0 3px;
   border-radius: 3px;
   background: var(--accent-soft);
-  vertical-align: -0.2em;
 }
 .m-inline.picked {
   background: var(--accent-soft);
@@ -1988,11 +1994,20 @@ kbd {
 .fig-note.warn {
   color: var(--danger);
 }
+/* Centred when it fits a line, else a paragraph, as a table's is (his yes,
+   2026-12-19). IEEEtran's journals set a short one at the left. */
 .fig-caption {
   position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
   font-size: 15.5px;
   text-align: left;
   padding: 0 24px;
+}
+[data-ieee='journal'] .fig-caption {
+  margin-left: 0;
+  padding: 0;
 }
 .fig-caption[data-num]::before {
   content: 'Figure ' attr(data-num) ':';
@@ -3276,6 +3291,9 @@ kbd {
 }
 .bloch-shown {
   font-size: 15px;
+}
+.bloch-shown .katex {
+  font-size: 1.21em;
 }
 .bloch-readout,
 .bloch-why,

@@ -547,3 +547,4 @@ One dated line per decision Ryan makes, oldest first. Don't reopen these.
 - 2026-12-19: A paragraph column (`p{3cm}`) aligned left, center or right stays a paragraph of its width (mine; before, it became a plain column).
 - 2026-12-19: A comment inside a table is kept in the file and not shown on the page (mine: the PDF doesn't show it, and Selected block's LaTeX does).
 - 2026-12-19: A table whose rows are in another file is edited in the document and saved to that file; a copy or duplicate of it has its rows in the document (mine: one text can't be edited in two places).
+- 2026-12-19: Math in the document is drawn at the text's size, as the PDF prints it, and a figure's short caption is centred under its picture (his "yes to both, then commit, merge into main and push"). Math in the interface keeps its size, and a short caption in an IEEEtran journal stays at the left, as its PDF has it (mine).

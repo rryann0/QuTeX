@@ -1230,6 +1230,49 @@ try {
   await page.waitForTimeout(100);
   check('until it is fixed', (await tex(page)).includes('\\label{lem:b2}'), (await tex(page)).slice(0, 700));
 
+  // Math at the size of its text, typed or drawn; a figure's caption where the PDF has it.
+  const FIGURE = (caption: string) => `\\begin{figure}[ht]\n  \\centering\n  \\includegraphics[width=0.4\\linewidth]{none.png}\n  \\caption{${caption}}\n\\end{figure}`;
+  const LOOKS = file(`\\section{The state $\\psi$}\n\nSome $x$ here.\n\n\\begin{equation}\n  y = 1\n\\end{equation}\n\n${FIGURE('Short, with $z$.')}\n\n${FIGURE('A caption of many words. '.repeat(12).trim())}`);
+  await open(page, 'start.tex', LOOKS);
+  const sizes = await page.locator('.ProseMirror .katex').evaluateAll((all) => all.map((k) => [getComputedStyle(k).fontSize, getComputedStyle(k.closest('.b-h1, .fig-caption, .blocks')!).fontSize]));
+  check('math in a heading, a paragraph, an equation and a caption is the size of its text', sizes.length === 4 && sizes.every(([k, t]) => k === t), JSON.stringify(sizes));
+  // The x of "Some x here": where its letter is, and how high its line.
+  const letter = () =>
+    page.evaluate(() => {
+      const p = document.querySelector('.blocks p.block')!;
+      const walk = document.createTreeWalker(p.querySelector('math-field')?.shadowRoot ?? p.querySelector('.katex-html')!, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode() && walk.currentNode.textContent !== 'x');
+      const r = document.createRange();
+      r.selectNodeContents(walk.currentNode);
+      const b = r.getBoundingClientRect();
+      return { middle: b.top + b.height / 2, line: p.getBoundingClientRect().height };
+    });
+  const atRest = await letter();
+  await page.locator('.blocks p.block .katex').click();
+  await page.waitForSelector('.blocks p.block math-field');
+  await page.waitForTimeout(200);
+  const opened = await letter();
+  check('opening math in a line moves neither it nor the line', Math.abs(opened.middle - atRest.middle) < 1 && Math.abs(opened.line - atRest.line) < 0.5, JSON.stringify([atRest, opened]));
+  await page.keyboard.press('Escape');
+  await page.locator('.b-eq-view').click();
+  const typing = await page.locator('math-field.mf-display').evaluate((f) => [getComputedStyle(f).fontSize, getComputedStyle(f.closest('.blocks')!).fontSize]);
+  check('and so is an equation being typed', typing[0] === typing[1], typing.join(' / '));
+  // How far the caption's text is from each side of its figure.
+  const beside = (n: number) =>
+    page.locator('.b-image').nth(n).evaluate((f) => {
+      const fig = f.getBoundingClientRect();
+      const c = f.querySelector('.fig-caption')!.getBoundingClientRect();
+      return { left: Math.round(c.left - fig.left), right: Math.round(fig.right - c.right) };
+    });
+  const [short, long] = [await beside(0), await beside(1)];
+  check('a short caption is centred under its picture', short.left > 50 && Math.abs(short.left - short.right) <= 1, JSON.stringify(short));
+  check('a long one is as wide as the text', long.left === 0 && long.right === 0, JSON.stringify(long));
+  await open(page, 'start.tex', LOOKS.replace(/\\documentclass(\[[^\]]*\])?\{[^}]*\}/, '\\documentclass[conference]{IEEEtran}'));
+  const conference = await beside(0);
+  check('centred in an IEEE conference paper', Math.abs(conference.left - conference.right) <= 1, JSON.stringify(conference));
+  await open(page, 'start.tex', LOOKS.replace(/\\documentclass(\[[^\]]*\])?\{[^}]*\}/, '\\documentclass[journal]{IEEEtran}'));
+  check('and at the left in an IEEE journal, as its PDF has it', (await beside(0)).left === 0, JSON.stringify(await beside(0)));
+
   // The outline: each click goes to its row at once, math drawn as math.
   await open(page, 'grover-sample.tex');
   await page.setViewportSize({ width: 1470, height: 500 });

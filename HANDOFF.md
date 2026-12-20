@@ -235,10 +235,9 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
   - Not tried in part (b): a clash with Overleaf or GitHub, a `.tex` other than the one open (merged and asked the same way, but never tried in the window), a merge left waiting across a QuTeX update.
   - Not tried in part (c): github.com past the code (typing it needs his browser and account), GitHub's page opened in a browser (the stand-in is http, and QuTeX opens only https pages), Copy in the real app (it would have changed his pasteboard), a sign-in kept in his own login keychain.
   - Seen, not fixed: Sync shows for any document in a Git folder with an address, this repository's test files included (his pick 9).
-- v0.5 step 7 (2026-12-19): done and in `main`, with the limits it left and the features left over after them (`v0.5-limits`, merged and pushed on his word): the session log's first two entries. The next step is his to start (`docs/PLAN.md`).
+- v0.5 step 7 (2026-12-19): done and in `main`, with the limits it left and the features left over after them (`v0.5-limits`), and math at the text's size with centred captions (`v0.5-math-size`), merged and pushed on his word: the session log's first three entries. The next step is his to start (`docs/PLAN.md`).
   - What can't be fixed: a caption's footnote text can print a page away from a figure that LaTeX moved (LaTeX's own). A chapter opened by itself counts from 1 and prints "??" for a `\ref` to another chapter.
   - Tables still raw LaTeX in the 50 papers (30 places, some of them commented out): a table inside `center` or with `\vspace` after its `\end{table}`, text beside the tabular, `\newcommand` or `\fontsize` inside, two tabulars.
-  - Seen, not changed, his to decide: math is drawn 1.21 times the text's size all over the editor (KaTeX's own setting, since v0.1; `math-field.mf` in `styles.css` follows it), so an $H$ stands taller than the words beside it. The PDF sets them the same size. A figure's short caption is drawn at the left under its centred picture (since v0.1), where the PDF centres it; a table's is centred.
   - Speed: in a paper of 295 blocks a typed letter took 110 ms until the page was drawn (dev build, WebKit; the same before this round), now 54. What is left: `src/editor/hang.ts` measures every formula's line in the document at each letter (about 19 ms), and theorems are drawn again each time. Found by a CPU profile taken in Playwright's Chromium (CDP `Profiler`), as WebKit has none.
   - The pieces of the PDF that raw blocks show come 4 to 5 s after the compile in that paper (64 raw blocks).
 - The bug pass (2026-12-18): in `main` ("looks good"); pasting in the real app wasn't tried by script (his clipboard). A copied Bloch sphere's new picture name is checked against the folder too since `v0.5-limits`.
@@ -299,6 +298,17 @@ Carried over from cue's `HANDOFF.md` (claude-progress), where these were learned
 - Sample content for mockups is a generic Grover's search page and a generic linear algebra homework, unless Ryan puts his own text in `assets-inbox/`.
 
 ## Session log
+
+### 2026-12-19: math at the text's size, captions centred, `v0.5-math-size` into `main` and pushed
+
+His word: "yes to both, then commit, merge into main and push", to the two questions at the end of the last report.
+
+- Math in the document is the size of the text beside it, drawn or being typed, as TeX sets it (`.ProseMirror .katex` and `math-field.mf-*` in `src/styles.css`). It was 1.21 times that since v0.1, KaTeX's own setting. Math in the interface (the outline, menus, the Bloch sphere's card) keeps its size.
+- A figure's short caption is centred under its picture; a long one is as wide as the text, as before. article, REVTeX 4.2, elsarticle, quantumarticle and IEEEtran's conference papers centre it; IEEEtran's journals set it at the left, so there it stays at the left, now without its inset.
+- Found by looking at the pictures: math being typed in a line sat 2 to 3 points below where it was drawn (since v0.1) and made its line taller, worse at the new size. Opening it now moves neither.
+- Checks: Vitest 1,281 passed; `tsc` and ESLint clean; the release app builds. Corpus 12,337 of 12,337 byte for byte. `test:tex` 134 compiles with pdfLaTeX and 134 with Tectonic, 0 failed. `test:editor` 217 (7 new: math's size in a heading, a paragraph, an equation and a caption and while typed, opening math in a line, and where captions sit), and every other window check, 0 failed; `test:keyboard` and `test:csp` no problems. No Rust changed, so `cargo test` wasn't run, nor the arXiv files (nothing that reads or writes LaTeX changed).
+- The real app: the release build on a sample page, by script: math and the caption as in the pictures, a click on $2\theta$ and Esc left the file as it was. The build was closed and taken off macOS's app list.
+- Pictures: `screens/v0.5-math-size/index.html`.
 
 ### 2026-12-19: the features left over, then `v0.5-limits` into `main` and pushed
 
