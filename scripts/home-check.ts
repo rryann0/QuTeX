@@ -495,6 +495,47 @@ try {
       await preamble(page),
     );
   }
+  {
+    // A long paper opening (250 blocks or more): the little window at the
+    // centre with its name and blocks (his answer, 2026-12-20), gone once the
+    // paper is shown. A short paper opens without it.
+    const long = `\\documentclass{article}\n\n\\begin{document}\n\n${Array.from({ length: 300 }, (_, i) => `Paragraph ${i} with $x_{${i}}$ and $y^{${i}}$.`).join('\n\n')}\n\n\\end{document}\n`;
+    // It may come and go within a few frames here: noted as it comes and goes.
+    type Seen = { text: string; opacity: string; gone: boolean };
+    await page.evaluate(() => {
+      const w = window as unknown as { openingSeen?: Seen };
+      new MutationObserver((records, observer) => {
+        for (const r of records) {
+          for (const n of r.addedNodes) if (n instanceof HTMLElement && n.matches('.opening[role="status"]')) w.openingSeen = { text: [...n.children].map((c) => c.textContent).join(' | '), opacity: getComputedStyle(n).opacity, gone: false };
+          for (const n of r.removedNodes)
+            if (n instanceof HTMLElement && n.matches('.opening') && w.openingSeen) {
+              w.openingSeen.gone = true;
+              observer.disconnect();
+            }
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    void page.evaluate((t) => (window as unknown as Required<DevHooks>).showTex('long.tex', t), long);
+    await page.waitForFunction((t) => (window as unknown as { currentTex: () => string }).currentTex() === t, long, { timeout: 30000 });
+    await page.waitForFunction(() => (window as unknown as { openingSeen?: Seen }).openingSeen?.gone, null, { timeout: 3000 }).catch(() => {});
+    const seen = await page.evaluate(() => (window as unknown as { openingSeen?: Seen }).openingSeen ?? null);
+    check('opening a paper puts up a little window with its name and blocks', seen?.text === 'long.tex | Opening 300 blocks | ', JSON.stringify(seen));
+    check('seen at once', seen?.opacity === '1', JSON.stringify(seen));
+    check('and gone once the paper is shown', !!seen?.gone && (await page.locator('.opening').count()) === 0, JSON.stringify(seen));
+    await page.evaluate(() => delete (window as unknown as { openingSeen?: Seen }).openingSeen);
+    const short = long.replace(/\n\nParagraph (2\d\d|1\d\d|[5-9]\d) [^\n]*/g, '');
+    await page.evaluate(() => {
+      new MutationObserver((records, observer) => {
+        if (records.some((r) => [...r.addedNodes].some((n) => n instanceof HTMLElement && n.matches('.opening')))) {
+          (window as unknown as { openingSeen?: Seen }).openingSeen = { text: '', opacity: '', gone: false };
+          observer.disconnect();
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await page.evaluate((t) => (window as unknown as Required<DevHooks>).showTex('short.tex', t), short);
+    await page.waitForFunction((t) => (window as unknown as { currentTex: () => string }).currentTex() === t, short, { timeout: 30000 });
+    check('a short paper opens without it', (await page.evaluate(() => (window as unknown as { openingSeen?: Seen }).openingSeen ?? null)) === null);
+  }
 } finally {
   await browser.close();
   await server.close();

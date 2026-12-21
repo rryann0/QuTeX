@@ -2244,6 +2244,66 @@ kbd {
   }
 }
 
+/* While a long paper opens (src/App.tsx, OpeningWindow; his answer of
+   2026-12-20): a little window at the centre, over the screen shown. The
+   window can't draw while the blocks are made, but WebKit slides the bar by
+   itself; a bar that filled would stand still. A fade-in held back half a
+   second didn't play in the app while it was busy, so the window is put up
+   whole, and only for a long paper. */
+.opening {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 70;
+  width: 300px;
+  padding: 14px 18px 18px;
+  transform: translate(-50%, -50%);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  font: 13px/1.4 var(--ui);
+  color: var(--muted);
+  text-align: center;
+  pointer-events: none;
+}
+.opening-name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.opening-track {
+  height: 3px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--accent-soft);
+}
+.opening-bar {
+  width: 30%;
+  height: 100%;
+  background: var(--accent);
+  animation: opening-slide 1.2s linear infinite;
+}
+@keyframes opening-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .opening-bar {
+    width: 100%;
+    opacity: 0.5;
+    animation: none;
+  }
+}
+
 /* ---- The circuit editor (src/view/CircuitEditor.tsx), docked along the
    window's foot: round 1's look C, from mockups/src/circuit/circuit.css.
    Interface only: wires are lines and gates labeled boxes; the figure itself

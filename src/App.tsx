@@ -96,6 +96,31 @@ let started = false; // React runs effects twice in development; start-up runs o
 // the right one.
 let latest: Shown | null = null;
 let show: (next: Shown | null) => void = () => {};
+let setOpening: (opening: Opening | null) => void = () => {};
+
+// A paper this long (blocks) puts up the little window while it opens. In
+// WebKit, with React's production build, the window can't draw for 0.8 s
+// while a paper of 323 blocks opens, 1.6 s for 403 and 2.7 s for 554; his
+// paper (66) opens in 0.45 s.
+const LONG_PAPER = 250;
+
+// Shows a document just opened. A long paper keeps the window from drawing
+// while its blocks are made, and only a slide WebKit runs by itself can move
+// meanwhile: so the little window at the centre is up first (his answer,
+// 2026-12-20; OpeningWindow), cleared on the first frame after. A window not
+// on screen draws no frames: the timers stand in.
+async function showOpened(next: Shown) {
+  if (next.doc.blocks.length < LONG_PAPER) return show(next);
+  const clear = () => setOpening(null);
+  setOpening({ name: next.session.getStatus().name, blocks: next.doc.blocks.length });
+  await new Promise<void>((done) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => done()));
+    setTimeout(done, 100);
+  });
+  show(next);
+  requestAnimationFrame(clear);
+  setTimeout(clear, 1000);
+}
 
 function newSession(path: string | null, name: string, diskText: string | null, stamp: string | null): Session {
   const session: Session = new Session({
@@ -377,7 +402,7 @@ export function App() {
       else await discard(path);
     } else if (copy) await discard(path);
     const name = fileName(path);
-    show(shownFor(newSession(path, name, opened.text, opened.stamp), text, await layoutFor(path, name), panel, await mainFor(path, text)));
+    await showOpened(shownFor(newSession(path, name, opened.text, opened.stamp), text, await layoutFor(path, name), panel, await mainFor(path, text)));
   }, []);
 
   // ⌘N: the home screen's window, brought forward or made. The back end
@@ -456,7 +481,7 @@ export function App() {
       if (choice === 'discard') return discard(copy.path);
       if (!(await takeOver(copy.path))) return;
       const name = fileName(copy.path);
-      show(shownFor(newSession(copy.path, name, opened?.text ?? null, opened?.stamp ?? null), copy.text, await layoutFor(copy.path, name), null, await mainFor(copy.path, copy.text)));
+      await showOpened(shownFor(newSession(copy.path, name, opened?.text ?? null, opened?.stamp ?? null), copy.text, await layoutFor(copy.path, name), null, await mainFor(copy.path, copy.text)));
     })();
   }, [openPath, openSample, pickAndOpen]);
 
@@ -556,21 +581,50 @@ export function App() {
     };
   }, [openPath, onLayout, goHome, homeHere, openFromMenu, openSample]);
 
-  if (!shown)
-    return (
-      <HomeView
-        recent={recent}
-        hiddenSamples={hidden}
-        onTemplate={fromTemplate}
-        onOpen={pickAndOpen}
-        onRecent={openPath}
-        onSample={openSample}
-        files={rowFiles}
-        showMenu={showMenu}
-        gitAsk={gitAsk}
-      />
-    );
-  return <DocumentView shown={shown} onLayout={onLayout} onHome={() => void homeHere()} />;
+  return (
+    <>
+      {shown ? (
+        <DocumentView shown={shown} onLayout={onLayout} onHome={() => void homeHere()} />
+      ) : (
+        <HomeView
+          recent={recent}
+          hiddenSamples={hidden}
+          onTemplate={fromTemplate}
+          onOpen={pickAndOpen}
+          onRecent={openPath}
+          onSample={openSample}
+          files={rowFiles}
+          showMenu={showMenu}
+          gitAsk={gitAsk}
+        />
+      )}
+      <OpeningWindow />
+    </>
+  );
+}
+
+interface Opening {
+  name: string;
+  blocks: number;
+}
+
+// The little window at the centre while a long paper opens (showOpened).
+// Its own state, so putting it up doesn't draw the page again.
+function OpeningWindow() {
+  const [opening, set] = useState<Opening | null>(null);
+  useEffect(() => {
+    setOpening = set;
+  }, []);
+  if (!opening) return null;
+  return (
+    <div className="opening" role="status">
+      <div className="opening-name">{opening.name}</div>
+      <div>Opening {opening.blocks.toLocaleString('en-US')} blocks</div>
+      <div className="opening-track">
+        <div className="opening-bar" />
+      </div>
+    </div>
+  );
 }
 
 function HomeView(props: Parameters<typeof Home>[0]) {
