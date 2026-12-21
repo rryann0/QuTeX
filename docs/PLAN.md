@@ -112,6 +112,13 @@ v0.5 comes before the first release (his word, 2026-12-08). Its steps, in the or
    After step 7, the limits left (2026-12-19, his "can you fix all limitations if you can"), built on `v0.5-limits`: list label formats and `description`, thmtools' and keytheorems' options, `\DeclareSIUnit`, `\cref` under QuTeX's own TeX, the contents and figure lists in their piece, a chapter's window following its main document and adding packages to it, the subfiles package, changes to different files both kept, GitHub lists past 100 repositories. Pictures: `screens/v0.5-limits/`.
    Then the features left over (2026-12-19, his "yes you can implement those features, then commit, merge into main and push"), on the same branch: tables with merged cells, comments, a width of their own or their rows in another file, lists made with `\newlist`, natbib's names for references, and `\subfile` chapters shown in the main document. Pictures: `screens/v0.5-tables/`.
 
+Before the first release (his word, 2026-12-20), three steps in this order, each on a branch off `main`:
+
+1. Typing speed in long papers: in a paper of 295 blocks a typed letter took 54 ms until the page was drawn (dev build, WebKit), most of it `src/editor/hang.ts` measuring every formula's line and theorems drawn again at each letter.
+   Built 2026-12-20 on `speed` (made from `main` at 114ce6e, his word "begin the next step in the plan"): the formulas measured only in blocks that changed, the numbers' decorations kept when equal, the outline's rows kept by id, each block a stacking context. 205 to 63 ms a letter in the longest arXiv paper (554 blocks), his paper 39 to 23 (`HANDOFF.md`, session log). Round 2, after his report that it was still slow: the freezes after each compile (pdf.js's fonts; slowest letter 893 to 104 ms), the cursor left after a click beside the page, and opening the longest paper 3.8 to 2.7 s. Into `main` and pushed on his "yes". A bar while a long paper opens: a little window at the centre (his answer to the two options in `screens/speed-opening/`).
+2. The tables the 50 arXiv papers still show as raw LaTeX (30 places): a table inside `center` or with `\vspace` after its `\end{table}`, text beside the tabular, `\newcommand` or `\fontsize` inside, two tabulars.
+3. The first release on GitHub's releases page: a README with credits and screenshots he picks, both downloads, Tectonic's source beside them, and how to open an app Apple hasn't notarized (no Apple fee for now). Nothing goes to GitHub until he says so.
+
 ## Ryan's notes on running the sessions
 
 - Each later session starts with: "Read CLAUDE.md and HANDOFF.md, tell me where we left off, then continue with the next phase."

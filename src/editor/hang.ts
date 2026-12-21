@@ -23,9 +23,10 @@ interface Run {
   to: number;
 }
 
-function runsIn(doc: PMNode): Run[] {
+// The runs in the given top-level ranges, or in the whole document.
+function runsIn(doc: PMNode, ranges: [number, number][] | null): Run[] {
   const runs: Run[] = [];
-  doc.descendants((node, pos) => {
+  const look = (node: PMNode, pos: number) => {
     if (!node.isTextblock) return true;
     node.forEach((child, offset, i) => {
       if (child.type.name !== 'math' || i + 1 >= node.childCount) return;
@@ -36,8 +37,30 @@ function runsIn(doc: PMNode): Run[] {
       runs.push({ math: at, from: at + child.nodeSize, to: at + child.nodeSize + m[0].length });
     });
     return false;
-  });
+  };
+  if (!ranges) doc.descendants(look);
+  else for (const [from, to] of ranges) doc.nodesBetween(from, to, look);
   return runs;
+}
+
+// The document ranges of top-level blocks, from their elements.
+function rangesOf(view: EditorView, blocks: Set<Element>): [number, number][] {
+  const doc = view.state.doc;
+  const ranges: [number, number][] = [];
+  for (const el of blocks) {
+    if (el.parentNode !== view.dom) continue;
+    let pos;
+    try {
+      pos = view.posAtDOM(el, 0);
+    } catch {
+      continue;
+    }
+    const $pos = doc.resolve(pos);
+    const from = $pos.depth ? $pos.before(1) : pos;
+    const node = doc.nodeAt(from);
+    if (node) ranges.push([from, from + node.nodeSize]);
+  }
+  return ranges;
 }
 
 // Where lines end in the text block holding `el`.
@@ -107,12 +130,15 @@ function wanted(view: EditorView, runs: Run[], current: DecorationSet, refused: 
 
 // Hanging one run can move the lines after it, so the runs are laid out
 // again until nothing changes (each change is drawn at once, before the
-// next look), at most four times.
-function measure(view: EditorView, runs: Run[]) {
+// next look), at most four times. Only runs in `ranges` (null: all) are
+// measured; hangs elsewhere are kept as they are.
+function measure(view: EditorView, ranges: [number, number][] | null) {
+  const runs = runsIn(view.state.doc, ranges);
+  const outside = (d: Decoration) => !!ranges && !ranges.some(([from, to]) => d.from >= from && d.to <= to);
   const refused = new Set<number>();
   for (let pass = 0; pass < 4; pass++) {
     const current = hangKey.getState(view.state)!;
-    const next = DecorationSet.create(view.state.doc, wanted(view, runs, current, refused));
+    const next = DecorationSet.create(view.state.doc, [...current.find().filter(outside), ...wanted(view, runs, current, refused)]);
     if (describe(next) === describe(current)) return;
     view.dispatch(view.state.tr.setMeta(hangKey, next).setMeta('addToHistory', false));
   }
@@ -126,40 +152,68 @@ export const hangPlugin = new Plugin<DecorationSet>({
   },
   props: { decorations: (state) => hangKey.getState(state) },
   view(view) {
-    let doc: PMNode | null = null;
-    let runs: Run[] = [];
+    // A block's lines can move only when its page changes: its content or
+    // attributes (a letter typed, math drawn by React after the change that
+    // made it), or its size (the window made wider or narrower). So each
+    // look measures the top-level blocks changed since the last one, and
+    // the whole document at the start and when fonts arrive.
+    let all = true;
+    const dirty = new Set<Element>();
     let done = false;
     let frame = 0;
+    const sized = new ResizeObserver((entries) => {
+      for (const e of entries) dirty.add(e.target);
+      schedule();
+    });
+    const note = (records: MutationRecord[]) => {
+      for (const r of records) {
+        if (r.target === view.dom) {
+          r.addedNodes.forEach((n) => {
+            if (!(n instanceof Element)) return;
+            sized.observe(n);
+            dirty.add(n);
+          });
+          r.removedNodes.forEach((n) => n instanceof Element && sized.unobserve(n));
+          continue;
+        }
+        let n: Node | null = r.target;
+        while (n && n.parentNode !== view.dom) n = n.parentNode;
+        if (n instanceof Element) dirty.add(n);
+      }
+    };
     const run = () => {
       frame = 0;
       if (done || view.isDestroyed || view.composing || !view.dom.isConnected) return;
-      if (view.state.doc !== doc) {
-        doc = view.state.doc;
-        runs = runsIn(doc);
-      }
-      if (runs.length || hangKey.getState(view.state)!.find().length) measure(view, runs);
+      note(changed.takeRecords());
+      const ranges = all ? null : rangesOf(view, dirty);
+      all = false;
+      dirty.clear();
+      if (!ranges || ranges.length) measure(view, ranges);
+      changed.takeRecords(); // the hangs' own changes, measured already
     };
-    // Once a frame, before it is drawn, after anything that can move lines:
-    // a change to the document or its selection, a change in its page (inline
-    // math drawn by React after the change that made it), the window made
-    // wider or narrower, fonts arriving.
+    // Once a frame, before it is drawn.
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(run);
     };
-    const changed = new MutationObserver(schedule);
-    changed.observe(view.dom, { childList: true, subtree: true, characterData: true });
-    const resized = new ResizeObserver(schedule);
-    resized.observe(view.dom);
-    document.fonts?.addEventListener('loadingdone', schedule);
+    const changed = new MutationObserver((records) => {
+      note(records);
+      schedule();
+    });
+    changed.observe(view.dom, { childList: true, subtree: true, characterData: true, attributes: true });
+    for (const el of view.dom.children) sized.observe(el);
+    const fonts = () => {
+      all = true;
+      schedule();
+    };
+    document.fonts?.addEventListener('loadingdone', fonts);
     schedule();
     return {
-      update: schedule,
       destroy() {
         done = true;
         changed.disconnect();
-        resized.disconnect();
+        sized.disconnect();
         cancelAnimationFrame(frame);
-        document.fonts?.removeEventListener('loadingdone', schedule);
+        document.fonts?.removeEventListener('loadingdone', fonts);
       },
     };
   },

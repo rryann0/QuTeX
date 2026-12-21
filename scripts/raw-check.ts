@@ -235,17 +235,18 @@ const printed = '.raw-print:not(.raw-quiet)';
   });
   check('and a click on a printed title puts it at the title’s start', JSON.stringify(inHeading) === '{"block":"heading","at":0,"empty":true}', JSON.stringify(inHeading));
 
-  // A click beside the text deselects: no outline, no tag, no focus.
+  // A click beside the text deselects: no outline, no tag, no focus, and no
+  // selection left in the text, where WebKit would still draw the cursor.
   await page.mouse.click(1400, 500);
   await page.waitForTimeout(300);
-  check('a click in the grey beside the page deselects the block', (await count(page, '.ProseMirror > .block.selected')) === 0 && (await page.evaluate(() => document.activeElement === document.body)));
+  check('a click in the grey beside the page deselects the block', (await count(page, '.ProseMirror > .block.selected')) === 0 && (await page.evaluate(() => document.activeElement === document.body && getSelection()!.rangeCount === 0)));
   await page.locator('.printed-heading').nth(1).click();
   await page.waitForTimeout(200);
   check('and a click in text selects again', (await count(page, '.ProseMirror > .block.selected')) === 1);
   const sheet = (await page.locator('.sheet').boundingBox())!;
   await page.mouse.click(sheet.x + sheet.width - 20, sheet.y + 300);
   await page.waitForTimeout(300);
-  check('a click in the page’s margin deselects too', (await count(page, '.ProseMirror > .block.selected')) === 0);
+  check('a click in the page’s margin deselects too, cursor and all', (await count(page, '.ProseMirror > .block.selected')) === 0 && (await page.evaluate(() => getSelection()!.rangeCount === 0)));
 
   // A thin line: a click shows the comment to edit.
   await page.locator('.raw-quiet').first().click();

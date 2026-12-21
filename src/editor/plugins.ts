@@ -166,6 +166,7 @@ export interface NumbersState {
   printing: Printing | null;
   decos: DecorationSet;
   ctx: NumberingContext;
+  kept: Map<string, unknown>; // the values in `decos`, by what they hold
 }
 
 export const numbersKey = new PluginKey<NumbersState>('numbers');
@@ -254,8 +255,24 @@ export function eachBlock(parent: PMNode, f: (node: PMNode, pos: number) => void
 // What a block's numbers are kept under.
 export const blockKey = (node: PMNode, pos: number): string => node.attrs.id ?? `at${pos}`;
 
+// ProseMirror draws a block again when a value in its decoration is another
+// object, even an equal one. So each value equal to one of the last time
+// (`before`, made with the same context) is given that object, and a letter
+// typed draws again only the blocks whose numbers it changed.
+function keeper(before: Map<string, unknown> | null) {
+  const kept = new Map<string, unknown>();
+  const keep = <T>(key: string, make: () => T): T => {
+    const v = (kept.get(key) ?? before?.get(key) ?? make()) as T;
+    kept.set(key, v);
+    return v;
+  };
+  const same = <T>(v: T): T => keep(JSON.stringify(v, (_, x: unknown) => (x instanceof Map ? [...x] : x)), () => v);
+  return { kept, keep, same };
+}
+
 // The numbers LaTeX will give, from the blocks that take part in numbering.
-function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
+function computeNumbers(doc: PMNode, ctx: NumberingContext, before: Map<string, unknown> | null = null): NumbersState {
+  const { kept, keep, same } = keeper(before);
   // What text holds that counts: a \label or \footnotemark kept as a piece of
   // it, or a footnote.
   const counts = (text: PMNode): boolean => {
@@ -312,12 +329,15 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
   const data = refs ? nodeData(refs.node) : null;
   const refsData = data?.kind === 'references' ? data : null;
   const natbib = ctx.natbib ?? null;
-  const printed = printing(refsData, ctx.bbl, natbib, refsData?.style ?? ctx.bst ?? null);
-  const style = printed?.style ?? citeStyle(natbib, null, null);
+  const fresh = printing(refsData, ctx.bbl, natbib, refsData?.style ?? ctx.bst ?? null);
+  const style = fresh?.style ?? citeStyle(natbib, null, null);
   // The names \defcitealias gives references, in the text too.
   if (natbib) doc.descendants((n) => void ((n.type.name === 'tex' || n.type.name === 'raw') && aliasesIn(n.attrs.latex as string).forEach((text, key) => style.aliases.set(key, text))));
+  const printed = same(fresh);
   // \citetext{…} is in the brackets natbib's cites have; \defcitealias prints nothing.
-  const macros: Macros | undefined = natbib ? new Map([...(ctx.macros ?? []), ['citetext', { args: 1, body: `${style.punct.open}#1${style.punct.close}` }], ['defcitealias', { args: 2, body: '' }]]) : ctx.macros;
+  const macros: Macros | undefined = natbib
+    ? keep(`macros ${style.punct.open} ${style.punct.close}`, () => new Map([...(ctx.macros ?? []), ['citetext', { args: 1, body: `${style.punct.open}#1${style.punct.close}` }], ['defcitealias', { args: 2, body: '' }]]))
+    : ctx.macros;
   const decos: Decoration[] = [];
   const thms = ctx.counting.thms;
   eachBlock(doc, (node, pos) => {
@@ -342,12 +362,12 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
       }
       const attrs: Record<string, string> = { 'data-kind': heading.title, 'data-look': heading.look, 'data-style': heading.style };
       if (heading.proof) attrs['data-proof'] = '';
-      decos.push(Decoration.node(pos, pos + node.nodeSize, attrs, { theorem: heading }));
+      decos.push(Decoration.node(pos, pos + node.nodeSize, attrs, { theorem: same(heading) }));
     } else if (node.type.name === 'heading') {
       const n = numbers.heading.get(id);
       if (n) decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': n }));
     } else if (node.type.name === 'equation') {
-      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { nums: numbers.equation.get(id) ?? [], macros: ctx.macros }));
+      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { nums: same(numbers.equation.get(id) ?? []), macros: ctx.macros }));
     } else if (node.type.name === 'title' || node.type.name === 'front') {
       decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { macros: ctx.macros })); // drawn again when they change
     } else if (FIGURES.has(node.type.name)) {
@@ -369,14 +389,15 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
   doc.descendants((node, pos) => {
     if (node.type.name === 'footnote') {
       const n = numbers.footnotes[nth++];
-      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { footnote: footnoteShown(n, ctx.counting.footnotes, refsData, printed, style) }));
+      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { footnote: same(footnoteShown(n, ctx.counting.footnotes, refsData, printed, style)) }));
       return;
     }
     if (node.type.name === 'tex') {
       const refs: Record<string, string> = {};
       for (const [, command, key] of (node.attrs.latex as string).matchAll(REFS_IN))
         if (/^(ref|eqref|cref|Cref|autoref)$/.test(command) || isCite(command)) refs[`${command}:${key.trim()}`] = refText({ numbers, printing: printed, ctx }, command, key.trim());
-      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { piece: { refs, macros } satisfies PieceContext }));
+      // `macros` is kept by the citation style's brackets, so they name it.
+      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { piece: keep(`piece ${style.punct.open} ${style.punct.close} ${JSON.stringify(refs)}`, (): PieceContext => ({ refs, macros })) }));
       return;
     }
     if (node.type.name === 'math' && ctx.macros?.size) decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { macros: ctx.macros }));
@@ -403,7 +424,7 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext): NumbersState {
     const empty = n === '' && command === 'ref' ? { 'data-empty': '', title: `${label}: prints nothing in the PDF, as what this label marks has no number` } : {};
     decos.push(Decoration.node(pos, pos + node.nodeSize, { 'data-num': n, ...empty }));
   });
-  return { numbers, printing: printed, decos: DecorationSet.create(doc, decos), ctx };
+  return { numbers, printing: printed, decos: DecorationSet.create(doc, decos), ctx, kept };
 }
 
 export const numbersPlugin = new Plugin<NumbersState>({
@@ -413,7 +434,7 @@ export const numbersPlugin = new Plugin<NumbersState>({
     apply: (tr, value) => {
       const ctx = tr.getMeta(numbersKey) as NumberingContext | undefined;
       if (ctx) return computeNumbers(tr.doc, ctx);
-      return tr.docChanged ? computeNumbers(tr.doc, value.ctx) : value;
+      return tr.docChanged ? computeNumbers(tr.doc, value.ctx, value.kept) : value;
     },
   },
   props: { decorations: (state) => numbersKey.getState(state)!.decos },

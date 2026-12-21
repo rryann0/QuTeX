@@ -24,14 +24,13 @@ interface Item {
   text?: Inline[]; // a heading's or a theorem's name as it prints, its math drawn
   num: string;
   depth: number;
+  id: string; // the block's: a row stays the same row while text before it is typed
   pos: number;
   active: boolean;
 }
 
-// Where a block with its own editor (an equation) that has the keyboard is.
-function focusAt(state: EditorState): number | null {
-  const id = currentKey.getState(state)?.focusId;
-  if (!id) return null;
+// Where the block with this id is.
+function posOf(state: EditorState, id: string): number | null {
   let found: number | null = null;
   state.doc.descendants((node, pos) => {
     if (found !== null) return false;
@@ -40,26 +39,33 @@ function focusAt(state: EditorState): number | null {
   return found;
 }
 
+// Where a block with its own editor (an equation) that has the keyboard is.
+function focusAt(state: EditorState): number | null {
+  const id = currentKey.getState(state)?.focusId;
+  return id ? posOf(state, id) : null;
+}
+
 function outlineItems(state: EditorState): Item[] {
   const numbers = numbersKey.getState(state)!.numbers;
   const here = currentTopPos(state);
   const items: Item[] = [];
   let activeAt = -1;
   const equationRow = (node: { attrs: Record<string, unknown> }, pos: number) => {
-    const nums = (numbers.equation.get(node.attrs.id as string) ?? []).filter(Boolean);
-    if (nums.length) items.push({ kind: 'equation', label: `Equation (${nums.join(', ')})`, num: '', depth: 1, pos, active: false });
+    const id = node.attrs.id as string;
+    const nums = (numbers.equation.get(id) ?? []).filter(Boolean);
+    if (nums.length) items.push({ kind: 'equation', label: `Equation (${nums.join(', ')})`, num: '', depth: 1, id, pos, active: false });
   };
   state.doc.forEach((node, pos) => {
     const id = node.attrs.id as string;
     const name = node.type.name;
     // A \maketitle after a front block draws nothing; the front block is the title.
-    if (name === 'front' || (name === 'title' && !frontBefore(state.doc, pos))) items.push({ kind: 'title', label: 'Title', num: '', depth: 0, pos, active: false });
+    if (name === 'front' || (name === 'title' && !frontBefore(state.doc, pos))) items.push({ kind: 'title', label: 'Title', num: '', depth: 0, id, pos, active: false });
     else if (name === 'abstract')
-      items.push({ kind: name, label: abstractName(node.attrs.env), num: '', depth: 0, pos, active: false });
+      items.push({ kind: name, label: abstractName(node.attrs.env), num: '', depth: 0, id, pos, active: false });
     else if (name === 'heading') {
       const data = nodeData(node);
       const text = data?.kind === 'heading' ? data.content : [];
-      items.push({ kind: name, label: plainText(text) || 'Heading', text, num: numbers.heading.get(id) ?? '', depth: node.attrs.level - 1, pos, active: false });
+      items.push({ kind: name, label: plainText(text) || 'Heading', text, num: numbers.heading.get(id) ?? '', depth: node.attrs.level - 1, id, pos, active: false });
     } else if (name === 'equation' && node.attrs.numbered) {
       equationRow(node, pos);
     } else if (name === 'list') {
@@ -73,7 +79,7 @@ function outlineItems(state: EditorState): Item[] {
         const note: Inline[] = own === null ? [] : (parseInline(own) ?? [plain(own)]);
         const title = `${titleOf(theoremsIn(state), env)}${n ? ` ${n}` : ''}`;
         const text = note.length ? [plain(`${title} (`), ...note, plain(')')] : [plain(title)];
-        items.push({ kind: name, label: plainText(text), text, num: '', depth: 1, pos, active: false });
+        items.push({ kind: name, label: plainText(text), text, num: '', depth: 1, id, pos, active: false });
       }
       node.descendants((child, at) => void (child.type.name === 'equation' && child.attrs.numbered && equationRow(child, pos + 1 + at)));
       // With the cursor in it: the last of its rows at or before the cursor
@@ -88,14 +94,14 @@ function outlineItems(state: EditorState): Item[] {
       // A figure with no caption has no number (as in LaTeX).
       const n = numbers.figure.get(id);
       const what = name === 'bloch' ? 'Bloch sphere' : name;
-      items.push({ kind: name, label: n ? `Figure ${n}, ${what}` : `${what[0].toUpperCase()}${what.slice(1)}, no caption`, num: '', depth: 1, pos, active: false });
+      items.push({ kind: name, label: n ? `Figure ${n}, ${what}` : `${what[0].toUpperCase()}${what.slice(1)}, no caption`, num: '', depth: 1, id, pos, active: false });
     } else if (name === 'table') {
       // Numbered at its caption too: Table 1 (IEEE and REVTeX: Table I).
       const n = numbers.table.get(id);
-      items.push({ kind: name, label: n ? `Table ${n}` : 'Table, no caption', num: '', depth: 1, pos, active: false });
+      items.push({ kind: name, label: n ? `Table ${n}` : 'Table, no caption', num: '', depth: 1, id, pos, active: false });
     } else if (name === 'references') {
       // No dot: the row's word says what it is (his pick of 2026-12-07).
-      items.push({ kind: name, label: 'References', num: '', depth: 0, pos, active: false });
+      items.push({ kind: name, label: 'References', num: '', depth: 0, id, pos, active: false });
     } else return;
     if (here !== null && pos <= here) activeAt = items.length - 1;
   });
@@ -112,7 +118,10 @@ function refsIn(state: EditorState, text: Inline[]): Record<string, string> {
   return out;
 }
 
-const sameItems = (a: Item[], b: Item[] | null) => JSON.stringify(a) === JSON.stringify(b);
+// Positions left out: typing moves every row's after it, and a click looks
+// its block up by id.
+const rowsText = (items: Item[] | null) => JSON.stringify(items, (k, v: unknown) => (k === 'pos' ? undefined : v));
+const sameItems = (a: Item[], b: Item[] | null) => rowsText(a) === rowsText(b);
 
 export function Outline({ editor }: { editor: Editor }) {
   const items = useEditorState({ editor, selector: ({ editor: e }) => outlineItems(e.state), equalityFn: sameItems });
@@ -121,7 +130,7 @@ export function Outline({ editor }: { editor: Editor }) {
       <div className="side-h">Outline</div>
       <ul>
         {items.map((it) => (
-          <li key={it.pos}>
+          <li key={it.id}>
             <button
               type="button"
               tabIndex={0}
@@ -129,7 +138,10 @@ export function Outline({ editor }: { editor: Editor }) {
               data-kind={it.kind}
               style={{ paddingLeft: 12 + it.depth * 14 }}
               aria-current={it.active ? 'location' : undefined}
-              onClick={() => goTo(editor, it.pos)}
+              onClick={() => {
+                const pos = posOf(editor.state, it.id);
+                if (pos !== null) goTo(editor, pos);
+              }}
             >
               {it.num && <span className="muted num">{it.num}</span>}
               <span className="label">{it.text?.length ? <InlineText nodes={it.text} refs={refsIn(editor.state, it.text)} /> : it.label}</span>

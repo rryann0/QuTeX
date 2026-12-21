@@ -25,9 +25,11 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 export type ReadPdf = (path: string) => Promise<Uint8Array>;
 
-// A PDF from its bytes, for the home screen's template tiles. pdf.js takes
-// the bytes over, so each call needs its own copy.
-export const pdfFromBytes = (data: Uint8Array) => pdfjs.getDocument({ data });
+// A PDF from its bytes. pdf.js takes the bytes over, so each call needs its
+// own copy. Letters are drawn from their outlines: each font pdf.js adds to
+// the page makes WebKit restyle the whole window, a second or more in a long
+// paper after every compile, while the person types.
+export const pdfFromBytes = (data: Uint8Array) => pdfjs.getDocument({ data, disableFontFace: true });
 
 // ---- Loading ----------------------------------------------------------------
 
@@ -39,7 +41,7 @@ const loaded = new Map<number, Promise<PDFDocumentLoadingTask>>();
 export function loadPdf(pdf: ShownPdf, read: ReadPdf): Promise<PDFDocumentProxy> {
   let task = loaded.get(pdf.serial);
   if (!task) {
-    task = read(pdf.path).then((data) => pdfjs.getDocument({ data }));
+    task = read(pdf.path).then(pdfFromBytes);
     loaded.set(pdf.serial, task);
     const old = [...loaded.keys()].sort((a, b) => b - a).slice(2);
     for (const k of old) {

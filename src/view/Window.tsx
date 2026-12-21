@@ -56,6 +56,7 @@ import { DocumentPanel } from './DocumentPanel.tsx';
 import { openSettings } from '../settings.ts';
 import type { FieldName, Package } from '../latex/preamble.ts';
 import { storageOf } from '../editor/plugins.ts';
+import { keepPortals } from '../editor/portals.ts';
 import { missingAfter } from '../editor/packages.ts';
 import { addPackages, packageLine, provides, twoColumn } from '../latex/preamble.ts';
 import { addTheoremLines, noteIn } from '../latex/theorem.ts';
@@ -367,6 +368,7 @@ export function Window(props: {
     extensions: appExtensions,
     content: toEditorContent(doc),
     editorProps: { attributes: { 'aria-label': 'Document', spellcheck: 'true' } },
+    onBeforeCreate: ({ editor }) => keepPortals(editor),
   });
   const status = useSyncExternalStore(session.subscribe, session.getStatus);
   // The file whose folder pictures, new figures and .bib files are in.
@@ -1647,6 +1649,8 @@ export function Window(props: {
             if (!editor || !(t === e.currentTarget || t === sheet || t.classList.contains('blocks'))) return;
             e.preventDefault();
             (document.activeElement as HTMLElement | null)?.blur();
+            // WebKit draws the cursor wherever the selection is in editable text, focused or not.
+            getSelection()?.removeAllRanges();
             editor.view.dispatch(editor.state.tr.setMeta(currentKey, { active: false, focusId: null }).setMeta('addToHistory', false));
           }}
         >
