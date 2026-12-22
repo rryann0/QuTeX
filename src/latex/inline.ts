@@ -10,7 +10,7 @@
 // title block to draw them as the PDF does. They are only drawn, never
 // written back from these nodes.
 
-import type { Inline, Mark, RefCommand } from './model.ts';
+import type { Edges, Inline, Mark, RefCommand } from './model.ts';
 import { bracesBalanced, hasComment } from './scan.ts';
 import { citeNotes, isCite } from './cites.ts';
 import { LETTERS } from './complexity.ts';
@@ -428,6 +428,17 @@ export function parseInline(src: string, mode: 'pieces' | 'strict' = 'pieces'): 
   if (!parseSeq(src, 0, src.length, [], out, mode)) return null;
   return normalize(out as Inline[]);
 }
+
+// The spaces at the ends of a caption's or a heading's text (model.ts,
+// Edges); a \label there prints nothing, and a % takes its line's end.
+export function edgesOf(src: string): Edges | undefined {
+  const t = src.replace(/\\label\{[^{}\\%]*(?:\{[^{}\\%]*\}[^{}\\%]*)*\}/g, '').replace(/(?<!\\)%[^\n]*\n?\s*$/, '');
+  if (!/\S/.test(t)) return undefined;
+  const before = /^\s/.test(t);
+  const after = /\s$/.test(t);
+  return before || after ? { ...(before && { before: true as const }), ...(after && { after: true as const }) } : undefined;
+}
+export const withEdges = (text: string, e?: Edges | null): string => `${e?.before ? ' ' : ''}${text}${e?.after ? ' ' : ''}`;
 
 // Does it hold text, math or a reference, and not only pieces of LaTeX (a
 // line of \vspace or \label)?

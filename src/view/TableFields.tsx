@@ -2,19 +2,20 @@
 // block in Page and in Three panes' Selected block: Row and Column, each a
 // menu (put one in either side, or take this one out), the column's
 // alignment, Merge cells (Split cell in a merged one), Lines (booktabs, lines,
-// a grid or none), the table's width, the caption's side, and the label,
-// placement and Full width a figure has. They act on the cell holding the
-// cursor; with the table selected whole, on its last row and column.
+// a grid or none), the table's width, the caption's side, a note under it, and
+// the label, placement and Full width a figure has. They act on the cell
+// holding the cursor, in the tabular it is in; with the table selected whole,
+// on its first tabular's last row and column.
 
 import { useCallback, useContext, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import { AlignCenter, AlignLeft, AlignRight, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, ChevronDown, TableCellsMerge, TableCellsSplit, TableColumnsSplit, TableRowsSplit, Trash2 } from 'lucide-react';
-import { alignOf, lineStyleOf, specOf, widthOf } from '../latex/table.ts';
+import { alignOf, lineStyleOf, specOf, widthOf, withGrid } from '../latex/table.ts';
 import type { ColumnAlign, LineStyle, TableColumn, TableWidth } from '../latex/table.ts';
 import { tableFrom } from '../editor/convert.ts';
-import { addColumn, addRow, alignColumn, deleteColumn, deleteRow, mergeSelected, moveCaption, selectedCells, setLines, setTableWidth, splitAt, tableAt, tableById } from '../editor/tables.ts';
+import { addColumn, addRow, alignColumn, deleteColumn, deleteRow, mergeSelected, moveCaption, selectedCells, setLines, setNote, setTableWidth, splitAt, tableAt, tableById } from '../editor/tables.ts';
 import { CircuitContext } from '../editor/views/circuitContext.ts';
 import { LabelField, PlacementField, WideField } from './CircuitFields.tsx';
 import type { FigureAttrs } from './CircuitFields.tsx';
@@ -42,6 +43,7 @@ export interface TableState {
   ruled: boolean; // REVTeX's ruledtabular, as wide as the column
   file: string | null; // the file its rows are in
   above: boolean;
+  note: boolean; // it has a note under it
   attrs: FigureAttrs;
 }
 
@@ -54,7 +56,8 @@ export function useTableState(editor: Editor, id: string): TableState | null {
       const here = tableAt(e.state);
       const mine = here && here.pos === at.pos ? here : null;
       const a = at.node.attrs;
-      const data = tableFrom(at.node);
+      const grid = mine?.grid ?? 0;
+      const data = withGrid(tableFrom(at.node), grid);
       const col = mine?.col ?? null;
       const spec = mine?.row == null || col === null ? undefined : data.rows[mine.row].cells[col]?.span?.spec;
       const column = col === null ? undefined : ((spec !== undefined && specOf(spec)?.column) || data.columns[col]);
@@ -72,8 +75,9 @@ export function useTableState(editor: Editor, id: string): TableState | null {
         lines: lineStyleOf(data),
         width: widthOf(data),
         ruled: data.ruled,
-        file: data.file?.path ?? null,
+        file: grid ? null : (data.file?.path ?? null),
         above: at.node.firstChild?.type.name === 'tableCaption',
+        note: at.node.content.content.some((c) => c.type.name === 'tableNote'),
         attrs: { id, label: a.label as string | null, placement: a.placement as string | null, wide: a.wide as boolean },
       };
     },
@@ -262,6 +266,32 @@ export function CaptionSide({ editor, t }: { editor: Editor; t: TableState }) {
   );
 }
 
+// A note under the table: none, or a paragraph under its grids
+// (\par\smallskip\footnotesize\raggedright before it).
+export function NoteField({ editor, t }: { editor: Editor; t: TableState }) {
+  return (
+    <div className="field">
+      <span id={`note-${t.id}`}>Note</span>
+      <span className="seg-pick" role="radiogroup" aria-labelledby={`note-${t.id}`}>
+        {[false, true].map((on) => (
+          <button
+            key={String(on)}
+            type="button"
+            tabIndex={0}
+            role="radio"
+            aria-checked={t.note === on}
+            title={on ? 'A small paragraph under the table, as papers give a table’s notes' : 'No note. Its text goes too'}
+            onMouseDown={keep}
+            onClick={() => t.note !== on && setNote(editor.view, t.pos, on)}
+          >
+            {on ? 'Under it' : 'None'}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
+
 const WIDTHS: { value: TableWidth; label: string; title: string }[] = [
   { value: 'cells', label: 'Its cells', title: 'As wide as its cells make it' },
   { value: 'spread', label: 'Spread', title: 'As wide as the column, the room shared between its columns (tabular*)' },
@@ -313,6 +343,7 @@ export function TableSettings({ editor, t }: { editor: Editor; t: TableState }) 
       </div>
       {(ctx?.twoColumn || t.attrs.wide) && <WideField editor={editor} attrs={t.attrs} />}
       <CaptionSide editor={editor} t={t} />
+      <NoteField editor={editor} t={t} />
       {!t.ruled && <WidthField editor={editor} t={t} />}
     </>
   );

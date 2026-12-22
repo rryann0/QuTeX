@@ -27,7 +27,8 @@ import { ownBlocks, watchInputs } from '../editor/files.ts';
 import { mapPosition } from '../editor/place.ts';
 import { editMenu } from '../editor/editMenu.ts';
 import type { EditAction } from '../editor/editMenu.ts';
-import type { TexDocument } from '../latex/model.ts';
+import { innerBlocks } from '../latex/model.ts';
+import type { Block, TexDocument } from '../latex/model.ts';
 import { definedBy, unpack, wholePreamble, writeAll } from '../latex/inputs.ts';
 import { emptyLayout, preambleOf, writeDocument } from '../latex/write.ts';
 import type { Session } from '../file/session.ts';
@@ -36,7 +37,7 @@ import { FIRST_FETCH, compileState, placeLine } from '../compile/status.ts';
 import { appExtensions } from '../editor/extensions.ts';
 import { fromEditor, toEditorContent } from '../editor/convert.ts';
 import { showErrors } from '../editor/errors.ts';
-import { currentKey, currentTopPos, numbersKey } from '../editor/plugins.ts';
+import { currentKey, currentTopPos, nestedTable, numbersKey } from '../editor/plugins.ts';
 import { kindLabel } from '../editor/schema.ts';
 import { PreambleContext } from '../editor/views/TitleView.tsx';
 import { CompileBar, TitleBar } from './TitleBar.tsx';
@@ -229,7 +230,9 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
   const shown = useEditorState({
     editor,
     selector: ({ editor: e }) => {
-      const pos = currentTopPos(e.state);
+      const top = currentTopPos(e.state);
+      // A table in a list or a theorem shows itself, not the block around it.
+      const pos = top === null ? null : (nestedTable(e.state, top)?.pos ?? top);
       const node = pos === null ? null : e.state.doc.nodeAt(pos);
       if (!node || node.attrs.id == null) return null;
       const kind = kindLabel(node.type.name, node.attrs);
@@ -241,7 +244,8 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
         const figure = numbersKey.getState(e.state)?.numbers.figure.get(id) ?? '';
         return { kind, id, latex: '', circuit: { attrs, figure, caption: d?.kind === 'circuit' && d.caption ? writeInline(d.caption) : '' }, handEdited: false };
       }
-      const block = fromEditor(e.state.doc, doc).blocks.find((b) => b.id === id);
+      const all = (bs: Block[]): Block[] => bs.flatMap((b) => [b, ...all(innerBlocks(b))]);
+      const block = all(fromEditor(e.state.doc, doc).blocks).find((b) => b.id === id);
       const handEdited = node.type.name === 'raw' && (node.attrs.circuit != null || node.attrs.histogram != null);
       const offer = node.attrs.histogram != null ? ('histogram' as const) : ('circuit' as const);
       if (!block) return { kind, id, latex: '', circuit: null, handEdited, offer };
@@ -260,7 +264,8 @@ function SelectedBlock({ editor, doc }: { editor: Editor; doc: TexDocument }) {
       }
       if (node.type.name === 'image') {
         const d = nodeData(node);
-        const figure = numbersKey.getState(e.state)?.numbers.figure.get(id) ?? '';
+        const ns = numbersKey.getState(e.state)?.numbers;
+        const figure = (node.attrs.float === 'table' ? ns?.table : ns?.figure)?.get(id) ?? '';
         return { kind, id, latex, circuit: null, handEdited, offer, image: { attrs: imageAttrs(node.attrs), figure, caption: d?.kind === 'image' && d.caption ? writeInline(d.caption) : '' } };
       }
       if (node.type.name === 'table') {

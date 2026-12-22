@@ -2021,6 +2021,19 @@ kbd {
   content: 'Figure ' attr(data-num) ':';
   margin-right: 0.3em;
 }
+/* A picture in a table float: numbered and named as a table. */
+.fig-caption[data-float='table'][data-num]::before {
+  content: 'Table ' attr(data-num) ':';
+}
+[data-cls='revtex'] .fig-caption[data-float='table'][data-num]::before {
+  content: 'TABLE ' attr(data-num) '.';
+  margin-right: 0.5em;
+}
+[data-cls='ieee'] .fig-caption[data-float='table'][data-num]::before {
+  content: 'TABLE ' attr(data-num);
+  display: block;
+  text-align: center;
+}
 /* An empty caption holds only ProseMirror's line break, which would put the
    hint on the line under "Figure 1:"; boxed, the break stays inside. */
 .fig-caption.empty .caption-text {
@@ -4301,27 +4314,60 @@ kbd {
   container-type: inline-size;
 }
 /* IEEEtran sets a table's contents in \footnotesize, REVTeX in \small; a
-   size in the file comes after and wins, as in LaTeX. */
-[data-cls='ieee'] .b-table .tbl-body {
-  font-size: 0.8em;
+   size in the file comes after and wins, as in LaTeX.
+   The size is a number, which the note's own size is measured against. */
+.b-table .tbl-body {
+  font-size: calc(1em * var(--tbl-size, 1));
+  --tbl-table-size: var(--tbl-size, 1);
 }
-[data-cls='revtex'] .b-table .tbl-body {
-  font-size: 0.9em;
+[data-cls='ieee'] .b-table {
+  --tbl-size: 0.8;
 }
-.b-table[data-size='footnotesize'] .tbl-body {
-  font-size: 0.8em;
+[data-cls='revtex'] .b-table {
+  --tbl-size: 0.9;
 }
-.b-table[data-size='small'] .tbl-body {
-  font-size: 0.9em;
+.b-table[data-size='footnotesize'],
+.tbl-note[data-size='footnotesize'] {
+  --tbl-size: 0.8;
 }
-.b-table[data-size='scriptsize'] .tbl-body {
-  font-size: 0.7em;
+.b-table[data-size='small'],
+.tbl-note[data-size='small'] {
+  --tbl-size: 0.9;
 }
-.b-table[data-size='tiny'] .tbl-body {
-  font-size: 0.5em;
+.b-table[data-size='scriptsize'],
+.tbl-note[data-size='scriptsize'] {
+  --tbl-size: 0.7;
 }
-.b-table[data-size='large'] .tbl-body {
-  font-size: 1.2em;
+.b-table[data-size='tiny'],
+.tbl-note[data-size='tiny'] {
+  --tbl-size: 0.5;
+}
+.b-table[data-size='normalsize'],
+.tbl-note[data-size='normalsize'] {
+  --tbl-size: 1;
+}
+.b-table[data-size='large'],
+.tbl-note[data-size='large'] {
+  --tbl-size: 1.2;
+}
+/* A note under the grids, a paragraph of its own: its size is the page's
+   size times its own, as LaTeX's sizes are. */
+.tbl-note {
+  margin-top: 0.4em;
+  text-align: center;
+}
+.tbl-note[data-size] {
+  font-size: calc(1em * var(--tbl-size) / var(--tbl-table-size, 1));
+}
+.tbl-note[data-a='l'] {
+  text-align: left;
+}
+.tbl-note[data-a='r'] {
+  text-align: right;
+}
+/* A second tabular, on a line of its own. */
+.tbl-scroll + .tbl-scroll {
+  margin-top: 0.6em;
 }
 /* The caption: centred when it fits a line, else a paragraph as wide as the
    text, as LaTeX sets it; "Table 1:" before it as article prints it. */
@@ -4382,13 +4428,20 @@ kbd {
   margin: 0 auto;
   overflow-x: auto;
   /* In a box that scales it (\resizebox), as TableView.tsx measures it. */
-  font-size: calc(1em * var(--tbl-scale, 1));
+  --tbl-scale: var(--tbl-scale-0, 1);
+  font-size: calc(1em * var(--tbl-scale));
+}
+.tbl-scroll:nth-child(2 of .tbl-scroll) {
+  --tbl-scale: var(--tbl-scale-1, 1);
+}
+.tbl-scroll:nth-child(3 of .tbl-scroll) {
+  --tbl-scale: var(--tbl-scale-2, 1);
 }
 /* A width of its own: tabular* and tabularx. */
-.b-table[data-set] .tbl-scroll {
+.tbl-scroll[data-set] {
   width: var(--tbl-width);
 }
-.b-table[data-set] table.tbl {
+.tbl-scroll[data-set] table.tbl {
   width: 100%;
 }
 table.tbl {
@@ -4428,34 +4481,34 @@ table.tbl {
 }
 /* Rules above a cell; the one under the last row. */
 .tbl td[data-t='heavy'] {
-  border-top: max(1px, 0.08em) solid var(--text);
+  border-top: max(1px, 0.08em) solid var(--tbl-rule, var(--text));
   padding-top: 0.3em;
 }
 .tbl td[data-t='mid'],
 .tbl td[data-t^='cmid'] {
-  border-top: max(1px, 0.05em) solid var(--text);
+  border-top: max(1px, 0.05em) solid var(--tbl-rule, var(--text));
   padding-top: 0.3em;
 }
 .tbl td[data-t='thin'] {
-  border-top: 1px solid var(--text);
+  border-top: 1px solid var(--tbl-rule, var(--text));
 }
 .tbl td[data-t='double'] {
-  border-top: 3px double var(--text);
+  border-top: 3px double var(--tbl-rule, var(--text));
 }
 .tbl td[data-b='heavy'] {
-  border-bottom: max(1px, 0.08em) solid var(--text);
+  border-bottom: max(1px, 0.08em) solid var(--tbl-rule, var(--text));
   padding-bottom: 0.2em;
 }
 .tbl td[data-b='mid'],
 .tbl td[data-b^='cmid'] {
-  border-bottom: max(1px, 0.05em) solid var(--text);
+  border-bottom: max(1px, 0.05em) solid var(--tbl-rule, var(--text));
   padding-bottom: 0.2em;
 }
 .tbl td[data-b='thin'] {
-  border-bottom: 1px solid var(--text);
+  border-bottom: 1px solid var(--tbl-rule, var(--text));
 }
 .tbl td[data-b='double'] {
-  border-bottom: 3px double var(--text);
+  border-bottom: 3px double var(--tbl-rule, var(--text));
 }
 /* booktabs leaves space above a mid rule too, and \addlinespace its own. */
 .tbl tr:has(+ tr > td[data-t='mid']) td,
@@ -4468,26 +4521,26 @@ table.tbl {
 }
 /* | and || between columns. */
 .tbl td[data-l='1'] {
-  border-left: 1px solid var(--text);
+  border-left: 1px solid var(--tbl-rule, var(--text));
 }
 .tbl td[data-r='1'] {
-  border-right: 1px solid var(--text);
+  border-right: 1px solid var(--tbl-rule, var(--text));
 }
 .tbl td[data-l='2'] {
-  border-left: 3px double var(--text);
+  border-left: 3px double var(--tbl-rule, var(--text));
 }
 .tbl td[data-r='2'] {
-  border-right: 3px double var(--text);
+  border-right: 3px double var(--tbl-rule, var(--text));
 }
 /* REVTeX's ruledtabular: as wide as the column, double rules at its top and
    foot. */
-.b-table[data-ruled] .tbl-scroll,
-.b-table[data-ruled] table.tbl {
+.tbl-scroll[data-ruled],
+.tbl-scroll[data-ruled] table.tbl {
   width: 100%;
 }
-.b-table[data-ruled] table.tbl {
-  border-top: 3px double var(--text);
-  border-bottom: 3px double var(--text);
+.tbl-scroll[data-ruled] table.tbl {
+  border-top: 3px double var(--tbl-rule, var(--text));
+  border-bottom: 3px double var(--tbl-rule, var(--text));
 }
 /* A cell kept as LaTeX: its LaTeX, as raw LaTeX shows it, while the cursor
    is in it or when it holds what can't be drawn; else drawn as printed

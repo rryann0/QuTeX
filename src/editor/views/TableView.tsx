@@ -14,7 +14,7 @@ import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { CircuitContext } from './circuitContext.ts';
 import { keepFocusInView } from './blockView.ts';
 import type { TableData } from '../../latex/table.ts';
-import { boxScale } from '../tables.ts';
+import { boxScale, gridParts } from '../tables.ts';
 import { AlignButtons, LinesButton, MergeButton, RowColumnButtons, RowsFile, TableSettings, useTableState } from '../../view/TableFields.tsx';
 
 const keep = (e: React.MouseEvent) => e.preventDefault();
@@ -25,8 +25,8 @@ export function TableView(props: ReactNodeViewProps) {
   const current = decorations.some((x) => x.spec?.current);
   const tools = current && ctx?.layout === 'page';
   const wrapper = useRef<HTMLDivElement>(null);
-  const box = (node.attrs.box as TableData['box'] | null)?.open ?? '';
-  useLayoutEffect(() => scaled(wrapper.current!, box), [box]);
+  const boxes = gridParts(node).map((g) => (g.box as TableData['box'] | null)?.open ?? '').join('\n');
+  useLayoutEffect(() => scaled(wrapper.current!, boxes.split('\n')), [boxes]);
   return (
     <NodeViewWrapper ref={wrapper} className="b-table-view" data-tools={tools || undefined}>
       {tools && <Tools editor={editor} id={node.attrs.id as string} />}
@@ -35,24 +35,38 @@ export function TableView(props: ReactNodeViewProps) {
   );
 }
 
-// Keeps the type of a table in a box (\resizebox) at the size that makes it as
-// wide as the box says, measured at its own size each time either changes.
-function scaled(view: HTMLElement, box: string) {
-  const to = boxScale(box);
-  const set = (n: number) => view.style.setProperty('--tbl-scale', String(n));
-  if (typeof to !== 'object') return void set(to);
-  const table = view.querySelector<HTMLElement>('table.tbl')!;
-  const fit = () => {
-    set(1);
-    const em = parseFloat(getComputedStyle(table).fontSize);
-    const want = to.width.endsWith('%') ? (view.clientWidth * parseFloat(to.width)) / 100 : parseFloat(to.width) * em;
-    const by = want / table.offsetWidth;
-    if (by > 0 && Number.isFinite(by)) set(to.max ? Math.min(1, by) : by);
-  };
-  const watch = new ResizeObserver(fit);
+// Keeps the type of each of a table's grids in a box (\resizebox) at the size
+// that makes it as wide as its box says, measured at its own size each time
+// it or the block changes. Grid k's is --tbl-scale-k, set on the block, which
+// stays when a change draws the grids again (styles.css gives it to the grid).
+function scaled(view: HTMLElement, boxes: string[]) {
+  const grids = () => [...view.querySelectorAll<HTMLElement>('.tbl-scroll')];
+  const fit = () =>
+    grids().forEach((grid, k) => {
+      const to = boxScale(boxes[k] ?? '');
+      const set = (n: number) => view.style.setProperty(`--tbl-scale-${k}`, String(n));
+      if (typeof to !== 'object') return void set(to);
+      const table = grid.querySelector<HTMLElement>('table.tbl')!;
+      set(1);
+      const em = parseFloat(getComputedStyle(table).fontSize);
+      const want = to.width.endsWith('%') ? (view.clientWidth * parseFloat(to.width)) / 100 : parseFloat(to.width) * em;
+      const by = want / table.offsetWidth;
+      if (by > 0 && Number.isFinite(by)) set(to.max ? Math.min(1, by) : by);
+    });
+  if (boxes.every((b) => typeof boxScale(b) !== 'object')) return void fit();
+  // Measured in the next frame: resizing the table inside the observer's own
+  // callback made WebKit report a ResizeObserver loop.
+  let frame = 0;
+  const watch = new ResizeObserver(() => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(fit);
+  });
   watch.observe(view);
-  watch.observe(table);
-  return () => watch.disconnect();
+  for (const grid of grids()) watch.observe(grid.querySelector('table.tbl')!);
+  return () => {
+    cancelAnimationFrame(frame);
+    watch.disconnect();
+  };
 }
 
 function Tools({ editor, id }: { editor: Editor; id: string }) {

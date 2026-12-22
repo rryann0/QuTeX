@@ -283,7 +283,8 @@ export function numbering(blocks: Block[], count: Counting = counting(null)): Nu
         // number from before the figure, as in LaTeX, and so does any label
         // after the figure.
         const before = current;
-        if (b.caption?.length) figure.set(b.id, stepTo('figure'));
+        // A picture in a table float is numbered as a table.
+        if (b.caption?.length) (b.kind === 'image' && b.float === 'table' ? table : figure).set(b.id, stepTo(b.kind === 'image' && b.float === 'table' ? 'table' : 'figure'));
         if (b.label) mark(b.label);
         textOf(b.caption ?? [], true);
         current = before;

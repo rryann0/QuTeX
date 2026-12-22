@@ -19,8 +19,8 @@ import type { EditorView } from '@tiptap/pm/view';
 import { CellSelection, TableMap, nextCell } from '@tiptap/pm/tables';
 import { newId } from '../latex/model.ts';
 import { setAttrs } from './attrs.ts';
-import { UNDRAWN, alignOf, alignedTo, keepComments, lineStyleOf, mergeCells, newTable, putIn, rulesFor, sepsFor, setWidth, specAligned, specBars, specOf, splitCell, takeOut } from '../latex/table.ts';
-import type { CellRect, CellSpan, ColumnAlign, FramePiece, LineStyle, TableData, TableRule, TableWidth } from '../latex/table.ts';
+import { UNDRAWN, alignOf, belowAt, alignedTo, withGrid, keepComments, lineStyleOf, mergeCells, newTable, putIn, rulesFor, sepsFor, setWidth, specAligned, specBars, specOf, splitCell, takeOut } from '../latex/table.ts';
+import type { CellRect, CellSpan, ColumnAlign, FramePiece, GridData, LineStyle, TableData, TableRule, TableWidth } from '../latex/table.ts';
 import { tableFrom, tableNodeJSON } from './convert.ts';
 
 // ---- Where the cursor is ------------------------------------------------------
@@ -32,10 +32,12 @@ export interface TableSpot {
   col: number | null;
   rows: number; // how many it goes over, more than one when it is merged
   cols: number;
+  grid: number; // which of its tabulars that cell is in, from 0
   inCaption: boolean;
+  inNote: boolean;
 }
 
-const NOWHERE = { row: null, col: null, rows: 1, cols: 1, inCaption: false };
+const NOWHERE = { row: null, col: null, rows: 1, cols: 1, grid: 0, inCaption: false, inNote: false };
 
 // The table holding the selection (or selected whole), and the cell.
 export function tableAt(state: EditorState): TableSpot | null {
@@ -45,8 +47,11 @@ export function tableAt(state: EditorState): TableSpot | null {
   for (let d = $at.depth; d > 0; d--) {
     if ($at.node(d).type.name !== 'table') continue;
     const spot: TableSpot = { node: $at.node(d), pos: $at.before(d), ...NOWHERE };
-    if ($at.depth > d && $at.node(d + 1).type.name === 'tableCaption') spot.inCaption = true;
+    const part = $at.depth > d ? $at.node(d + 1).type.name : null;
+    if (part === 'tableCaption') spot.inCaption = true;
+    else if (part === 'tableNote') spot.inNote = true;
     else if ($at.depth >= d + 2) {
+      for (let k = 0; k < $at.index(d); k++) if ($at.node(d).child(k).type.name === 'tableGrid') spot.grid++;
       const cell = sel instanceof CellSelection ? sel.$anchorCell.pos : $at.depth > d + 2 ? $at.before(d + 3) : null;
       if (cell === null) return spot;
       const r = TableMap.get($at.node(d + 1)).findCell(cell - $at.start(d + 1));
@@ -84,21 +89,36 @@ export const inTableCell = (state: EditorState) => {
   return t !== null && t.row !== null && t.col !== null;
 };
 
+// Each table in `doc`, at the top or in a list's item or a theorem.
+export function eachTable(doc: PMNode, f: (table: PMNode, pos: number) => void) {
+  doc.descendants((node, pos) => {
+    if (node.type.name === 'table') f(node, pos);
+    return node.type.name !== 'table' && node.isBlock && !node.isTextblock;
+  });
+}
+
 // The table block with this id and where it is.
 export function tableById(state: EditorState, id: string): { node: PMNode; pos: number } | null {
   let found: { node: PMNode; pos: number } | null = null;
-  state.doc.forEach((node, pos) => {
-    if (node.type.name === 'table' && node.attrs.id === id) found = { node, pos };
+  eachTable(state.doc, (node, pos) => {
+    if (node.attrs.id === id) found = { node, pos };
   });
   return found;
 }
 
-// Where the text of the cell over (row, col) starts and ends in a table at
-// `pos`; the nearest one, past the grid's edges.
-function cellText(table: PMNode, pos: number, row: number, col: number): { start: number; end: number } {
-  let at = pos + 2;
-  if (table.firstChild!.type.name !== 'tableGrid') at += table.firstChild!.nodeSize;
-  const grid = gridOf(table);
+// A table's grids, each with where it starts in the table.
+export function gridsOf(table: PMNode): { node: PMNode; offset: number }[] {
+  const out: { node: PMNode; offset: number }[] = [];
+  table.forEach((node, offset) => void (node.type.name === 'tableGrid' && out.push({ node, offset })));
+  return out;
+}
+
+// Where the text of the cell over (row, col) of grid `k` starts and ends in
+// a table at `pos`; the nearest one, past the grid's edges.
+function cellText(table: PMNode, pos: number, row: number, col: number, k = 0): { start: number; end: number } {
+  const grids = gridsOf(table);
+  const { node: grid, offset } = grids[Math.min(k, grids.length - 1)];
+  const at = pos + 1 + offset + 1;
   const { map, width, height } = TableMap.get(grid);
   const within = (n: number, size: number) => Math.max(0, Math.min(n, size - 1));
   const cell = map[within(row, height) * width + within(col, width)];
@@ -110,37 +130,54 @@ function cellText(table: PMNode, pos: number, row: number, col: number): { start
 
 // Replaces the table at `pos` with one made from `f` of its data, in one step
 // of the undo, and puts the cursor at the end of cell (row, col) when given
-// (else where it was, as near as the new table allows).
+// (else where it was, as near as the new table allows). `f` changes the
+// tabular holding the cursor, given as the first (withGrid).
 export function changeTable(view: EditorView, pos: number, f: (t: TableData) => TableData, cell?: { row: number; col: number } | 'caption') {
   const { state } = view;
   const node = state.doc.nodeAt(pos);
   if (!node || node.type.name !== 'table') return;
   const before = tableAt(state);
-  const data = f(tableFrom(node));
+  const k = before?.pos === pos ? before.grid : 0;
+  const data = withGrid(f(withGrid(tableFrom(node), k)), k);
   const fresh = state.schema.nodeFromJSON(tableNodeJSON(data, { id: node.attrs.id, before: node.attrs.before }));
   const tr = state.tr.replaceWith(pos, pos + node.nodeSize, fresh);
   const want = cell ?? (before?.inCaption ? 'caption' : before?.row != null ? { row: before.row, col: before.col ?? 0 } : null);
-  placeIn(tr, pos, want);
+  placeIn(tr, pos, want, k);
   view.dispatch(tr.scrollIntoView());
   view.focus();
 }
 
-function placeIn(tr: Transaction, pos: number, want: { row: number; col: number } | 'caption' | null) {
+function placeIn(tr: Transaction, pos: number, want: { row: number; col: number } | 'caption' | 'note' | null, k = 0) {
   const table = tr.doc.nodeAt(pos)!;
-  if (want === 'caption') {
+  if (want === 'caption' || want === 'note') {
+    const name = want === 'caption' ? 'tableCaption' : 'tableNote';
     table.forEach((child, offset) => {
-      if (child.type.name === 'tableCaption') tr.setSelection(TextSelection.create(tr.doc, pos + 1 + offset + 1 + child.content.size));
+      if (child.type.name === name) tr.setSelection(TextSelection.create(tr.doc, pos + 1 + offset + 1 + child.content.size));
     });
   } else if (want) {
-    tr.setSelection(TextSelection.create(tr.doc, cellText(table, pos, want.row, want.col).end));
+    tr.setSelection(TextSelection.create(tr.doc, cellText(table, pos, want.row, want.col, k).end));
   } else tr.setSelection(NodeSelection.create(tr.doc, pos));
 }
 
-const gridOf = (table: PMNode): PMNode => {
-  let grid: PMNode | null = null;
-  table.forEach((c) => void (c.type.name === 'tableGrid' && (grid = c)));
-  return grid!;
-};
+// The Note choice of the Settings: an empty note under the grids, the cursor
+// in it; or none, the note taken out with its text.
+export function setNote(view: EditorView, pos: number, on: boolean) {
+  const table = view.state.doc.nodeAt(pos);
+  if (!table || table.type.name !== 'table') return;
+  let at: { offset: number; size: number } | null = null;
+  table.forEach((c, offset) => void (c.type.name === 'tableNote' && (at = { offset, size: c.nodeSize })));
+  const tr = view.state.tr;
+  if (on && !at) {
+    const last = gridsOf(table).at(-1)!;
+    tr.insert(pos + 1 + last.offset + last.node.nodeSize, view.state.schema.nodes.tableNote.create());
+    placeIn(tr, pos, 'note');
+  } else if (!on && at) {
+    const { offset, size } = at as { offset: number; size: number };
+    tr.delete(pos + 1 + offset, pos + 1 + offset + size);
+  } else return;
+  view.dispatch(tr.scrollIntoView());
+  view.focus();
+}
 
 // Shifts \cline and \cmidrule spans when a column goes in at `at` (from 0),
 // or comes out (`by` -1), dropping one whose columns all went.
@@ -301,7 +338,7 @@ export function setLines(view: EditorView, pos: number, style: LineStyle) {
 export function moveCaption(view: EditorView, pos: number, above: boolean) {
   changeTable(view, pos, (t) => {
     const frame: FramePiece[] = t.frame.filter((p) => p !== 'caption' && p !== 'label');
-    const at = frame.indexOf('tabular') + (above ? 0 : 1);
+    const at = above ? frame.indexOf('tabular') : belowAt(frame);
     const pieces: FramePiece[] = ['caption', ...(t.label !== undefined ? (['label'] as const) : [])];
     frame.splice(at, 0, ...pieces);
     return { ...t, frame };
@@ -342,7 +379,8 @@ export function insertTable(editor: Editor) {
 
 // ---- Keys in a cell ----------------------------------------------------------------
 
-// Tab: the next cell, a new row after the last; Shift-Tab: the cell before.
+// Tab: the next cell, the next grid's first after a grid's last, a new row
+// after the last grid's last; Shift-Tab: the cell before.
 // With cells selected together, Tab goes to the Merge button: the toolbar's,
 // or out of the text toward Selected block's.
 export function tabInTable(view: EditorView, dir: 1 | -1): boolean {
@@ -354,16 +392,26 @@ export function tabInTable(view: EditorView, dir: 1 | -1): boolean {
     return !!merge;
   }
   // Cell after cell as the file has them: a merged one once.
-  const { map, width } = TableMap.get(gridOf(t.node));
+  const { map, width } = TableMap.get(gridsOf(t.node)[t.grid].node);
   const order = [...new Set(map)].sort((a, b) => a - b);
   const next = order.indexOf(map[t.row * width + t.col]) + dir;
+  const grids = gridsOf(t.node);
+  // Past a grid's first or last cell: the grid before's last cell, or the next one's first.
+  if ((next < 0 && t.grid > 0) || (next >= order.length && t.grid < grids.length - 1)) {
+    const k = t.grid + dir;
+    const other = TableMap.get(grids[k].node);
+    const place = dir > 0 ? 0 : other.map.indexOf(Math.max(...other.map));
+    const { start, end } = cellText(t.node, t.pos, Math.floor(place / other.width), place % other.width, k);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, start, end)).scrollIntoView());
+    return true;
+  }
   if (next < 0) return true;
   if (next >= order.length) {
     addRow(view, t.pos, t.row + t.rows - 1, 'below');
     return true;
   }
   const place = map.indexOf(order[next]);
-  const { start, end } = cellText(t.node, t.pos, Math.floor(place / width), place % width);
+  const { start, end } = cellText(t.node, t.pos, Math.floor(place / width), place % width, t.grid);
   view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, start, end)).scrollIntoView());
   return true;
 }
@@ -382,23 +430,22 @@ export function selectAcross(view: EditorView, axis: 'horiz' | 'vert', dir: 1 | 
   return true;
 }
 
-// Return: the cell below; from the last row, the line after the table.
-// In a caption above the grid, the first cell; below it, the line after.
+// Return: the cell below; from a grid's last row, the next grid's first
+// cell, or the line after the table. In a caption above the grids, the first
+// cell; below them or in the note, the line after.
 export function enterInTable(view: EditorView): boolean {
   const t = tableAt(view.state);
-  if (!t || (t.row === null && !t.inCaption)) return false;
-  const grid = gridOf(t.node);
+  if (!t || (t.row === null && !t.inCaption && !t.inNote)) return false;
+  const grids = gridsOf(t.node);
   const captionFirst = t.node.firstChild?.type.name === 'tableCaption';
-  if (t.inCaption && captionFirst) {
-    const { start } = cellText(t.node, t.pos, 0, 0);
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, start)).scrollIntoView());
+  const to = (row: number, col: number, k: number, end: boolean) => {
+    const at = cellText(t.node, t.pos, row, col, k);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end ? at.end : at.start)).scrollIntoView());
     return true;
-  }
-  if (t.row !== null && t.row + t.rows < grid.childCount) {
-    const { end } = cellText(t.node, t.pos, t.row + t.rows, t.col ?? 0);
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)).scrollIntoView());
-    return true;
-  }
+  };
+  if (t.inCaption && captionFirst) return to(0, 0, 0, false);
+  if (t.row !== null && t.row + t.rows < grids[t.grid].node.childCount) return to(t.row + t.rows, t.col ?? 0, t.grid, true);
+  if (t.row !== null && t.grid < grids.length - 1) return to(0, 0, t.grid + 1, false);
   const after = t.pos + t.node.nodeSize;
   const next = view.state.doc.resolve(after).nodeAfter;
   const tr = view.state.tr;
@@ -445,12 +492,15 @@ function ruleLook(g: TableRule[], col: number, cols: number): { line: string | n
 const SIZES = new Set(['tiny', 'scriptsize', 'footnotesize', 'small', 'normalsize', 'large', 'Large', 'LARGE', 'huge', 'Huge']);
 
 // A table's own look: its size, \tabcolsep and \arraystretch from the lines
-// before the tabular, and REVTeX's ruledtabular.
-export function frameLook(frame: FramePiece[]): { size: string | null; colsep: string | null; stretch: string | null } {
+// before its first tabular, and the colour \arrayrulecolor gives its rules.
+// The lines after it set the note (noteLook).
+export function frameLook(frame: FramePiece[]): { size: string | null; colsep: string | null; stretch: string | null; rule: string | null } {
   let size: string | null = null;
   let colsep: string | null = null;
   let stretch: string | null = null;
-  for (const p of frame) {
+  let rule: string | null = null;
+  const first = frame.indexOf('tabular');
+  for (const p of first === -1 ? frame : frame.slice(0, first)) {
     if (typeof p !== 'object') continue;
     const s = /^\\([A-Za-z]+)$/.exec(p.latex)?.[1];
     if (s && SIZES.has(s)) size = s;
@@ -458,8 +508,56 @@ export function frameLook(frame: FramePiece[]): { size: string | null; colsep: s
     if (sep) colsep = sep[1].trim();
     const st = /arraystretch\s*\}?\s*\{([^}]*)\}/.exec(p.latex);
     if (st) stretch = st[1].trim();
+    const color = /^\\arrayrulecolor\s*(?:\[([^\]]*)\]\s*)?\{([^}]*)\}/.exec(p.latex);
+    if (color) rule = cssColor(color[2], color[1]);
   }
-  return { size, colsep, stretch };
+  return { size, colsep, stretch, rule };
+}
+
+// The note's size and side: the lines between the last tabular and it, and
+// the table's \centering.
+function noteLook(frame: FramePiece[]): { size: string | null; align: 'l' | 'c' | 'r' } {
+  let size: string | null = null;
+  let align: 'l' | 'c' | 'r' = frame.includes('centering') ? 'c' : 'l';
+  for (const p of frame.slice(frame.lastIndexOf('tabular') + 1, frame.indexOf('note'))) {
+    if (typeof p !== 'object') continue;
+    const s = /^\\([A-Za-z]+)$/.exec(p.latex)?.[1];
+    if (s && SIZES.has(s)) size = s;
+    if (s === 'raggedright') align = 'l';
+    else if (s === 'raggedleft') align = 'r';
+    else if (s === 'centering') align = 'c';
+  }
+  return { size, align };
+}
+
+// xcolor's colours as CSS: a named one, one mixed with white or another
+// (black!60, red!50!blue), or one given in a model ([gray]{0.5},
+// [rgb]{1,0,0}, [RGB]{255,0,0}, [HTML]{FF0000}). null for any other.
+const NAMED: Record<string, [number, number, number]> = {
+  black: [0, 0, 0], white: [1, 1, 1], red: [1, 0, 0], green: [0, 1, 0], blue: [0, 0, 1], cyan: [0, 1, 1], magenta: [1, 0, 1], yellow: [1, 1, 0],
+  gray: [0.5, 0.5, 0.5], darkgray: [0.25, 0.25, 0.25], lightgray: [0.75, 0.75, 0.75], brown: [0.75, 0.5, 0.25], lime: [0.75, 1, 0], olive: [0.5, 0.5, 0],
+  orange: [1, 0.5, 0], pink: [1, 0.75, 0.75], purple: [0.75, 0, 0.25], teal: [0, 0.5, 0.5], violet: [0.5, 0, 0.5],
+};
+export function cssColor(spec: string, model?: string): string | null {
+  const rgb = ((): [number, number, number] | null => {
+    const n = spec.split(',').map((x) => Number(x.trim()));
+    if (model === 'gray') return Number.isFinite(n[0]) ? [n[0], n[0], n[0]] : null;
+    if (model === 'rgb') return n.length === 3 && n.every(Number.isFinite) ? [n[0], n[1], n[2]] : null;
+    if (model === 'RGB') return n.length === 3 && n.every(Number.isFinite) ? [n[0] / 255, n[1] / 255, n[2] / 255] : null;
+    if (model === 'HTML') return /^[0-9A-Fa-f]{6}$/.test(spec.trim()) ? [0, 2, 4].map((k) => parseInt(spec.trim().slice(k, k + 2), 16) / 255) as [number, number, number] : null;
+    if (model) return null;
+    // name!p!name!p…: each step mixes p percent of what came before with the next name (white at the end).
+    const parts = spec.split('!').map((x) => x.trim());
+    let c = NAMED[parts[0]];
+    for (let k = 1; c && k < parts.length; k += 2) {
+      const p = Number(parts[k]) / 100;
+      const other = NAMED[parts[k + 1] ?? 'white'];
+      if (!other || !(p >= 0 && p <= 1)) return null;
+      c = c.map((v, x) => p * v + (1 - p) * other[x]) as [number, number, number];
+    }
+    return c ?? null;
+  })();
+  return rgb && rgb.every((v) => v >= 0 && v <= 1) ? `rgb(${rgb.map((v) => Math.round(v * 255)).join(' ')})` : null;
 }
 
 // A TeX length as CSS, in the page's em (10 pt): 4pt, 0.5cm, 1em, 0.3\linewidth.
@@ -478,7 +576,8 @@ export function cssLength(tex: string): string | null {
 }
 
 // How a box around the tabular scales it: by a factor, or to a width
-// (adjustbox's max width: down to it only).
+// (adjustbox's max width: down to it only). The paper's own box (\fitwidth{)
+// leaves it at its size.
 export function boxScale(open: string): number | { width: string; max: boolean } {
   const by = /^\\scalebox\s*\{\s*([\d.]+)/.exec(open) ?? /\bscale=([\d.]+)/.exec(open);
   if (by) return Number(by[1]) || 1;
@@ -487,34 +586,45 @@ export function boxScale(open: string): number | { width: string; max: boolean }
   return width ? { width, max: to[0].startsWith('max ') } : 1;
 }
 
+// The parts of each of a table's grids: the table's for its first, the
+// grid's own for the others.
+export const gridParts = (table: PMNode): GridParts[] => gridsOf(table).map(({ node }, k) => (k ? node.attrs.grid : table.attrs) as GridParts);
+type GridParts = Omit<GridData, 'rows'>;
+
 function tableDecorations(doc: PMNode): DecorationSet {
   const decos: Decoration[] = [];
-  doc.forEach((table, pos) => {
-    if (table.type.name !== 'table') return;
+  eachTable(doc, (table, pos) => {
     const a = table.attrs;
-    const rules = a.rules as TableRule[][];
-    const seps = a.seps as string[];
-    const columns = a.columns as TableData['columns'];
     const look = frameLook(a.frame as FramePiece[]);
     const style: string[] = [];
     if (look.colsep && cssLength(look.colsep)) style.push(`--tbl-colsep: ${cssLength(look.colsep)}`);
     if (look.stretch && Number(look.stretch) > 0) style.push(`--tbl-stretch: ${Number(look.stretch)}`);
-    // A tabular* is as wide as it says only with stretch between its columns.
-    const env = a.env as TableData['env'] | null;
-    const set = env && (env.name === 'tabularx' || seps.some((s) => s.includes('\\extracolsep'))) ? cssLength(env.width) : null;
-    if (set) style.push(`--tbl-width: ${set}`);
+    if (look.rule) style.push(`--tbl-rule: ${look.rule}`);
     decos.push(
       Decoration.node(pos, pos + table.nodeSize, {
         ...(look.size && { 'data-size': look.size }),
-        ...(a.ruled && { 'data-ruled': '' }),
-        ...(set && { 'data-set': '' }),
         ...(style.length && { style: style.join('; ') }),
       }),
     );
-    // tabularx shares the room its other columns leave among its X columns.
-    const fills = columns.filter((c) => c.type === 'X').length;
+    const parts = gridParts(table);
+    let k = 0;
     table.forEach((grid, gOff) => {
+      if (grid.type.name === 'tableNote') {
+        const note = noteLook(a.frame as FramePiece[]);
+        decos.push(Decoration.node(pos + 1 + gOff, pos + 1 + gOff + grid.nodeSize, { 'data-a': note.align, ...(note.size && { 'data-size': note.size }) }));
+      }
       if (grid.type.name !== 'tableGrid') return;
+      const { rules, seps, columns, env, ruled } = parts[k++];
+      // A tabular* is as wide as it says only with stretch between its columns.
+      const set = env && (env.name === 'tabularx' || seps.some((s) => s.includes('\\extracolsep'))) ? cssLength(env.width) : null;
+      decos.push(
+        Decoration.node(pos + 1 + gOff, pos + 1 + gOff + grid.nodeSize, {
+          ...(ruled && { 'data-ruled': '' }),
+          ...(set && { 'data-set': '', style: `--tbl-width: ${set}` }),
+        }),
+      );
+      // tabularx shares the room its other columns leave among its X columns.
+      const fills = columns.filter((c) => c.type === 'X').length;
       const rows = grid.childCount;
       const map = TableMap.get(grid);
       grid.forEach((row, rOff, r) => {

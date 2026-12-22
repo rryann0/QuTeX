@@ -31,6 +31,7 @@
 //   node scripts/shoot.ts v0.5-step-7 pieces  v0.5 step 7: LaTeX kept in a line of text (with round 1's look B: v0.5-step-7-round-1; lists and \input files: scripts/list-check.ts and input-check.ts take theirs)
 //   node scripts/shoot.ts v0.5-raw-print-round-2 raw  raw LaTeX and restyled headings shown as printed, on the resume layout and test files
 //   node scripts/shoot.ts v0.5-step-4 tables  v0.5 step 4: table blocks beside each class's PDF, their toolbar, and cells kept as LaTeX drawn as printed (round 1, with look B: v0.5-step-4-round-1)
+//   node scripts/shoot.ts raw-tables around  after v0.5: tables with a center, space, \fontsize, \newcommand or a spaced box around their tabular, read as tables; then (2026-12-21) a note, two tabulars, a table in a list, a picture in a table float and a column type
 //
 // Step 4's pictures need TeX: the dev server runs it (scripts/dev-compile.ts).
 //
@@ -3272,6 +3273,90 @@ const inGates = async (page: Page) => {
   await bringUp(page, '.b-table', 0);
   await page.waitForTimeout(200);
 };
+// After v0.5: tables with what papers put around their tabular, read as
+// tables (docs/SPEC.md, "Table"). The test file is sample content.
+const AROUND = fixture('tables-around.tex');
+// Opened where it is, so its picture is read from tests/fixtures/figures/.
+const openAround = (page: Page) => openReal(page, fileURLToPath(new URL('../tests/fixtures/tables-around.tex', import.meta.url)), AROUND);
+const aroundBeside = (nth: number) => async (page: Page) => {
+  await openAround(page);
+  await toPanes(page);
+  await pdfDrawn(page);
+  await bringUp(page, '.b-table', nth);
+  await page.waitForTimeout(300);
+};
+const around: CompileShot[] = [
+  {
+    png: 'center-and-space.png',
+    about: 'A table inside \\begin{center} … \\end{center}, and one with \\vspace*{-2mm} after its \\end{table}: both table blocks now (raw LaTeX before), drawn as before. The center and the space are kept in the file and not shown on the page.',
+    run: aroundBeside(0),
+  },
+  {
+    png: 'fontsize-box.png',
+    about: '{\\fontsize{8}{10}\\selectfont …} around a \\resizebox as wide as the column: a table block, scaled to the column as the PDF has it. The line end after \\end{tabular} inside the box is a space TeX scales with the table; it is kept, so the table prints the same written fresh.',
+    run: aroundBeside(2),
+  },
+  {
+    png: 'newcommand.png',
+    about: 'A table that defines \\step for its cells, sets \\arrayrulecolor{black!60}, has \\renewcommand{\\arraystretch}{1.3} inside its \\resizebox and rows ended by \\\\*: a table block. The cells using \\step keep their LaTeX and are drawn as printed with the table’s own \\step (sans serif). Its rules are drawn grey, as \\arrayrulecolor prints them (2026-12-21; black before). The cursor is in the table, so the PDF follows it.',
+    run: async (page) => {
+      await openAround(page);
+      await toPanes(page);
+      await pdfDrawn(page);
+      await cursorAt(page, 'flips the phase');
+      await bringUp(page, '.b-table', 3);
+      await page.waitForTimeout(800);
+    },
+  },
+  {
+    png: 'note-two-tabulars.png',
+    about: 'A note under the tabular (“Note: …” after \\par\\vspace{3pt}\\footnotesize\\raggedright): a table block with the note as a line of text under its grid, small as printed. Selected block, with the cursor in the note, has Note: Under it, with None to take it away. Below, a table holding two tabulars, the first in a \\resizebox as wide as the column: one table block with two grids; Tab and ↩ go from one to the next. Both were raw LaTeX before.',
+    run: async (page) => {
+      await openAround(page);
+      await toPanes(page);
+      await pdfDrawn(page);
+      await cursorAt(page, 'Note: the iterations');
+      await page.getByRole('tab', { name: 'Selected block' }).click();
+      await bringUp(page, '.b-table', 4);
+      await page.waitForTimeout(800);
+    },
+  },
+  {
+    png: 'list-and-picture.png',
+    about: 'A table inside a list’s item, its label with braces (tab_{small}_search): a table block in the item, the cursor in its caption. The Outline lists it (Table 7) and Selected block has its settings, as for a table at the top level. Then a picture in a table float: an image block numbered and named as a table (Table 8), as the PDF has it. Both were raw LaTeX before.',
+    run: async (page) => {
+      await openAround(page);
+      await toPanes(page);
+      await pdfDrawn(page);
+      await cursorAt(page, 'The smallest search');
+      await page.getByRole('tab', { name: 'Selected block' }).click();
+      await bringUp(page, '.b-table', 6);
+      await page.waitForTimeout(800);
+    },
+  },
+  {
+    png: 'column-type.png',
+    about: 'A table* whose tabularx sits in the paper’s own box (\\fitwidth{…}) and uses a column type the preamble makes (\\newcolumntype{C}{>{\\centering\\arraybackslash}X}): a table block, its C columns centred and kept as C when written. Raw LaTeX before.',
+    run: async (page) => {
+      await openAround(page);
+      await toPanes(page);
+      await pdfDrawn(page);
+      // Its cells' words come earlier too: the cursor goes in its last cell by position.
+      await page.evaluate(() => {
+        const ed = (window as unknown as { qutexEditor: import('@tiptap/core').Editor }).qutexEditor;
+        let pos = -1;
+        ed.state.doc.descendants((node, p) => {
+          if (node.type.name === 'table') node.descendants((t, q) => void (t.isText && (pos = p + 1 + q + t.nodeSize)));
+        });
+        ed.chain().focus().setTextSelection(pos).run();
+      });
+      await page.waitForTimeout(150);
+      await bringUp(page, '.b-table', 7);
+      await page.waitForTimeout(800);
+    },
+  },
+];
+
 const tables: CompileShot[] = [
   {
     png: 'article-pdf.png',
@@ -4381,7 +4466,7 @@ const pieces: CompileShot[] = [
   },
 ];
 
-const compileShots = only === 'pieces' ? pieces : only === 'pass' ? pass : only === 'raw' ? raw : only === 'git' ? git : only === 'git-a' ? gitA : only === 'git-b' ? gitB : only === 'git-c' ? gitC : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
+const compileShots = only === 'pieces' ? pieces : only === 'pass' ? pass : only === 'raw' ? raw : only === 'git' ? git : only === 'git-a' ? gitA : only === 'git-b' ? gitB : only === 'git-c' ? gitC : only === 'python' ? pyShots : only === 'python-update' ? pyUpdate : only === 'tables' ? tables : only === 'around' ? around : only === 'sync' ? sync : only === 'theorems' ? theorems : only === 'compiling' ? compiling : only === 'home' ? home : only === 'circuits' ? circuits : only === 'editor' ? editor : only === 'notices' ? notices : only === 'reach' ? reach : only === 'colour' ? colour : only === 'notation' ? notation : only === 'narrow' ? narrow : only === 'histogram' ? histogram : only === 'image' ? image : only === 'bloch' ? bloch : only === 'cite' ? cite : only === 'popup' ? popup : only === 'tectonic' ? tectonic : only === 'templates' ? templates : only === 'rowmenu' ? rowMenu : only === 'settings-tabs' ? settingsTabs : only === 'revtex-heads' ? revtexHeads : [];
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 1421, strictPort: true } });
 const devPost = (route: string, body: object) =>

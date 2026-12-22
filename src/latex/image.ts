@@ -17,9 +17,9 @@
 // a comment, a blank line, a \label before its \caption) keeps the figure raw
 // LaTeX, so writing it fresh never changes what the PDF shows.
 
-import type { ImageData, Inline, WidthUnit } from './model.ts';
+import type { Edges, ImageData, Inline, WidthUnit } from './model.ts';
 import type { Package } from './preamble.ts';
-import { parseInline, writeInline } from './inline.ts';
+import { edgesOf, parseInline, withEdges, writeInline } from './inline.ts';
 import { matchBrace } from './scan.ts';
 import { LABEL_IN_CAPTION } from './table.ts';
 
@@ -43,13 +43,13 @@ export const widthLatex = (width: number, unit: WidthUnit) => `${factor(width)}\
 
 // The LaTeX an image block writes from its data.
 export function imageLatex(b: ImageData, nl: string): string {
-  const env = b.wide ? 'figure*' : 'figure';
+  const env = `${b.float ?? 'figure'}${b.wide ? '*' : ''}`;
   const lines = [`\\begin{${env}}${b.placement === null ? '' : `[${b.placement}]`}`];
   if (b.centered) lines.push('  \\centering');
   const options = [...(b.width === null ? [] : [`width=${widthLatex(b.width, b.unit)}`]), ...(b.options ? [b.options] : [])].join(',');
   const graphic = `  \\includegraphics${options && `[${options}]`}{${b.path}}`;
   const below: string[] = [];
-  if (b.caption?.length) below.push(`  \\caption{${writeInline(b.caption, nl)}}`);
+  if (b.caption?.length) below.push(`  \\caption{${withEdges(writeInline(b.caption, nl), b.captionEdges)}}`);
   if (b.label !== undefined) below.push(`  \\label{${b.label}}`);
   lines.push(...(b.captionAbove ? [...below, graphic] : [graphic, ...below]));
   lines.push(`\\end{${env}}`);
@@ -58,20 +58,25 @@ export function imageLatex(b: ImageData, nl: string): string {
 
 const WIDTH = /^\s*width\s*=\s*(\d*\.?\d+)?\s*\\(linewidth|textwidth|columnwidth)\s*$/;
 const SCALE = /^scale\s*=\s*(\d*\.?\d+)$/;
+// A height the picture keeps its shape under (with keepaspectratio): kept as
+// written, the picture drawn by its width.
+const HEIGHT = /^height\s*=\s*\d*\.?\d+\s*(?:\\(?:textheight|linewidth|textwidth|columnwidth)|pt|cm|mm|in)$/;
 const PATH = /^[^\\{}%\n]+$/;
 const LABEL = /^[^{}\\%]*$/;
 
 type Piece = 'centering' | 'graphic' | 'caption' | 'label';
 
 // The image block for a figure environment's contents (between its \begin
-// line's placement and \end), or null when the figure holds anything else.
-export function readImage(env: 'figure' | 'figure*', placement: string | null, inner: string): ImageData | null {
+// line's placement and \end), or null when the figure holds anything else. A
+// table float may hold a picture too.
+export function readImage(env: 'figure' | 'figure*' | 'table' | 'table*', placement: string | null, inner: string): ImageData | null {
   const order: Piece[] = [];
   let path = '';
   let width: number | null = null;
   let unit: WidthUnit = 'linewidth';
   let options = '';
   let captionLatex: string | null = null;
+  let captionEdges: Edges | undefined;
   let label: string | undefined;
   let i = 0;
   const argument = (open: number): { text: string; next: number } | null => {
@@ -107,9 +112,10 @@ export function readImage(env: 'figure' | 'figure*', placement: string | null, i
             width = m[1] === undefined ? 1 : Number(m[1]);
             unit = m[2] as WidthUnit;
             if (!(width > 0)) return null;
-          } else if (SCALE.test(o) || o === 'keepaspectratio') rest.push(o);
+          } else if (SCALE.test(o) || o === 'keepaspectratio' || HEIGHT.test(o)) rest.push(o);
           else return null;
         }
+        if (rest.some((o) => HEIGHT.test(o)) && !rest.includes('keepaspectratio')) return null;
         options = rest.join(',');
         at = close + 1;
       }
@@ -123,6 +129,7 @@ export function readImage(env: 'figure' | 'figure*', placement: string | null, i
       const arg = argument(at);
       if (!arg) return null;
       captionLatex = arg.text;
+      captionEdges = edgesOf(arg.text);
       order.push('caption');
       const inside = LABEL_IN_CAPTION.exec(captionLatex);
       if (inside) {
@@ -162,9 +169,11 @@ export function readImage(env: 'figure' | 'figure*', placement: string | null, i
     centered: order[0] === 'centering',
     captionAbove,
     ...(caption?.length && { caption }),
+    ...(caption?.length && captionEdges && { captionEdges }),
     ...(label !== undefined && { label }),
+    ...(env.startsWith('table') && { float: 'table' as const }),
     placement,
-    wide: env === 'figure*',
+    wide: env.endsWith('*'),
   };
 }
 

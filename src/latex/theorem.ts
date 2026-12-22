@@ -248,7 +248,7 @@ export const headLatex = (env: string, note: string | undefined, label: string |
 
 // The blocks a theorem may hold: text, display math, lists and raw LaTeX.
 // Anything else found in one is kept as its raw LaTeX.
-export const INSIDE = new Set<Block['kind']>(['paragraph', 'equation', 'list', 'raw']);
+export const INSIDE = new Set<Block['kind']>(['paragraph', 'equation', 'list', 'raw', 'table']);
 
 // A note's text can be typed as plain words; anything else keeps its LaTeX.
 export const noteIsPlain = (note: string) => !/[\\{}$%]/.test(note);

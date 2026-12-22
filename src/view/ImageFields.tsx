@@ -18,6 +18,7 @@ export interface ImageAttrs extends FigureAttrs {
   path: string;
   width: number | null;
   unit: WidthUnit;
+  float?: 'table' | null; // in a table float: numbered as a table
 }
 
 const keep = (e: React.MouseEvent) => e.preventDefault();

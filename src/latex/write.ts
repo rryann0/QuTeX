@@ -5,7 +5,7 @@
 
 import { innerBlocks } from './model.ts';
 import type { Block, Inline, List, TexDocument, TheoremData } from './model.ts';
-import { asCommands, writeInline } from './inline.ts';
+import { asCommands, withEdges, writeInline } from './inline.ts';
 import { circuitLatex } from './circuit.ts';
 import { histogramLatex } from './histogram.ts';
 import { imageLatex } from './image.ts';
@@ -69,7 +69,9 @@ export function blockLatex(b: Block, nl = '\n'): string {
     }
     case 'heading': {
       const label = b.label !== undefined ? `\\label{${b.label}}` : '';
-      return `\\${HEADING_COMMANDS[b.level - 1]}${b.numbered ? '' : '*'}{${writeInline(b.content, nl)}}${label}`;
+      const title = withEdges(writeInline(b.content, nl), b.edges);
+      const command = `\\${HEADING_COMMANDS[b.level - 1]}${b.numbered ? '' : '*'}`;
+      return b.labelIn && label ? `${command}{${title}${label}${b.labelIn.after ? ' ' : ''}}` : `${command}{${title}}${label}`;
     }
     case 'paragraph': {
       const text = ended(writeInline(b.content, nl));

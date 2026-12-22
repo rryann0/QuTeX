@@ -104,6 +104,8 @@ const Heading = Node.create({
       renderHTML: (a) => ({ 'data-numbered': String(a.numbered) }),
     },
     label: { default: null, parseHTML: data('label'), renderHTML: (a) => (a.label != null ? { 'data-label': a.label } : {}) },
+    edges: json('edges', null),
+    labelIn: json('labelIn', null),
   }),
   parseHTML: () => ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((tag) => ({ tag })),
   renderHTML: ({ node, HTMLAttributes }) => {
@@ -194,7 +196,7 @@ const Abstract = Node.create({
 const Theorem = Node.create({
   name: 'theorem',
   group: 'block',
-  content: '(paragraph | equation | list | raw)+',
+  content: '(paragraph | equation | list | raw | table)+',
   isolating: true,
   defining: true,
   addAttributes: () => ({
@@ -264,7 +266,7 @@ const List = Node.create({
 
 const ListItem = Node.create({
   name: 'listItem',
-  content: 'paragraph (paragraph | equation | list | raw)*',
+  content: 'paragraph (paragraph | equation | list | raw | table)*',
   defining: true,
   addAttributes: () => ({
     label: { default: null, parseHTML: data('label'), renderHTML: (a) => (a.label != null ? { 'data-label': a.label } : {}) },
@@ -388,7 +390,9 @@ const Image = Node.create({
     options: json('options', null),
     centered: json('centered', true),
     captionAbove: json('captionAbove', false),
+    captionEdges: json('captionEdges', null),
     label: json('label', null),
+    float: json('float', null),
     placement: json('placement', 'ht'),
     wide: json('wide', false),
   }),
@@ -456,15 +460,17 @@ const References = Node.create({
 });
 
 // A table (docs/SPEC.md, "Table"; src/latex/table.ts): its caption and its
-// grid of cells, in the file's order (above, as tables mostly have it, or
-// below). What the tabular's column list says, the rules between its rows,
+// grids of cells, one for each tabular, in the file's order (the caption
+// above, as tables mostly have it, or below), and a note under the grids.
+// What the first tabular's column list says, the rules between its rows,
 // the lines around the tabular (`frame`: \centering, \small and the like),
 // tabular*'s or tabularx's width, a box that scales it, the file it is in and
-// the float's settings are attributes; a row's \\[2pt] is its own.
+// the float's settings are attributes; the other tabulars' are their grids';
+// a row's \\[2pt] is its own.
 const Table = Node.create({
   name: 'table',
   group: 'block',
-  content: 'tableCaption tableGrid | tableGrid tableCaption',
+  content: 'tableCaption tableGrid+ tableNote? | tableGrid+ tableNote? tableCaption',
   isolating: true,
   defining: true,
   selectable: true,
@@ -481,6 +487,8 @@ const Table = Node.create({
     position: json('position', null),
     box: json('box', null),
     file: json('file', null),
+    around: json('around', null),
+    captionEdges: json('captionEdges', null),
     columns: json('columns', []),
     seps: json('seps', []),
     rules: json('rules', []),
@@ -499,13 +507,25 @@ const TableCaption = Node.create({
   renderHTML: () => ['div', { class: 'tbl-caption' }, ['span', { class: 'caption-text' }, 0]],
 });
 
+// A note under a table's grids, typed like a paragraph.
+const TableNote = Node.create({
+  name: 'tableNote',
+  content: 'inline*',
+  isolating: true,
+  parseHTML: () => [{ tag: 'div.tbl-note' }],
+  renderHTML: () => ['div', { class: 'tbl-note' }, 0],
+});
+
 // The grid, its rows and cells, as prosemirror-tables knows them (their
 // roles, below), which gives the cell selection and the keys between cells.
+// `grid`: a second or later tabular's own parts (table.ts, GridData, without
+// its rows); the first's are the table's.
 const TableGrid = Node.create({
   name: 'tableGrid',
   content: 'tableRow+',
   isolating: true,
   allowGapCursor: false,
+  addAttributes: () => ({ grid: json('grid', null) }),
   parseHTML: () => [{ tag: 'table' }],
   renderHTML: () => ['div', { class: 'tbl-scroll' }, ['table', { class: 'tbl' }, ['tbody', 0]]],
 });
@@ -673,6 +693,7 @@ export const schemaExtensions = [
   Table,
   FileEdge,
   TableCaption,
+  TableNote,
   TableGrid,
   TableRow,
   TableCell,

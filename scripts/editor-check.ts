@@ -12,7 +12,7 @@ import { createServer } from 'vite';
 import { webkit } from 'playwright';
 import type { Page } from 'playwright';
 import { readDocument } from '../src/latex/read.ts';
-import { mergeCells, tableLatex } from '../src/latex/table.ts';
+import { frameFor, mergeCells, tableLatex } from '../src/latex/table.ts';
 import type { TableData } from '../src/latex/table.ts';
 import type { Inline } from '../src/latex/model.ts';
 
@@ -625,6 +625,51 @@ const cases: Case[] = [
     },
     expect: (t) => t.replace('    \\bottomrule\n  \\end{tabular}\n\\end{table}\n', '    \\bottomrule\n  \\end{tabular}\n\\end{table}\n\nAfter.\n'),
   },
+  // The tables papers kept raw before 2026-12-21: a note, two tabulars.
+  {
+    name: 'typing in a table’s note writes the table fresh with it',
+    file: 'tables-around.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Note:');
+      await page.keyboard.type(' here');
+    },
+    expect: (t) => freshTable(t, 4, (d) => void ((d.note![0] as { text: string }).text = 'Note: here the iterations are ')),
+  },
+  {
+    name: 'Note: None, in the table’s Settings, takes the note and the lines before it away',
+    file: 'tables-around.tex',
+    run: async (page) => {
+      await cursorAt(page, 'Note:');
+      await page.locator('.tbl-tools').getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('radiogroup', { name: 'Note' }).getByRole('radio', { name: 'None' }).click();
+    },
+    expect: (t) =>
+      freshTable(t, 4, (d) => {
+        delete d.note;
+        d.frame = frameFor(d.frame, true, true, true, false);
+      }),
+  },
+  {
+    name: 'typing in a table’s second tabular changes that one',
+    file: 'tables-around.tex',
+    run: async (page) => {
+      await cursorAt(page, '0.9992');
+      await page.keyboard.type('1');
+    },
+    expect: (t) => freshTable(t, 5, (d) => void (d.more![0].rows[1].cells[4] = plain('0.99921'))),
+  },
+  {
+    name: 'Tab from a tabular’s last cell goes to the next tabular’s first',
+    file: 'tables-around.tex',
+    run: async (page) => {
+      // ↩ in the caption goes to the first cell; the first tabular has ten.
+      await cursorAt(page, 'success after them.');
+      await page.keyboard.press('Enter');
+      for (let i = 0; i < 10; i++) await page.keyboard.press('Tab');
+      await page.keyboard.type('k');
+    },
+    expect: (t) => freshTable(t, 5, (d) => void (d.more![0].rows[0].cells[0] = plain('k'))),
+  },
   {
     name: 'Esc in a cell selects the table; Backspace removes it',
     file: 'tables.tex',
@@ -951,6 +996,17 @@ try {
   await page.keyboard.press('Meta+Shift+ArrowLeft');
   await page.waitForTimeout(100);
   check('⇧⌘← in a caption stops at its start', (await page.evaluate(() => getSelection()?.toString())) === 'A Bell pair.', `  ${JSON.stringify(await page.evaluate(() => getSelection()?.toString()))}`);
+
+  // A table in a list's item (2026-12-21): its own toolbar and Settings, as a
+  // table at the top level has them.
+  await open(page, 'tables-around.tex');
+  await cursorAt(page, 'The smallest search');
+  const inList = page.locator('.b-list .b-table');
+  check('a table in a list’s item shows its toolbar with the cursor in it', await inList.locator('.tbl-tools').isVisible());
+  check('and the title bar’s block menu says Table', (await page.getByLabel('Text style').evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.textContent)) === 'Table');
+  await inList.locator('.tbl-tools').getByRole('button', { name: 'Settings' }).click();
+  check('and its Settings, with its label', (await inList.getByLabel('Label').inputValue()) === 'tab_{small}_search');
+  check('the file unchanged', (await tex(page)) === load('tables-around.tex'));
 
   // Raw LaTeX: one undo for the document. Undone text came back with a
   // second ⌘Z; a block inserted while typing in it went to the top; ⌘Z

@@ -31,6 +31,15 @@ export type Inline =
   // \footnote{…}: a number in the line, its text under the block.
   | { type: 'footnote'; content: Inline[]; marks: Mark[] };
 
+// Spaces at the ends of a caption's or a heading's text, which TeX keeps:
+// one at its start prints after "Table 1:" when hyperref is loaded, one at
+// its end moves a centred caption and the dots of a list of tables or the
+// contents. A line end is one.
+export interface Edges {
+  before?: true;
+  after?: true;
+}
+
 // \ref, \eqref, cleveref's \cref and \Cref, hyperref's \autoref
 // (src/latex/crossref.ts), and the citations (docs/SPEC.md, "Citations";
 // src/latex/cites.ts): \cite, and natbib's \citep, \citet and the rest
@@ -73,7 +82,10 @@ export type BlockData =
   // env: what isn't \begin{abstract} but is text under a heading of its own
   // the same way: IEEE's keywords, Optica's abstract*, REVTeX's acknowledgments.
   | { kind: 'abstract'; paragraphs: Inline[][]; env?: AbstractEnv }
-  | { kind: 'heading'; level: 1 | 2 | 3; numbered: boolean; content: Inline[]; label?: string }
+  // labelIn: its label at the end of its title, written back there: a space
+  // before it prints, as the label's mark after it keeps the line's end from
+  // taking it away. after: a space after the label, also in the title.
+  | { kind: 'heading'; level: 1 | 2 | 3; numbered: boolean; content: Inline[]; edges?: Edges; label?: string; labelIn?: { after?: true } }
   // runIn: a \paragraph{…} title the paragraph starts with, printed in bold
   // at the start of its first line.
   | { kind: 'paragraph'; content: Inline[]; runIn?: Inline[] }
@@ -161,7 +173,9 @@ export interface ImageData {
   centered: boolean; // \centering
   captionAbove: boolean; // the caption (and label) before the image, as some papers set them
   caption?: Inline[];
+  captionEdges?: Edges;
   label?: string;
+  float?: 'table'; // a table float holding the picture: numbered and named as a table
   placement: string | null; // the figure's [ht], without brackets; null when it has none
   wide: boolean; // figure*: across both columns of a two-column page
 }

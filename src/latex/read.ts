@@ -33,11 +33,11 @@
 
 import { ABSTRACT_ENVS, newId } from './model.ts';
 import type { AbstractEnv, Block, BlockData, Gap, Inline, List, ListItem, TexDocument } from './model.ts';
-import { hasText, namesIn, normalize, parseInline, withNames } from './inline.ts';
+import { edgesOf, hasText, namesIn, normalize, parseInline, withNames } from './inline.ts';
 import { readCircuit } from './circuit.ts';
 import { readHistogram } from './histogram.ts';
 import { readImage } from './image.ts';
-import { readTable } from './table.ts';
+import { readTable, withColumnTypes } from './table.ts';
 import { readBloch } from './bloch.ts';
 import { readBibLines, readList } from './references.ts';
 import { frontRunEnd } from './front.ts';
@@ -156,6 +156,23 @@ function abstractData(inner: string, env?: AbstractEnv): BlockData | null {
 // A theorem-like environment or proof: the note and label at its start, then
 // its body read as blocks. A theorem inside one, or a block a theorem can't
 // hold (a heading, a figure), is kept as its raw LaTeX.
+// What may follow a table's \end{table} on its line: spacing, kept with it.
+const SPACE_AFTER = /^(?:\\vspace\*?\s*\{[^{}%\\]*\}|\\(?:small|med|big)skip(?![A-Za-z@])|\\\\|[ \t])+$/;
+
+// A table that is all a center holds, read with the center kept around it.
+// `at` and `end`: where the center's \begin starts and its \end ends.
+function centered(s: string, at: number, from: number, to: number, end: number): BlockData | null {
+  const m = /^\s*\\begin\{(table\*?)\}/.exec(s.slice(from, to));
+  if (!m) return null;
+  const begin = from + m[0].lastIndexOf('\\begin');
+  const close = findEnvEnd(s, from + m[0].length, m[1]);
+  if (!close || !/^\s*$/.test(s.slice(close.end, to))) return null;
+  const inner = s.slice(from + m[0].length, close.start);
+  const placement = /^\[([^\]\n]*)\]/.exec(inner);
+  const table = readTable(m[1] as 'table', placement ? placement[1] : null, inner.slice(placement?.[0].length ?? 0));
+  return table && { ...table, around: { before: s.slice(at, begin), after: s.slice(close.end, end) } };
+}
+
 function theoremData(env: string, inner: string): BlockData | null {
   const head = readHead(inner);
   if (!head) return null;
@@ -405,7 +422,10 @@ class BodyReader {
       const end = findEnvEnd(this.s, afterBegin, name);
       if (!end) return null;
       const last = this.lineAt(end.start, i);
-      if (!this.restBlank(last, end.end)) return this.raw(i, last);
+      const table = name === 'table' || name === 'table*';
+      const after = this.s.slice(end.end, this.lines[last].contentEnd);
+      const spaced = table && !this.restBlank(last, end.end) && SPACE_AFTER.test(after);
+      if (!this.restBlank(last, end.end) && !spaced) return this.raw(i, last);
       let data: BlockData | null = null;
       if (name in EQUATION_ENVS) data = equationData(name, this.s.slice(afterBegin, end.start));
       else if (name === 'abstract') data = abstractData(this.s.slice(afterBegin, end.start));
@@ -420,10 +440,13 @@ class BodyReader {
       } else if (name === 'figure' || name === 'figure*') {
         const placement = /^\[([^\]\n]*)\]/.exec(this.s.slice(afterBegin, end.start));
         data = readImage(name, placement ? placement[1] : null, this.s.slice(afterBegin + (placement?.[0].length ?? 0), end.start));
-      } else if (name === 'table' || name === 'table*') {
+      } else if (table) {
         const placement = /^\[([^\]\n]*)\]/.exec(this.s.slice(afterBegin, end.start));
-        data = readTable(name, placement ? placement[1] : null, this.s.slice(afterBegin + (placement?.[0].length ?? 0), end.start));
-      }
+        const inner = this.s.slice(afterBegin + (placement?.[0].length ?? 0), end.start);
+        // A picture in a table float, numbered as a table.
+        data = readTable(name, placement ? placement[1] : null, inner) ?? (spaced ? null : readImage(name, placement ? placement[1] : null, inner));
+        if (data?.kind === 'table' && spaced) data = { ...data, around: { before: '', after: after.trimEnd() } };
+      } else if (name === 'center') data = centered(this.s, at, afterBegin, end.start, end.end);
       return data ? { last, data } : this.raw(i, last);
     }
 
@@ -452,6 +475,9 @@ class BodyReader {
       const m = HEADING.exec(t);
       if (!m || close === null) return this.raw(i, last);
       const title = parseInline(this.s.slice(open + 1, close));
+      // A label at the title's end stays there; the spaces after it print nothing.
+      const end = /\\label\{[^{}\\%]*\}(\s*)$/.exec(this.s.slice(open + 1, close));
+      const edges = edgesOf(this.s.slice(open + 1, end ? open + 1 + end.index : close));
       const rest = this.s.slice(close + 1, this.lines[last].contentEnd);
       const after = LABEL_LINE.exec(rest);
       if (!title || (!isBlank(rest) && !after)) return this.raw(i, last);
@@ -463,7 +489,7 @@ class BodyReader {
       const level = (['section', 'subsection', 'subsubsection'].indexOf(m[1]) + 1) as 1 | 2 | 3;
       return {
         last: below ? last + 1 : last,
-        data: { kind: 'heading', level, numbered: m[2] !== '*', content: inside.nodes, ...(label !== undefined && { label }) },
+        data: { kind: 'heading', level, numbered: m[2] !== '*', content: inside.nodes, ...(edges && { edges }), ...(label !== undefined && { label }), ...(end && inside.label && { labelIn: end[1] ? { after: true as const } : {} }) },
       };
     }
 
@@ -551,12 +577,12 @@ function readBody(body: string, inFragment: boolean, thms: Theorems | null): { b
 // the subfiles package's \subfile{…}, a comment after it allowed.
 export const INPUT_LINE = /^\s*\\(?:input|include|subfile|subfileinclude)\s*\{([^{}]*)\}\s*(?:%.*)?$/;
 
-// `read` with the names and lists `preamble` gives.
+// `read` with the names, lists and column types `preamble` gives.
 function readAs<T>(preamble: string, read: () => T): T {
   const was = lists;
   lists = listEnvs(preamble);
   try {
-    return withNames(namesIn(preamble), read);
+    return withNames(namesIn(preamble), () => withColumnTypes(preamble, read));
   } finally {
     lists = was;
   }

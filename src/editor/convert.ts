@@ -17,7 +17,7 @@ import { normalize } from '../latex/inline.ts';
 import { blockLatex } from '../latex/write.ts';
 import { roundVector } from '../latex/bloch.ts';
 import { captionAbove, frameFor } from '../latex/table.ts';
-import type { CellSpan, TableCell, TableData } from '../latex/table.ts';
+import type { CellSpan, GridData, TableCell, TableData } from '../latex/table.ts';
 
 const MARKS = new Set<string>(['bold', 'italic', 'emph']);
 
@@ -71,7 +71,7 @@ export function blockJSON(b: Block): JSONContent {
     case 'heading':
       return {
         type: 'heading',
-        attrs: { ...attrs, level: b.level, numbered: b.numbered, label: b.label ?? null },
+        attrs: { ...attrs, level: b.level, numbered: b.numbered, label: b.label ?? null, edges: b.edges ?? null, labelIn: b.labelIn ?? null },
         content: inlineJSON(b.content),
       };
     case 'paragraph':
@@ -125,6 +125,8 @@ export const tableAttrs = (b: Omit<TableData, 'kind' | 'caption' | 'rows'>) => (
   position: b.position ?? null,
   box: b.box ?? null,
   file: b.file ?? null,
+  around: b.around ?? null,
+  captionEdges: b.captionEdges ?? null,
   columns: b.columns,
   seps: b.seps,
   rules: b.rules,
@@ -137,14 +139,20 @@ function cellJSON(c: TableCell): JSONContent {
 }
 
 // A table's node: its caption on the side the file has it, then or before
-// its grid.
+// its grids and its note. A grid after the first holds its own parts.
 export function tableNodeJSON(b: Omit<TableData, 'kind'>, attrs: { id: string; before: string }): JSONContent {
   const caption: JSONContent = { type: 'tableCaption', content: inlineJSON(b.caption ?? []) };
-  const grid: JSONContent = {
-    type: 'tableGrid',
-    content: b.rows.map((row) => ({ type: 'tableRow', attrs: { space: row.space ?? null }, content: row.cells.flatMap((c) => (c ? [cellJSON(c)] : [])) })),
+  const grid = (g: GridData, own: boolean): JSONContent => {
+    const { rows, ...parts } = g;
+    return {
+      type: 'tableGrid',
+      ...(own && { attrs: { grid: parts } }),
+      content: rows.map((row) => ({ type: 'tableRow', attrs: { space: row.space ?? null }, content: row.cells.flatMap((c) => (c ? [cellJSON(c)] : [])) })),
+    };
   };
-  return { type: 'table', attrs: { ...attrs, ...tableAttrs(b) }, content: captionAbove(b.frame) ? [caption, grid] : [grid, caption] };
+  const grids = [grid(b, false), ...(b.more ?? []).map((g) => grid(g, true))];
+  const note: JSONContent[] = b.note?.length ? [{ type: 'tableNote', content: inlineJSON(b.note) }] : [];
+  return { type: 'table', attrs: { ...attrs, ...tableAttrs(b) }, content: captionAbove(b.frame) ? [caption, ...grids, ...note] : [...grids, ...note, caption] };
 }
 
 // What a References node's attributes hold.
@@ -228,7 +236,9 @@ export const imageAttrs = (b: Omit<ImageData, 'kind' | 'caption'>) => ({
   options: b.options ?? null,
   centered: b.centered,
   captionAbove: b.captionAbove,
+  captionEdges: b.captionEdges ?? null,
   label: b.label ?? null,
+  float: b.float ?? null,
   placement: b.placement,
   wide: b.wide,
 });
@@ -313,7 +323,7 @@ export function nodeData(node: PMNode): BlockData | null {
     case 'heading': {
       const content = allInline(node);
       if (!content.length) return null;
-      return { kind: 'heading', level: a.level, numbered: a.numbered, content, ...withLabel(a.label) };
+      return { kind: 'heading', level: a.level, numbered: a.numbered, content, ...(a.edges && { edges: a.edges }), ...withLabel(a.label), ...(a.labelIn && typeof a.label === 'string' && { labelIn: a.labelIn }) };
     }
     case 'title':
       return { kind: 'title' };
@@ -379,7 +389,9 @@ export function nodeData(node: PMNode): BlockData | null {
         centered: a.centered,
         captionAbove: a.captionAbove,
         ...(caption.length && { caption }),
+        ...(caption.length && a.captionEdges && { captionEdges: a.captionEdges }),
         ...withLabel(a.label),
+        ...(a.float && { float: a.float }),
         placement: a.placement,
         wide: a.wide,
       };
@@ -436,38 +448,48 @@ function cellFrom(cell: PMNode): TableCell {
   return { ...(latex ? { latex } : { content: allInline(cell) }), ...(Object.keys(span).length && { span }) };
 }
 
+// A grid's rows. A merged cell is in the map at each place it covers; it is
+// told once.
+function rowsOf(grid: PMNode): TableData['rows'] {
+  const { map, width } = TableMap.get(grid);
+  const rows: TableData['rows'] = [];
+  grid.forEach((row, _at, r) => {
+    const cells = map.slice(r * width, (r + 1) * width).map((pos, c) => (map.indexOf(pos) === r * width + c ? cellFrom(grid.nodeAt(pos)!) : null));
+    rows.push({ cells, ...(row.attrs.space != null && { space: row.attrs.space as string }) });
+  });
+  return rows;
+}
+
 export function tableFrom(node: PMNode): TableData {
   const a = node.attrs;
   let caption: Inline[] = [];
+  let note: Inline[] = [];
   let above = true;
-  const rows: TableData['rows'] = [];
+  const grids: PMNode[] = [];
   node.forEach((child, _offset, index) => {
     if (child.type.name === 'tableCaption') {
       caption = allInline(child);
       above = index === 0;
-    } else {
-      const { map, width } = TableMap.get(child);
-      child.forEach((row, _at, r) => {
-        // A merged cell is in the map at each place it covers; it is told once.
-        const cells = map.slice(r * width, (r + 1) * width).map((pos, c) => {
-          const first = map.indexOf(pos);
-          return first === r * width + c ? cellFrom(child.nodeAt(pos)!) : null;
-        });
-        rows.push({ cells, ...(row.attrs.space != null && { space: row.attrs.space as string }) });
-      });
-    }
+    } else if (child.type.name === 'tableNote') note = allInline(child);
+    else grids.push(child);
   });
+  const rows = rowsOf(grids[0]);
+  const more = grids.slice(1).map((g): GridData => ({ ...(g.attrs.grid as Omit<GridData, 'rows'>), rows: rowsOf(g) }));
   return {
     kind: 'table',
     placement: a.placement,
     wide: a.wide,
-    frame: frameFor(a.frame, above, caption.length > 0, typeof a.label === 'string'),
+    frame: frameFor(a.frame, above, caption.length > 0, typeof a.label === 'string', note.length > 0),
     ...(caption.length && { caption }),
+    ...(caption.length && a.captionEdges && { captionEdges: a.captionEdges }),
+    ...(note.length && { note }),
+    ...(more.length && { more }),
     ...withLabel(a.label),
     ruled: a.ruled,
     ...(a.env && { env: a.env }),
     ...(a.position !== null && { position: a.position }),
     ...(a.box && { box: a.box }),
+    ...(a.around && { around: a.around }),
     ...(a.file && { file: a.file }),
     columns: a.columns,
     seps: a.seps,
@@ -510,7 +532,7 @@ function canon(d: BlockData): string {
     case 'abstract':
       return JSON.stringify(['abstract', d.env ?? null, d.paragraphs.map(canonInline)]);
     case 'heading':
-      return JSON.stringify(['heading', d.level, d.numbered, d.label ?? null, canonInline(d.content)]);
+      return JSON.stringify(['heading', d.level, d.numbered, d.label ?? null, canonInline(d.content), d.edges ?? null, d.labelIn ?? null]);
     case 'paragraph':
       return JSON.stringify(['paragraph', canonInline(d.content), d.runIn ? canonInline(d.runIn) : null]);
     case 'equation':
@@ -558,7 +580,9 @@ function canon(d: BlockData): string {
         d.centered,
         d.captionAbove,
         d.caption?.length ? canonInline(d.caption) : null,
+        d.captionEdges ?? null,
         d.label ?? null,
+        d.float ?? null,
         d.placement,
         d.wide,
       ]);
@@ -599,13 +623,17 @@ function canon(d: BlockData): string {
         d.wide,
         d.frame,
         d.caption?.length ? canonInline(d.caption) : null,
+        d.captionEdges ?? null,
         d.label ?? null,
-        d.ruled,
-        [d.env ?? null, d.position ?? null, d.box ?? null, d.file?.path ?? null],
-        d.columns,
-        d.seps,
-        d.rows.map((r) => [r.space ?? null, r.cells.map((c) => c && ['latex' in c ? c.latex : canonInline(c.content), canonSpan(c.span)])]),
-        d.rules,
+        d.note ? canonInline(d.note) : null,
+        [d, ...(d.more ?? [])].map((g) => [
+          g.ruled,
+          [g.env ?? null, g.position ?? null, g.box ?? null, g === d ? (d.file?.path ?? null) : null, g === d ? (d.around ?? null) : null],
+          g.columns,
+          g.seps,
+          g.rows.map((r) => [r.space ?? null, r.cells.map((c) => c && ['latex' in c ? c.latex : canonInline(c.content), canonSpan(c.span)])]),
+          g.rules,
+        ]),
       ]);
     case 'raw':
       return JSON.stringify(['raw', d.latex]);

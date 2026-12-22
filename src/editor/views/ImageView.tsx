@@ -42,7 +42,7 @@ export function ImageView(props: ReactNodeViewProps) {
     selectBlock(editor.view, getPos());
   };
   const caption = (
-    <div className={node.content.size === 0 ? 'fig-caption empty' : 'fig-caption'} data-num={figure || undefined}>
+    <div className={node.content.size === 0 ? 'fig-caption empty' : 'fig-caption'} data-num={figure || undefined} data-float={node.attrs.float || undefined}>
       {/* LaTeX numbers a figure at its caption, so one with none has no number. It is
           drawn by the class: a span the cursor can't enter would send ⌘← past it. */}
       <NodeViewContent<'span'> as="span" className="caption-text" />

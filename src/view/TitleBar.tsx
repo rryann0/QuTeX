@@ -19,7 +19,7 @@ import { useEditorState } from '@tiptap/react';
 import { Bold, Braces, ChevronDown, Columns3, ExternalLink, FileText, House, Italic, List, PanelLeft, PanelRight, Play, Quote, Radical, Sigma, Superscript, Table } from 'lucide-react';
 import { currentStyle, inText, insertBlock, insertInlineMath, isItalic, setStyle, toggleItalic } from '../editor/commands.ts';
 import type { InsertKind, Style } from '../editor/commands.ts';
-import { currentTopPos } from '../editor/plugins.ts';
+import { currentTopPos, nestedTable } from '../editor/plugins.ts';
 import { kindLabel } from '../editor/schema.ts';
 import { KetButton } from './KetMenu.tsx';
 import { canFootnote, insertFootnote } from '../editor/footnotes.ts';
@@ -64,7 +64,9 @@ function StyleMenu({ editor }: { editor: Editor }) {
   const { style, kind, thm, kinds } = useEditorState({
     editor,
     selector: ({ editor: e }) => {
-      const pos = currentTopPos(e.state);
+      const top = currentTopPos(e.state);
+      // A table in a list or a theorem names itself, not the block around it.
+      const pos = top === null ? null : (nestedTable(e.state, top)?.pos ?? top);
       const node = pos === null ? null : e.state.doc.nodeAt(pos);
       const here = theoremHere(e.state);
       const inText = here && e.state.selection.$from.parent.type.name === 'paragraph';

@@ -22,7 +22,7 @@ export function ImageInspector(props: { editor: Editor; attrs: ImageAttrs; figur
         <span className="pane-title" data-kind="Image">
           Image
         </span>
-        {props.figure && <span className="muted">Figure {props.figure}</span>}
+        {props.figure && <span className="muted">{props.attrs.float === 'table' ? 'Table' : 'Figure'} {props.figure}</span>}
       </div>
       <div className="insp-actions">
         <ReplaceButton id={attrs.id} className="text-btn primary" />

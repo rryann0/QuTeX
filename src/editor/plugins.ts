@@ -23,7 +23,7 @@ import { crossText } from '../latex/crossref.ts';
 import type { Marked } from '../latex/crossref.ts';
 import { allInline, nodeData } from './convert.ts';
 import { enterCaption, pasteQasm } from './circuits.ts';
-import { enterTable } from './tables.ts';
+import { enterTable, tableAt } from './tables.ts';
 import { copiedSlice } from './copies.ts';
 import { filesPlugin } from './files.ts';
 import { pasteLatex } from './pasteLatex.ts';
@@ -313,7 +313,7 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext, before: Map<string, 
       else if (node.type.name === 'histogram')
         blocks.push({ id, before: 'paragraph', kind: 'histogram', marker: a.marker, from: '', bars: 'counts', bits: [], values: [], reversed: false, placement: null, wide: false, label, caption: captioned(node) });
       else if (node.type.name === 'image')
-        blocks.push({ id, before: 'paragraph', kind: 'image', path: '', width: null, unit: 'linewidth', centered: true, captionAbove: false, placement: null, wide: false, label, caption: captioned(node) });
+        blocks.push({ id, before: 'paragraph', kind: 'image', path: '', width: null, unit: 'linewidth', centered: true, captionAbove: false, placement: null, wide: false, label, caption: captioned(node), ...(a.float && { float: a.float }) });
       else if (node.type.name === 'bloch')
         blocks.push({ id, before: 'paragraph', kind: 'bloch', marker: a.marker, state: a.state, vector: a.vector, path: '', width: null, unit: 'linewidth', centered: true, captionAbove: false, placement: null, wide: false, label, caption: captioned(node) });
       else if (node.type.name === 'table') {
@@ -371,7 +371,8 @@ function computeNumbers(doc: PMNode, ctx: NumberingContext, before: Map<string, 
     } else if (node.type.name === 'title' || node.type.name === 'front') {
       decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { macros: ctx.macros })); // drawn again when they change
     } else if (FIGURES.has(node.type.name)) {
-      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { figure: numbers.figure.get(id) ?? '' }));
+      // A picture in a table float has a table's number.
+      decos.push(Decoration.node(pos, pos + node.nodeSize, {}, { figure: (node.attrs.float === 'table' ? numbers.table : numbers.figure).get(id) ?? '' }));
     } else if (node.type.name === 'table') {
       // "Table 1:" before its caption, by the class (styles.css), and the
       // hint while it is empty.
@@ -489,6 +490,13 @@ export function currentTopPos(state: EditorState): number | null {
   return null;
 }
 
+// The table the cursor is in, when it sits inside the block at `top` (a
+// list or a theorem) rather than being that block.
+export function nestedTable(state: EditorState, top: number) {
+  const t = tableAt(state);
+  return t && t.pos > top && t.pos < top + state.doc.nodeAt(top)!.nodeSize ? t : null;
+}
+
 const currentPlugin = new Plugin<Current>({
   key: currentKey,
   state: {
@@ -507,7 +515,11 @@ const currentPlugin = new Plugin<Current>({
       const pos = currentTopPos(state);
       if (pos === null) return null;
       const node = state.doc.nodeAt(pos)!;
-      return DecorationSet.create(state.doc, [Decoration.node(pos, pos + node.nodeSize, { class: 'selected' }, { current: true })]);
+      const marks = [Decoration.node(pos, pos + node.nodeSize, { class: 'selected' }, { current: true })];
+      // A table in a list or a theorem is current too, so it shows its toolbar.
+      const t = nestedTable(state, pos);
+      if (t) marks.push(Decoration.node(t.pos, t.pos + t.node.nodeSize, {}, { current: true }));
+      return DecorationSet.create(state.doc, marks);
     },
     handleDOMEvents: {
       focus(view) {

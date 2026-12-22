@@ -8,11 +8,13 @@ import type { EditorState } from '@tiptap/pm/state';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorView } from '@tiptap/pm/view';
-import { printed } from '../latex/printed.ts';
-import type { Printed } from '../latex/printed.ts';
+import { macrosOf, printed } from '../latex/printed.ts';
+import type { Macros, Printed } from '../latex/printed.ts';
+import type { FramePiece } from '../latex/table.ts';
 import { mathHtml } from './katex.ts';
 import { blockKey, numbersKey, refText } from './plugins.ts';
 import type { NumbersState } from './plugins.ts';
+import { eachTable } from './tables.ts';
 
 const escape = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -67,17 +69,24 @@ function editingCell(state: EditorState): number | null {
   return null;
 }
 
+// The preamble's macros and those the table defines for its cells.
+function withOwn(macros: Macros | undefined, frame: FramePiece[]): Macros | undefined {
+  const own = frame.flatMap((p) => (typeof p === 'object' && /^\\(?:re|provide)?newcommand/.test(p.latex) ? [p.latex] : [])).join('\n');
+  if (!own) return macros;
+  return new Map([...(macros ?? []), ...[...macrosOf(own)].filter(([name]) => own.includes(`\\${name}`))]);
+}
+
 function build(state: EditorState, editing: number | null, ns: NumbersState | undefined): DecorationSet {
   const decos: Decoration[] = [];
   const macros = ns?.ctx.macros;
   const ref = (command: string, key: string) => (ns ? refText(ns, command, key) : null);
-  state.doc.forEach((table, at) => {
-    if (table.type.name !== 'table') return;
+  eachTable(state.doc, (table, at) => {
+    const mine = withOwn(macros, table.attrs.frame as FramePiece[]);
     table.descendants((cell, rel) => {
       if (cell.type.name !== 'tableCell') return true;
       const pos = at + 1 + rel;
       if (!cell.attrs.tex || pos === editing || !cell.content.size) return false;
-      const pieces = printed(cell.textContent, macros);
+      const pieces = printed(cell.textContent, mine);
       const html = pieces && printedHtml(pieces, ref);
       if (html === null) return false;
       const from = pos + 1;
